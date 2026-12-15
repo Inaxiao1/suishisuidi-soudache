@@ -7,7 +7,7 @@ import { attachGateway } from './gateway.js'
 import { sell } from '../src/rules.js'
 import { collectMail } from '../src/outpost.js'
 import { applyKit, decodeKit, kitQuote, resolveCopies } from '../src/kit.js'
-import { detachCopy, applyStored } from '../src/workshop.js'
+import { detachCopy, applyStored, previewStored } from '../src/workshop.js'
 import { TICK_HZ } from '../src/simulation/timing.js'
 
 const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -23,8 +23,9 @@ function edit(profile, revision, op, data) {
     return
   }
   if (op === 'workshop') {
+    const offer = previewStored(profile, data.parent, data.changes)
     if (!applyStored(profile, data.parent, data.changes, data.cost)) fail('所选装备已变化、已锁定或没有改动')
-    return
+    return offer
   }
   if (op === 'detach') {
     if (!detachCopy(profile, data.parent, data.child)) fail('所选装备已变化或已锁定，请重新确认')
@@ -45,7 +46,7 @@ function edit(profile, revision, op, data) {
     if (data.cost !== undefined && data.cost !== offer?.cost) fail('配装报价已变化，请重新确认')
     if (!offer || !offer.ready || !applyKit(profile, plan, offer))
       fail(offer?.reason || '该方案无效或与当前装备相同')
-    return
+    return offer
   }
   if (!Number.isSafeInteger(data.index) || data.index < 0) fail('物资位置无效', 400)
   if (op === 'sell') {
@@ -65,7 +66,7 @@ export function openLobby({
   maxMatches = 6,
   queueMs = 4000,
 }) {
-  const profiles = openProfiles(profileFile)
+  const profiles = openProfiles(profileFile, { trading: true, now })
   const rooms = new Map()
   const byUser = new Map()
   const matches = new Set()
@@ -117,8 +118,19 @@ export function openLobby({
   function settled(match, id) {
     return !!match && match.room.settled(match.seats.get(id)?.seat)
   }
+  let lastExpiryWarning = -Infinity
   function sweep() {
     const time = now()
+    try {
+      profiles.expire()
+    } catch (error) {
+      // A maintenance fault must not interrupt live raids. Do not log
+      // personal identifiers, SQL or inventory payloads.
+      if (time - lastExpiryWarning >= 60000) {
+        console.warn('交易行到期清理暂时失败', error.code || 'storage')
+        lastExpiryWarning = time
+      }
+    }
     for (const match of matches) {
       if (match.phase === 'loading' && time >= match.deadline) finish(match, '载入超时，装备已保留')
       else if (match.phase === 'playing' && match.parties.length > 1) {
@@ -218,14 +230,18 @@ export function openLobby({
   function view(user, r, record) {
     const match = r?.match
     const done = settled(match, user.id)
-    const data = record ?? (match && !done ? { profile: null, revision: 0 } : profiles.visit(user.id))
+    const data =
+      record ??
+      (match && !done ? { profile: null, revision: 0 } : profiles.visit(user.id, null, { notify: true }))
     if (!r) return { user, ...data, room: null }
     const squad = r.mode === 'squad'
     const listing = queue.status(r)
     function member(m) {
       if (squad && !match && (m.id === user.id || !m.preview)) {
-        const profile = m.id === user.id ? data.profile : profiles.visit(m.id).profile
-        m.preview = { gear: { ...profile.gear }, characterId: profile.characterId }
+        m.preview =
+          m.id === user.id
+            ? { gear: { ...data.profile.gear }, characterId: data.profile.characterId }
+            : profiles.preview(m.id)
       }
       return {
         id: m.id,
@@ -273,7 +289,16 @@ export function openLobby({
     let r = byUser.get(id)
     const member = r?.members.get(id)
     if (member) member.last = now()
-    if (op === 'state') return view(user, r)
+    if (op === 'state' || op === 'market' || op === 'supply' || op === 'favorite') {
+      const state = view(user, r)
+      if (op === 'favorite') {
+        if (!state.profile) fail('请返回大厅后修改收藏')
+        state.market = profiles.favorite(id, data)
+      }
+      if (op === 'market' && state.profile) state.market = profiles.quotes(id, data)
+      if (op === 'supply' && state.profile) state.offers = profiles.supply(id)
+      return state
+    }
     if (op === 'seat') {
       const { r, match, seat, ticket } = assigned(user, data.matchId)
       return { seat, ticket, matchId: match.id, code: r.code, count: match.seats.size, user }
@@ -294,6 +319,11 @@ export function openLobby({
       return view(user, r)
     }
     if (r && queue.pending(r)) fail('请先取消匹配')
+    if (op === 'trade') {
+      if (member?.ready) fail('取消准备后才可交易')
+      const record = profiles.trade(id, data)
+      return { ...view(user, r, record), market: profiles.quotes(id, record.receipt) }
+    }
     if (
       op === 'kit' ||
       op === 'sell' ||
@@ -303,7 +333,11 @@ export function openLobby({
       op === 'template'
     ) {
       if (member?.ready) fail('取消准备后才可更改装备或物资')
-      const record = profiles.visit(id, (p, revision) => edit(p, revision, op, data))
+      const change = (p, revision) => edit(p, revision, op, data)
+      const record =
+        op === 'kit' || op === 'workshop'
+          ? profiles.procure(id, op, data, change)
+          : profiles.visit(id, change)
       return view(user, r, record)
     }
     if (op === 'create' || op === 'join') {

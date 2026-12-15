@@ -7,10 +7,12 @@ import { mkdirSync, realpathSync } from 'node:fs'
 import { resolve, dirname, join } from 'node:path'
 import { validGear } from '../src/kitCatalog.js'
 import { loadProfile } from '../src/application/profile.js'
+import { upgradeMarket } from './market/schema.js'
+import { openMarket } from './market/service.js'
 
-function transaction(db, fn) {
+function transaction(db, fn, readOnly = false) {
   try {
-    db.exec('BEGIN IMMEDIATE')
+    db.exec(readOnly ? 'BEGIN' : 'BEGIN IMMEDIATE')
     const result = fn()
     db.exec('COMMIT')
     return result
@@ -41,13 +43,13 @@ function leaseFile(dir, account) {
   }
 }
 
-export function openProfiles(path) {
+export function openProfiles(path, { trading = false, now = Date.now } = {}) {
   if (typeof path !== 'string' || !path.trim() || path === ':memory:') throw Error('请输入多人档案库文件路径')
   const file = resolve(path)
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
   const db = new DatabaseSync(file)
   const leases = new Map()
-  let dir
+  let dir, market
   try {
     dir = realpathSync(file) + '.leases'
     mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -55,13 +57,18 @@ export function openProfiles(path) {
       PRAGMA busy_timeout = 1500;
       PRAGMA journal_mode = WAL;
       PRAGMA synchronous = FULL;
+      PRAGMA foreign_keys = ON;
       CREATE TABLE IF NOT EXISTS room_profiles(
         account TEXT PRIMARY KEY,
         revision INTEGER NOT NULL,
         data TEXT NOT NULL
       ) STRICT;
-      PRAGMA busy_timeout = 0;
     `)
+    if (trading) {
+      transaction(db, () => upgradeMarket(db))
+      market = openMarket(db, now)
+    }
+    db.exec('PRAGMA busy_timeout = 0')
   } catch (error) {
     db.close()
     throw error
@@ -72,7 +79,10 @@ export function openProfiles(path) {
     'UPDATE room_profiles SET data=?,revision=revision+1 WHERE account=? AND revision=?',
   )
   let closed = false
-  function acquire(account) {
+  // A short-lived lobby edit and a long-running raid take the same lease.
+  // Only a raid may retain it after returning. An edit and its related SQL
+  // (order, delivery, events and idempotency receipt) commit together.
+  function checkout(account, change, { retain = false, notify = false } = {}) {
     if (closed) throw Error('档案库已关闭')
     if (
       typeof account !== 'string' ||
@@ -91,23 +101,38 @@ export function openProfiles(path) {
         // A previous process died while deployed. Complete the existing
         // interruption rule once in this same transaction, before re-entry.
         const { profile } = loadProfile(data, { recover: true })
-        const raw = JSON.stringify(profile)
+        const settlement = market?.deliver(account, profile)
+        let raw = JSON.stringify(profile)
         let revision = row?.revision ?? 1
         if (!row) insert.run(account, raw)
         // A key-order change during normalisation is not a new inventory.
         else if (raw !== row.data && !isDeepStrictEqual(profile, data)) {
+          loadProfile(profile)
           if (update.run(raw, account, revision).changes !== 1) throw Error('账号档案已变化')
           revision++
         }
-        return { profile, raw, revision, runs: profile.runs, runId: null, lock }
+        if (change) {
+          const runs = profile.runs
+          change(profile, revision)
+          if (profile.pending || profile.runs !== runs) throw Error('档案更新冲突')
+          const next = JSON.stringify(profile)
+          if (next !== raw) {
+            loadProfile(profile)
+            if (update.run(next, account, revision).changes !== 1) throw Error('账号档案已变化')
+            raw = next
+            revision++
+          }
+        }
+        return { profile, raw, revision, runs: profile.runs, runId: null, lock, settlement }
       })
-      leases.set(account, record)
-      return record.profile
-    } catch (error) {
-      lock.close()
-      throw error
+      if (retain) leases.set(account, record)
+      const { profile, revision, settlement } = record
+      return notify && settlement ? { profile, revision, settlement } : { profile, revision }
+    } finally {
+      if (!leases.has(account)) lock.close()
     }
   }
+  const acquire = (account) => checkout(account, null, { retain: true }).profile
 
   function commitAll(entries) {
     const seen = new Set(),
@@ -149,27 +174,61 @@ export function openProfiles(path) {
 
   // Read-only lobby polls avoid acquiring a deployment lease. A missing
   // record, an interrupted run or an edit requires the same lock as a raid.
-  function visit(account, change) {
+  function visit(account, change, { notify = false } = {}) {
     if (closed) throw Error('档案库已关闭')
     if (!change) {
       const row = get.get(account)
       if (row) {
         const profile = JSON.parse(row.data)
-        if (!profile.pending && profile.copyVersion === 1 && validGear(profile.gear))
+        if (!profile.pending && profile.copyVersion === 1 && validGear(profile.gear) && !market?.due(account))
           return { profile, revision: row.revision }
       }
     }
-    const profile = acquire(account)
-    const record = leases.get(account)
+    return checkout(account, change, { notify })
+  }
+
+  // Looking at a squadmate must not claim their income, settle their
+  // interrupted run or acquire their lease. The member fills any missing
+  // preview on the next heartbeat.
+  function preview(account) {
+    const row = get.get(account)
+    if (!row) return null
+    const { gear, characterId } = JSON.parse(row.data)
+    return { gear, characterId }
+  }
+
+  function trade(account, data) {
+    let receipt
+    const record = checkout(account, (profile, revision) => {
+      receipt = market.execute(account, profile, revision, data)
+    })
+    return { ...record, receipt }
+  }
+  function quotes(account, query) {
+    return transaction(db, () => market.snapshot(account, query), true)
+  }
+  function favorite(account, data) {
+    return transaction(db, () => {
+      market.favorite(account, data)
+      return market.snapshot(account, data)
+    })
+  }
+  function procure(account, kind, data, apply) {
+    let receipt
+    const record = checkout(account, (profile, revision) => {
+      receipt = market.procure(account, profile, kind, data, (staged) => apply(staged, revision))
+    })
+    return receipt ? { ...record, receipt } : record
+  }
+
+  function expire() {
     try {
-      if (change) {
-        change(profile, record.revision)
-        if (profile.pending || !commit(account, profile)) throw Error('档案更新冲突')
-      }
-      return { profile, revision: record.revision }
-    } finally {
-      leases.delete(account)
-      record.lock.close()
+      return market.expire()
+    } catch (error) {
+      // Another process is committing on the same file. The normal read
+      // path already excludes elapsed lots, so retry on the next sweep.
+      if ([5, 6].includes(error.errcode & 255)) return 0
+      throw error
     }
   }
 
@@ -180,5 +239,20 @@ export function openProfiles(path) {
     leases.clear()
     db.close()
   }
-  return Object.freeze({ acquire, commit, commitAll, visit, close })
+  return Object.freeze({
+    acquire,
+    commit,
+    commitAll,
+    visit,
+    preview,
+    close,
+    ...(market && {
+      trade,
+      quotes,
+      procure,
+      favorite,
+      expire,
+      supply: (account) => transaction(db, () => market.supply(account), true),
+    }),
+  })
 }

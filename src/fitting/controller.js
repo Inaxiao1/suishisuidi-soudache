@@ -567,6 +567,15 @@ export function createFitting(root, scene, host) {
       if (active && ['weapon','sidearm'].includes(slot) && Number.isInteger(tier)) inspect(slot,tier)
     },
     active: () => active,
+    // The lobby has verified that no carried or stored object changed.
+    // Reuse the current selection, including any unfinished supply edits.
+    walletChanged(nextRevision) {
+      revision = nextRevision
+      drag = null
+    },
+    invalidateQuote() {
+      if (active && ui.dialog === 'review') close()
+    },
     markDirty: () => {
       ui.dirty = true
     },

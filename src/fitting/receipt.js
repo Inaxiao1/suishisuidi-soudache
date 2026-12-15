@@ -2,6 +2,7 @@ import { previewKit, selectCopy, appearanceOf } from '../kit.js'
 import { parts, accessorySlots } from '../kitCatalog.js'
 import { library } from '../armory.js'
 import { zoneNames } from '../carryPlan.js'
+import { supplyName } from '../application/procurement.js'
 import { receiptLine, names, cosmetics } from './data.js'
 
 // Removing a line from the confirmation is a second, reversible preview.
@@ -70,17 +71,26 @@ export function checkout(ctx) {
       checked: !blocked && (included || !omitted.has(key)),
     })
   }
+  let nextMove = 0
   for (const [i, move] of report.moves.entries()) {
     const id = 's:' + i
+    const selected = !omitted.has(id)
+    const quoted = selected ? (stage?.report.moves[nextMove++] ?? move) : move
     lines.push({
       id: move.id,
       key: id,
-      cost: move.cost,
+      cost: quoted.cost,
       note:
-        (move.from === 'shop' ? '补购' : move.from === 'stash' ? '取用' : '移至') +
+        (move.from === 'shop'
+          ? q.marketOffers
+            ? supplyName(q, quoted)
+            : '补购'
+          : move.from === 'stash'
+            ? '取用'
+            : '移至') +
         ' · ' +
         zoneNames[move.to],
-      checked: !omitted.has(id),
+      checked: selected,
     })
   }
   lines.sort((a, b) => Number(!!b.cost) - Number(!!a.cost))

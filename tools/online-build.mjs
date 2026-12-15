@@ -47,7 +47,7 @@ async function fileOf(text, ext) {
 }
 const template = await readFile('index.html', 'utf8')
 const styles = [...template.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map((a) => a[1])
-styles.push('src/online/lobby.css')
+styles.push('src/online/lobby.css', 'src/online/market.css')
 const css = (await Promise.all(styles.map((path) => readFile(path, 'utf8'))))
   .join('\n')
   .replace(/\/assets\/([a-zA-Z0-9_.-]+)/g, (url, name) => assets[name] || url)
@@ -79,6 +79,16 @@ await build({
   },
   external: ['bufferutil', 'utf-8-validate'],
 })
+// A separate CLI keeps all local operator commands out of the HTTP surface.
+await build({
+  entryPoints: ['tools/market-admin.mjs'],
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  outfile: join(out, 'market.mjs'),
+  target: 'node24',
+  charset: 'utf8',
+})
 const notices = ['licenses/CREDITS.md']
 await mkdir(join(out, 'licenses'), { recursive: true })
 for (const name of ['ws', 'three', 'three-mesh-bvh', 'meshoptimizer']) {
@@ -91,6 +101,8 @@ for (const name of ['ws', 'three', 'three-mesh-bvh', 'meshoptimizer']) {
   }
 }
 await copyFile('CREDITS.md', join(out, 'licenses', 'CREDITS.md'))
+await copyFile('docs/交易行架构.md', join(out, '交易行架构.md'))
+await copyFile('docs/联机版启动说明.txt', join(out, '使用说明.txt'))
 await writeFile(join(pub, 'index.html'), html)
 for (const f of await readdir(pub)) {
   if (/^game-[a-f0-9]+\.(css|js)(\.gz)?$/.test(f) && ![js, sheet].includes(f.replace(/\.gz$/, '')))
@@ -99,6 +111,9 @@ for (const f of await readdir(pub)) {
 // List only the files produced by this build. Local rooms and profiles stay out of the manifest.
 const files = [
   'app.mjs',
+  'market.mjs',
+  '使用说明.txt',
+  '交易行架构.md',
   ...notices,
   'maps/' + geometry,
   'public/index.html',

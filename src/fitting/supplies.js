@@ -1,4 +1,5 @@
-import { items, prices } from '../cargo.js'
+import { items } from '../cargo.js'
+import { goodsOffer } from '../application/procurement.js'
 import { gradeColors, partName, magSize } from '../kitCatalog.js'
 import { coin, icon, imageFor, supplyArt } from './art.js'
 import { containers } from './overview.js'
@@ -34,7 +35,7 @@ function product(ctx, id) {
     <span style="--shade:${gradeColors[item[3]]}">${item[0]}</span>
     ${supplyArt(id)}
     <small>${available ? icon('pack') + num(available * unit) : ''}</small>
-    <strong>${coin}${num(prices[id])}</strong>
+    <strong>${coin}${num(goodsOffer(ctx.q, id, ordered).cost)}</strong>
    </button>
    ${
      held.length

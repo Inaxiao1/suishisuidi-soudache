@@ -1,5 +1,6 @@
 import { attributeSummary } from './attributes.js'
-import { buyQuote, conditions } from '../exchange.js'
+import { conditions } from '../exchange.js'
+import { gearOffer, supplyName } from '../application/procurement.js'
 import {
   gearId,
   partName,
@@ -35,6 +36,8 @@ function product(ctx, entry) {
     return `<div class="ft-descriptor"><h2>${entry.name}</h2>${row('类别', slot === 'special' ? '背挂外观' : '近战外观')}${row('来源', '个人收藏')}</div>`
   const item = parts[entry.id],
     armor = wearSlots.includes(slot)
+  const offer = quoteForRow(q, entry)
+  const life = offer?.life ?? entry.life
   const capacity = ['pack', 'rig'].includes(slot)
     ? grids(ctx.selection.preview.stage.next).find((d) => d.zone === slot)
     : null
@@ -46,13 +49,13 @@ function product(ctx, entry) {
    ${row('价值', money(item.value))}
    ${
      armor
-       ? `${row('耐久度', entry.life.toFixed(1) + '/100.0')}<div class="ft-life"><i style="width:${entry.life}%"></i></div>
-    ${row('防护等级', entry.t + '级')}${row('防护值', Math.ceil((protection[slot][entry.t] * entry.life) / 100))}`
+       ? `${row('耐久度', life.toFixed(1) + '/100.0')}<div class="ft-life"><i style="width:${life}%"></i></div>
+    ${row('防护等级', entry.t + '级')}${row('防护值', Math.ceil((protection[slot][entry.t] * life) / 100))}`
        : ''
    }
    ${capacity ? `<div class="ft-capacity"><button class="ft-stat" data-fit="capacity" data-zone="${slot}" aria-label="查看${names[slot]}格形"><span>容量</span><b>${slotCount(capacity)}　?</b></button><div class="ft-popshape">${gridIcon(capacity)}</div></div>` : ''}
    ${row('装备重量', item.kg.toFixed(2) + ' KG') + row('仓库占格', item.width + ' × ' + item.height)}
-   ${row('来源', entry.worn ? '身上' : entry.market ? '交易所' : '仓库 ' + place(q.layout.stash[entry.i]))}
+   ${row('来源', entry.worn ? '身上' : entry.market ? supplyName(q, offer) : '仓库 ' + place(q.layout.stash[entry.i]))}
    ${Number.isInteger(entry.i) ? row('实物编号', '#' + q.layout.stash[entry.i].uid.slice(-6).toUpperCase()) : ''}
    ${
      attach.length
@@ -101,8 +104,8 @@ export function selector(ctx) {
         ? '仓库数量　' + entry.count + '　（优先使用）'
         : entry.market
           ? wearSlots.includes(slot)
-            ? grades[entry.life] + ' · ' + entry.life + '%'
-            : '交易所补购'
+            ? grades[entry.life] + ' · ' + (offer?.life ?? entry.life) + '%'
+            : supplyName(q, offer) + '补购'
           : entry.worn
             ? '当前穿戴'
             : ''
@@ -173,9 +176,9 @@ function lifeModal(ctx) {
     item = parts[id]
   const options = conditions
     .map((n) => {
-      const offer = buyQuote(q, id, 1, n)
+      const offer = gearOffer(q, id, n)
       return `<div class="ft-grade-row" data-selected="${ui.life === n}">
-     <button data-fit="grade" data-idx="${n}" ${!offer ? 'disabled' : ''}><b>${grades[n]}</b><small>耐久度：${n.toFixed(1)}/100.0</small></button>
+     <button data-fit="grade" data-idx="${n}" ${!offer ? 'disabled' : ''}><b>${grades[n]}</b><small>耐久度：${(offer?.life ?? n).toFixed(1)}/100.0</small></button>
      <span>${offer ? money(offer.cost) : '售罄'}</span>
      <button data-fit="gradeDefault" data-idx="${n}" ${!offer ? 'disabled' : ''}>默认<i class="ft-mark">${ui.preferred === n ? '<i></i>' : ''}</i></button></div>`
     })
@@ -185,7 +188,7 @@ function lifeModal(ctx) {
     'quality',
     `<section class="ft-grade-item">
    ${imageFor(slot, t)}<h2 style="--tone:${gradeColors[item.grade]}">${item.name}</h2>${row('防护等级', t + '级') + row('装备重量', item.kg.toFixed(2) + ' KG')}
-   </section><section class="ft-grades">${options}<div class="ft-actions">${button('setLife', '确认', true, !buyQuote(q, id, 1, ui.life))}</div></section>`,
+   </section><section class="ft-grades">${options}<div class="ft-actions">${button('setLife', '确认', true, !gearOffer(q, id, ui.life))}</div></section>`,
   )
 }
 function saveDialog(ctx) {

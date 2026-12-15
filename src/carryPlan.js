@@ -1,5 +1,6 @@
 import { maxPackingRows } from './packingList.js'
-import { canPack, personal, warehouse, arrange, insert, room, metadata, prices } from './cargo.js'
+import { canPack, personal, warehouse, arrange, insert, room, metadata } from './cargo.js'
+import { goodsOffer } from './application/procurement.js'
 
 // All references are relative to the original locked inventory, even after
 // the gear stage removed stock. The exchange and grids commit together.
@@ -14,6 +15,7 @@ export function stageCarry(next, original, stockIndices, moves = []) {
   }
   // Replacing a full load can require a return and an addition per occupied cell.
   if (!Array.isArray(moves) || moves.length > 2 * maxPackingRows) return null
+  const units = new Map()
   const used = new Set(),
     jobs = []
   let cost = 0
@@ -32,14 +34,17 @@ export function stageCarry(next, original, stockIndices, moves = []) {
     if (from === 'shop') {
       const { id } = move
       if (typeof id !== 'string' || !canPack(id) || to === 'stash') return null
-      cost += prices[id]
+      const position = units.get(id) ?? 0
+      const offer = goodsOffer(original, id, position)
+      units.set(id, position + 1)
+      cost += offer.cost
       jobs.push({
         from,
         i: jobs.length,
         to,
         id,
-        cost: prices[id],
-        pos: { bound: true, source: 'shop' },
+        ...offer,
+        pos: { bound: true, source: offer.marketOrder ? 'market' : 'shop' },
         at: point,
       })
       continue

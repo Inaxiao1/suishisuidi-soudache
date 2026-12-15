@@ -1,4 +1,5 @@
-import { buyQuote, orderForKit } from './exchange.js'
+import { orderForKit } from './exchange.js'
+import { gearOffer } from './application/procurement.js'
 import { deposit, withdraw, mass, worth } from './cargo.js'
 import { compatible, accessorySlots, parts } from './kitCatalog.js'
 import { ensureCopies, validUid } from './equipmentCopies.js'
@@ -30,9 +31,13 @@ function stage(q, parent, changes) {
     if (order) {
       const part = parts[order]
       if (part?.k !== slot || !compatible(parts[id].t, slot, part.t)) return null
-      const ticket = buyQuote(q, order)
+      const ticket = gearOffer(q, order)
       if (!ticket) return null
-      buys.push({ id: order, cost: ticket.cost })
+      buys.push({
+        id: order,
+        cost: ticket.cost,
+        ...(ticket.marketOrder ? { marketOrder: ticket.marketOrder } : {}),
+      })
       cost += ticket.cost
       after[slot] = { id: order, bound: true, source: 'market' }
       continue
@@ -56,7 +61,11 @@ function stage(q, parent, changes) {
     inbox: q.inbox.slice(),
     baseLevels: q.baseLevels,
   }
-  const ready = buys.every(({ id }) => orderForKit(next, id))
+  const ready = buys.every(({ id, cost, marketOrder }) => {
+    if (!marketOrder) return orderForKit(next, id)
+    next.credits -= cost
+    return next.credits >= 0
+  })
   const anchor = next.layout.stash[i]
   // Remove all candidates first so a swap can use the vacated rectangles.
   for (const { slot, from } of take.sort((a, b) => b.from - a.from)) after[slot] = withdraw(next, from)

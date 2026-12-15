@@ -19,6 +19,10 @@ import { markup, catalogView, self, locked, queueTime, queueCount } from './lobb
 import { lobbyStage } from './lobbyStage.js'
 import { bindPreload } from './preload.js'
 import { request } from './api.js'
+import { purchaseIds } from '../application/procurement.js'
+import {
+  acceptMarket, marketAction, marketInput, queryMarket, settlementNotice, startMarket, tradeMessage, walletOnly,
+} from './market.js'
 
 function invitation() {
   const code = new URLSearchParams(location.hash.slice(1)).get('join')?.trim().toUpperCase()
@@ -75,6 +79,7 @@ export async function startLobby({ canvas, info, sound }) {
     timer,
     polling,
     busy = false,
+    refreshRequired = false,
     redirect = false,
     offline = false,
     signature = ''
@@ -93,7 +98,7 @@ export async function startLobby({ canvas, info, sound }) {
     info,
     revision: () => model.data.revision,
     navigate: (key) => view(key === 'party' ? 'home' : key),
-    apply: (body) => update('kit', { ...body, revision: model.data.revision }),
+    apply: (body, ticket) => update('kit', { ...body, orders: purchaseIds(ticket), revision: model.data.revision }),
     save: (body) => update('template', { ...body, revision: model.data.revision }),
     edit: (plan, slot) => {
       model.editor = { plan: structuredClone(plan), slot: slot || 'optic', returnPlan: model.draft }
@@ -165,15 +170,23 @@ export async function startLobby({ canvas, info, sound }) {
     const bands = new Map(
       [...root.querySelectorAll('[data-band]')].map((el) => [el.dataset.band, el.scrollLeft]),
     )
+    const focused = model.view === 'market' && root.contains(document.activeElement) &&
+      ['mxQuery', 'mxPrice'].includes(document.activeElement.name) ? document.activeElement : null
     root.innerHTML = markup(model)
+    if (focused && !model.confirm) {
+      const field = input(focused.name)
+      if (field) {
+        field.focus({ preventScroll: true })
+        field.setSelectionRange(focused.selectionStart, focused.selectionEnd)
+      }
+    }
     if (editing) {
       display.bench.viewport = root.querySelector('.sw-inspect-view')
       display.bench.leader = makeLeader(root, display.bench)
-      for (const band of root.querySelectorAll('.sw-ports')) {
-        band.scrollLeft = bands.get(band.dataset.band) ?? 0
-      }
-      centerSelection()
     }
+    for (const band of root.querySelectorAll('[data-band]'))
+      band.scrollLeft = bands.get(band.dataset.band) ?? 0
+    if (editing) centerSelection()
     if (user && !model.key) bindPreload(root.querySelector('[data-preload]'), info)
     for (const el of root.querySelectorAll('[data-scroll]'))
       el.scrollTop = offsets.get(el.dataset.scroll) || 0
@@ -203,11 +216,21 @@ export async function startLobby({ canvas, info, sound }) {
     clearTimeout(timer)
     location.replace('/?play#match=' + encodeURIComponent(id))
   }
+  const showSupplies = () => model.view === 'kit' || model.view === 'workshop'
   function accept(next, force = false, preserveDraft = false) {
     const old = model.data
-    const { key, ...data } = next
+    const { key, settlement, ...data } = next
+    const paid = !force && walletOnly(old, data)
+    if (paid) {
+      fitting.walletChanged(data.revision)
+      if (model.confirm === 'trade') {
+        model.confirm = ''
+        model.market.ticket = null
+      }
+    }
     if (data.user?.id !== old.user?.id) {
       display.gallery=null
+      model.market=null
       model.view = 'home'
       model.key = ''
     }
@@ -218,7 +241,7 @@ export async function startLobby({ canvas, info, sound }) {
       if (location.hash) history.replaceState(null, '', location.pathname)
     }
     if (
-      (!preserveDraft && data.revision !== old.revision) ||
+      (!preserveDraft && !paid && data.revision !== old.revision) ||
       data.user?.id !== old.user?.id ||
       !model.draft
     ) {
@@ -232,31 +255,68 @@ export async function startLobby({ canvas, info, sound }) {
     if (data.room?.phase === 'playing' || (data.room?.phase === 'queued' && old.room?.phase !== 'queued'))
       model.view = 'home'
     if (locked(data)) model.confirm = ''
+    if (model.view === 'market' && data.profile) {
+      acceptMarket(model.market, data, !paid && data.revision !== old.revision)
+      if (data.market?.paused && model.confirm==='trade' && model.market.ticket?.command.kind!=='cancel') {
+        model.confirm = ''
+        model.market.ticket = null
+        info('交易行维护中，已取消本次确认')
+      }
+    }
+    if (data.profile) {
+      // Freeze the quote behind a confirmation. A changed order is rejected
+      // by the server and must be reviewed, never silently substituted.
+      const stable = paid || (old.user?.id === data.user?.id && old.revision === data.revision)
+      const previous = stable ? old.profile?.marketOffers : null
+      const frozen = model.editor?.paying || (fitting.active() && root.querySelector('.ft-dialog'))
+      data.profile.marketOffers = (frozen && previous) || data.offers || previous || {}
+    }
     model.data = data
     if (!self(data)?.ready || data.user?.id !== old.user?.id) armedRoom = ''
     if (data.room?.phase === 'loading' && armedRoom === data.room.code) return launch()
     // Don't replace input fields on an unchanged heartbeat.
     // Keep the orbit surface, keyboard focus and scroll position while queue counters tick.
     const room = data.room?.queue ? { ...data.room, queue: null } : data.room
-    const current = JSON.stringify([data.user?.id, data.registrationRequired, data.revision, room])
+    const current = JSON.stringify([data.user?.id, data.registrationRequired, data.revision, room,
+      model.view === 'market' ? model.market.signature : null,
+      showSupplies() ? data.profile?.marketOffers : null])
     offline = false
     if (requestedKit && data.profile && !model.key && !data.room) {
       const slot = Number(requestedKit[1]) - 1
       requestedKit = null
       model.view = 'kit'
+      refresh()
       paint()
       fitting.previewSlot(slot)
     } else if (force || signature !== current) paint()
     else status()
     signature = current
+    if (settlement) info(settlementNotice(settlement))
   }
   function schedule(delay) {
     clearTimeout(timer)
-    if (!redirect) timer = setTimeout(poll, delay ?? (model.data.room ? 1500 : 3000))
+    if (!redirect) timer = setTimeout(poll, refreshRequired ? 0 :
+      delay ?? (model.view === 'market' ? 1800 : model.data.room ? 1500 : 3000))
+  }
+  function refresh() {
+    refreshRequired = true
+    if (!busy && !polling) schedule(0)
+  }
+  async function readLobby() {
+    const action = model.view === 'market' ? 'market' : showSupplies() ? 'supply' : 'state'
+    try {
+      return await request(action, action === 'market' ? queryMarket(model.market) : {})
+    } catch (error) {
+      // A different tab can log out or change the session cookie. Refresh
+      // the identity through the neutral endpoint before sending more reads.
+      if (action !== 'state' && [401, 409].includes(error.status)) return request('state')
+      throw error
+    }
   }
   async function poll() {
     if (busy || polling || redirect) return
-    polling = request('state')
+    refreshRequired = false
+    polling = readLobby()
     try {
       accept(await polling)
     } catch (error) {
@@ -288,6 +348,11 @@ export async function startLobby({ canvas, info, sound }) {
       if (['ready', 'leave', 'start', 'queue', 'dequeue'].includes(action))
         fields.stamp = expected.room?.stamp
       const next = await request(action, fields)
+      if (action === 'trade') {
+        message = tradeMessage(next.receipt)
+        model.confirm = ''
+        model.market.ticket = null
+      }
       if ((action === 'ready' && fields.ready) || action === 'start' || action === 'queue')
         armedRoom = next.room?.code
       if (action === 'logout') model.login = true
@@ -317,10 +382,16 @@ export async function startLobby({ canvas, info, sound }) {
         if (next.profile.inbox.length > expected.profile.inbox.length) message += '，多余物品已转待收取'
         paint()
       }
+      if (showSupplies()) refresh()
       if (message) info(message)
       return true
     } catch (error) {
       failed = true
+      if (action === 'kit' || action === 'workshop') {
+        if (model.editor) model.editor.paying = false
+        fitting.invalidateQuote()
+        refresh()
+      }
       if (!error.status) {
         offline = true
         status()
@@ -329,7 +400,7 @@ export async function startLobby({ canvas, info, sound }) {
         model.confirm = ''
         paint()
       }
-      info(error.message)
+      info(action === 'trade' && !error.status ? '交易结果待核对，连接恢复后请查看交易记录' : error.message)
     } finally {
       busy = false
       root.removeAttribute('aria-busy')
@@ -337,13 +408,18 @@ export async function startLobby({ canvas, info, sound }) {
     }
   }
 
-  function view(name) {
+  function view(name, index) {
     if (name !== 'workshop') {
       if (model.editor?.returnPlan) model.draft = model.editor.returnPlan
       model.editor = null
     }
     if (name !== model.view) info('')
+    if (name === 'market') {
+      model.market = startMarket(model.data.profile, index)
+      refresh()
+    }
     model.view = name
+    if (showSupplies()) refresh()
     model.confirm = ''
     paint()
     stage?.action('recenter')
@@ -370,7 +446,8 @@ export async function startLobby({ canvas, info, sound }) {
       return
     if (['gesture', 'recenter', 'loFlip'].includes(id)) return stage?.action(id)
     if (id==='armory' && !profile) return
-    if (['home', 'kit', 'stash','armory'].includes(id)) return view(id)
+    if (id === 'consign') return view('market', model.index)
+    if (['home', 'kit', 'stash','armory', 'market'].includes(id)) return view(id)
     if (['showLogin', 'showRegister'].includes(id)) {
       model.login = id === 'showLogin'
       paint()
@@ -452,7 +529,8 @@ export async function startLobby({ canvas, info, sound }) {
         }
         return update(
           'workshop',
-          { parent: model.editor.parent, changes: model.editor.changes, cost: model.report.cost, revision },
+          { parent: model.editor.parent, changes: model.editor.changes, cost: model.report.cost,
+            orders: purchaseIds(model.report), revision },
           '组合已存回原仓位',
         )
       case 'reveal': {
@@ -519,6 +597,7 @@ export async function startLobby({ canvas, info, sound }) {
         paint()
         return
       case 'confirm':
+        if (model.confirm === 'trade') return update('trade', model.market.ticket.command)
         if (model.confirm === 'sell') return update('sell', { index: model.index, revision }, '物资已回收')
         return
     }
@@ -526,6 +605,7 @@ export async function startLobby({ canvas, info, sound }) {
   root.addEventListener('input', (e) => {
     const t = e.target
     if (fitting.active()) return
+    if (model.view === 'market' && !e.isComposing) return marketInput(model.market, t, paint)
     if (t.name === 'bookName' && model.book) {
       model.book.name = t.value
       model.book.replace = false
@@ -533,6 +613,9 @@ export async function startLobby({ canvas, info, sound }) {
     if (t.name === 'code') model.joinCode = t.value.trim().toUpperCase()
     if (t.name === 'capacity') model.options.capacity = Number(t.value)
     if (t.name === 'patrols' || t.name === 'spread') model.options[t.name] = t.checked
+  })
+  root.addEventListener('compositionend', (e) => {
+    if (model.view === 'market') marketInput(model.market, e.target, paint)
   })
   root.addEventListener('submit', (e) => {
     e.preventDefault()
@@ -558,6 +641,12 @@ export async function startLobby({ canvas, info, sound }) {
     armoryAction(display,action,arg,{repaint:paint,info})
   }
   root.addEventListener('click', (e) => {
+    const marketButton = e.target.closest('[data-mx]')
+    if (marketButton && model.view === 'market') {
+      if (!busy && !redirect && !model.confirm)
+        marketAction(model, marketButton, { paint, refresh, info, update })
+      return
+    }
     const catalogButton=e.target.closest('.arsenal [data-action]')
     if (catalogButton) return browse(catalogButton.dataset.action)
     const button = e.target.closest('[data-lobby]')

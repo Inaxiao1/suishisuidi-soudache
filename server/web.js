@@ -13,6 +13,10 @@ const paths = new Set([
   'login',
   'logout',
   'state',
+  'market',
+  'favorite',
+  'supply',
+  'trade',
   'create',
   'join',
   'ready',
@@ -93,13 +97,19 @@ export async function openWeb({
   if (publicOrigin && !registrationKey) throw Error('公网服务需指定内测注册邀请码')
   const files = publicDir && createStatic(publicDir, assetKiB)
   const identity = openIdentity(join(dataDir, 'accounts.sqlite'), { secure: !!tls || proxy, registrationKey })
-  const lobby = openLobby({
-    world,
-    profileFile: join(dataDir, 'players.sqlite'),
-    loadMs,
-    maxMatches,
-    maxPlayers,
-  })
+  let lobby
+  try {
+    lobby = openLobby({
+      world,
+      profileFile: join(dataDir, 'players.sqlite'),
+      loadMs,
+      maxMatches,
+      maxPlayers,
+    })
+  } catch (error) {
+    identity.close()
+    throw error
+  }
   const allow = limiter()
   let origin,
     authority,

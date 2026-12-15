@@ -1,6 +1,7 @@
 import { indexButton } from '../fitting/attachmentIndex.js'
 import { lootCatalog } from '../content/loot.js'
-import { buyQuote } from '../exchange.js'
+import { blockedReason } from '../application/tradeRules.js'
+import { gearOffer, supplyName } from '../application/procurement.js'
 import { childrenOf } from '../equipmentCopies.js'
 import { slots, worth, warehouse, size, mass } from '../cargo.js'
 import {
@@ -23,7 +24,7 @@ import { editorGear } from './editor.js'
 const { byId } = lootCatalog
 const num = (n) => n.toLocaleString('en-US')
 export const money = (n) => `<strong class="sw-money">◈ ${num(n)}</strong>`
-function art(id) {
+export function art(id) {
   if (!id) return '<i class="sw-empty">＋</i>'
   const { tile } = byId[id]
   return (
@@ -31,7 +32,7 @@ function art(id) {
     `<i class="atlas" style="--u:${((tile % 4) * 100) / 3}%;--v:${(Math.floor(tile / 4) * 100) / 3}%"></i>`
   )
 }
-const tint = (id) => gradeColors[byId[id]?.grade] || '#8b999f'
+export const tint = (id) => gradeColors[byId[id]?.grade] || '#8b999f'
 const shortId = (pos) => (pos?.uid ? '#' + pos.uid.slice(-6).toUpperCase() : '')
 const place = (pos) => String.fromCharCode(65 + pos.x) + (pos.y + 1)
 const copyNote = (id, pos) => {
@@ -131,8 +132,10 @@ function itemDetails(q, i, disabled) {
     ${
       attached.length
         ? '<small>回收前请先取下所含物品。仓库满时，取下的物品转入待收取。</small>'
-        : `<button class="sw-btn" data-lobby="sell" ${blocked ? 'disabled' : ''}>
-      ${pos.locked ? '已锁定' : '回收一件'} ${money(item.value)}</button>`
+        : `<div class="sw-controls sw-trade-buttons">
+        <button class="sw-btn" data-lobby="sell" ${blocked ? 'disabled' : ''}>
+      ${pos.locked ? '已锁定' : '回收一件'} ${money(item.value)}</button>
+        <button class="sw-btn" data-lobby="consign" ${blocked || blockedReason(q,i) ? 'disabled' : ''} title="${blockedReason(q,i) || '在交易行寄售此件'}">${pos.bound ? '已绑定' : '上架寄售'}</button></div>`
     }</div>`
 }
 
@@ -235,8 +238,8 @@ export function workshopView(model) {
   const market = candidates
     .filter((it) => previous?.id !== it.id && !copies.some((c) => !c.locked && c.id === it.id))
     .map((it) => {
-      const offer = buyQuote(q, it.id)
-      return choice(it, '交易所', 'buy:' + it.id, offer?.cost, !offer)
+      const offer = gearOffer(q, it.id)
+      return choice(it, supplyName(q, offer), 'buy:' + it.id, offer?.cost, !offer)
     })
     .join('')
   const currentPos = parent
@@ -265,7 +268,7 @@ export function workshopView(model) {
     ? `<div class="sw-edit-summary">
     ${take.map(({ from }) => `<div class="sw-line"><span>取用　${byId[q.stash[from]].name}</span><small>${place(q.layout.stash[from])} · ${shortId(q.layout.stash[from])}</small></div>`).join('')}
     ${back.map((it) => `<div class="sw-line"><span>退回　${byId[it.id].name}</span><small>${shortId(it)}</small></div>`).join('')}
-    ${buys.map((it) => `<div class="sw-line"><span>补购　${byId[it.id].name}</span>${money(it.cost)}</div>`).join('')}
+    ${buys.map((it) => `<div class="sw-line"><span>${supplyName(q,it)}　${byId[it.id].name}</span>${money(it.cost)}</div>`).join('')}
     ${mail ? `<p class="sw-alert">${mail} 件转入待收取</p>` : ''}</div>`
     : ''
   const saveLabel = parent
@@ -283,7 +286,7 @@ export function workshopView(model) {
     ${previous ? choice(previous, '原件', parent ? previous.uid : 'original') : ''}
     ${choice(null, previous ? '移出此组合' : '当前为空', '')}
     ${stock ? '<div class="sw-rule">仓库库存</div>' + stock : ''}
-    ${market ? '<div class="sw-rule">交易所补购</div>' + market : ''}
+    ${market ? '<div class="sw-rule">补购报价</div>' + market : ''}
     </div>
     <div class="sw-line"><b>变更预览${changed ? ' · ' + (take.length + buys.length + back.length) + ' 项' : ''}　${cost ? money(cost) : ''}</b><button data-lobby="editReset" ${!changed ? 'disabled' : ''}>重置</button></div>
     ${summary}

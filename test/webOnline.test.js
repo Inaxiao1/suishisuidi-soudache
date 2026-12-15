@@ -9,6 +9,9 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { gzipSync } from 'node:zlib'
 import { WebSocket } from 'ws'
 import { openWeb } from '../server/web.js'
+import { openProfiles } from '../server/profiles.js'
+import { deposit } from '../src/cargo.js'
+import { selectLots } from '../src/application/tradeRules.js'
 import { connectRoom } from '../src/adapters/roomClient.js'
 
 const settings = { capacity: 2, spread: false, patrols: false }
@@ -109,6 +112,7 @@ async function service(t, { staticFiles = false, publicOrigin } = {}) {
     register,
     begin,
     play,
+    profileFile: join(dataDir, 'players.sqlite'),
     port: web.port,
     registrationKey,
     get: (path, init) => fetch(web.origin + path, init),
@@ -311,4 +315,76 @@ test('房间变更后旧页面不能误开单人局，载入页的登录身份�
   await call(a, 'leave', { stamp: team.stamp })
   for (const op of ['start', 'ready', 'leave']) await call(b, op, { stamp: team.stamp, ready: true }, 409)
   assert.equal((await call(b, 'state')).room.phase, 'lobby')
+})
+
+test('交易行使用真实会话，拒绝跨账号和准备后交易，原请求跨服务器重启仅执行一次', async (t) => {
+  const { register, call, restart, profileFile } = await service(t)
+  const a = await register('溪川')
+  const b = await register('清湾')
+  const store = openProfiles(profileFile)
+  const { profile, revision } = store.visit(a.user.id, (p) => deposit(p, 'cell', { source: 'raid' }))
+  store.close()
+  const listing = {
+    kind: 'list',
+    item: 'cell',
+    index: profile.stash.length - 1,
+    price: 2000,
+    policy: 1,
+    requestId: randomUUID().replaceAll('-', ''),
+    revision,
+  }
+  await call(null, 'market', {}, 401)
+  await call(null, 'trade', listing, 401)
+  await call(a, 'trade', listing, 409, { 'X-Player': b.user.id })
+  await call(a, 'market', { item: 'nonexistent' }, 400)
+  const listed = await call(a, 'trade', listing)
+  assert.equal(listed.market.orders.length, 1)
+  const { market } = await call(b, 'market', { item: 'cell' })
+  assert.ok(!JSON.stringify(market).includes(a.user.id))
+  const order = {
+    kind: 'buy',
+    requestId: randomUUID().replaceAll('-', ''),
+    revision: b.revision,
+    ...selectLots(market.book, 1),
+  }
+  const { room } = await call(b, 'create', settings)
+  await call(b, 'ready', { stamp: room.stamp, ready: true })
+  await call(b, 'trade', order, 409)
+  await call(b, 'ready', { stamp: room.stamp, ready: false })
+  const [first, retry] = await Promise.all([call(b, 'trade', order), call(b, 'trade', order)])
+  assert.deepEqual(first.profile, retry.profile)
+  assert.equal(first.profile.credits, b.profile.credits - 2000)
+  assert.equal(first.profile.layout.stash.at(-1).bound, true)
+  assert.equal([first, retry].filter((r) => r.receipt.replayed).length, 1)
+  await restart()
+  assert.equal((await call(b, 'trade', order)).receipt.replayed, true)
+  const seller = await call(a, 'state')
+  assert.equal(seller.profile.credits, profile.credits + 1740)
+  assert.equal((await call(a, 'state')).revision, seller.revision)
+  assert.equal((await call(a, 'market')).market.orders.length, 0)
+})
+
+test('收藏只对当前账号生效，重复请求不反转，换设备和重启后仍保留，仓库版本不变', async (t) => {
+  const { register, call, restart } = await service(t)
+  const a = await register('横渡')
+  const b = await register('云山')
+  const choice = { item: 'cell', band: 'new', enabled: true }
+  await call(null, 'favorite', choice, 401)
+  await call(a, 'favorite', choice, 409, { 'X-Player': b.user.id })
+  await call(a, 'favorite', { ...choice, item: 'no-such-item' }, 400)
+  await call(a, 'favorite', { ...choice, enabled: 1 }, 400)
+  await call(a, 'favorite', { ...choice, account: b.user.id }, 400)
+  for (let i = 0; i < 2; i++) {
+    const saved = await call(a, 'favorite', choice)
+    assert.deepEqual(saved.market.favorites, ['cell'])
+    assert.deepEqual(saved.market.purchases, [])
+    assert.equal(saved.revision, a.revision)
+    assert.equal(saved.profile.credits, a.profile.credits)
+  }
+  assert.deepEqual((await call(b, 'market')).market.favorites, [])
+  await restart()
+  const other = await call(null, 'login', { key: a.key })
+  assert.deepEqual((await call(other, 'market')).market.favorites, ['cell'])
+  assert.deepEqual((await call(other, 'favorite', { ...choice, enabled: false })).market.favorites, [])
+  assert.deepEqual((await call(a, 'market')).market.favorites, [])
 })

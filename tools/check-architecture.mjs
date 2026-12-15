@@ -169,6 +169,8 @@ export async function checkArchitecture(root = project) {
   })
   if (rooms.includes('room.js')) entries.push('server/room.js')
   if (rooms.includes('web.js')) entries.push('server/web.js')
+  // Include the operator-only adapter even though the host never imports it.
+  if (rooms.includes('market')) entries.push(...(await discover(root,'server/market')).sort())
   const browser = ['src/game.js']
   try {
     await access(resolve(root, 'src/online/main.js'))

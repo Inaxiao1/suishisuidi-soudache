@@ -7,12 +7,9 @@ import { currentMap } from '../content/maps/index.js'
 import { characterOf } from '../content/characters.js'
 import { kitSlots, labels, partName, kitValue } from '../kitCatalog.js'
 
-// Player-facing names and all text supplied by the network are untrusted.
-export const escapeHtml = (value) =>
-  String(value ?? '').replace(
-    /[&<>"']/g,
-    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
-  )
+import { escapeHtml } from './lobbyText.js'
+import { marketPane, marketDialog } from './marketView.js'
+export { escapeHtml }
 const text = escapeHtml
 const mark = `<div class="sw-wordmark"><i>${icon('forward')}</i><b>${gameName}<small>搜索　·　交战　·　撤离</small></b></div>`
 const smallButton = (id, label, disabled = false) =>
@@ -26,6 +23,7 @@ function nav(model) {
   const tabs = [
     ['home', '行动大厅'],
     ['stash', '仓库'],
+    ['market', '交易行'],
     ['kit', '配装台'],
     ['armory', '武器库'],
   ]
@@ -266,6 +264,8 @@ export function markup(model) {
   const { data, view, key, confirm } = model
   const { user, profile, room } = data
   const signing = !user || !!key
+  if (!signing && view === 'market' && profile)
+    return nav(model) + marketPane(model) + warning + (confirm === 'trade' ? marketDialog(model) : '')
   const editor = view === 'workshop' && profile && !signing ? workshopView(model) : null
   const pane =
     editor?.pane ??

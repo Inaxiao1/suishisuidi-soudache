@@ -2,7 +2,8 @@ import { stageCarry } from './carryPlan.js'
 import { selected, rackOf, defaultRack, library, isDesign } from './armory.js'
 import { packingList } from './packingList.js'
 import { arrange, withdraw, deposit, personal, metadata, packs } from './cargo.js'
-import { buyQuote, orderForKit, fees } from './exchange.js'
+import { orderForKit, fees } from './exchange.js'
+import { gearOffer } from './application/procurement.js'
 import { ensureCopies, packedGear, validUid } from './equipmentCopies.js'
 import {
   kitSlots,
@@ -242,11 +243,12 @@ function stageKit(q, plan) {
         } else if (specific) errors.push('所选库存已变化')
         else {
           life = plan.orderLife?.[k] ?? 100
-          const ticket = buyQuote(next, id, 1, life)
+          const ticket = gearOffer(next, id, life)
           if (!ticket) {
             errors.push(part.name + ' 本期售罄')
             lines.push({ k, id, type: '本期售罄', cost: 0, life })
           } else {
+            if (ticket.marketOrder) life = ticket.life
             cost += ticket.cost
             lines.push({
               k,
@@ -254,9 +256,11 @@ function stageKit(q, plan) {
               type: '交易所',
               cost: ticket.cost,
               available: ticket.available,
+              ...(ticket.marketOrder ? { marketOrder: ticket.marketOrder } : {}),
               ...(life < 100 ? { life } : {}),
             })
-            if (!orderForKit(next, id, life)) errors.push('余额不足')
+            if (ticket.marketOrder) next.credits -= ticket.cost
+            else if (!orderForKit(next, id, life)) errors.push('余额不足')
           }
         }
       } else lines.push({ k, id: gearId(k, previous), type: '卸下', cost: 0 })

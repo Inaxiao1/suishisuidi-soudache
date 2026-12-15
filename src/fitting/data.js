@@ -3,7 +3,7 @@ import { personal, mass, worth, items, canPack, room, fits, slots } from '../car
 import { accessorySlots, kitValue, kitSlots, gearId, labels, levels, partName } from '../kitCatalog.js'
 import { planMoves, packingList } from '../packingList.js'
 import { library } from '../armory.js'
-import { buyQuote } from '../exchange.js'
+import { gearOffer, supplyName } from '../application/procurement.js'
 import { sectionAt } from '../compartments.js'
 import { zoneNames } from '../carryPlan.js'
 
@@ -188,8 +188,8 @@ export function tryChoice(q, draft, slot, row) {
   return trial
 }
 export const receiptLine = (q, line) =>
-  line.type === '交易所' && ['helmet', 'vest'].includes(line.k)
-    ? line.type + ' · ' + (line.life ?? 100) + '%'
+  line.type === '交易所'
+    ? supplyName(q, line) + (['helmet', 'vest'].includes(line.k) ? ' · ' + (line.life ?? 100) + '%' : '')
     : line.from !== undefined
       ? '仓库 ' +
         place(q.layout.stash[line.from]) +
@@ -198,5 +198,5 @@ export const receiptLine = (q, line) =>
 export const place = (at) => String.fromCharCode(65 + at.x) + (at.y + 1)
 export function quoteForRow(q, row) {
   if (!row?.market) return null
-  return buyQuote(q, row.id, 1, row.life)
+  return gearOffer(q, row.id, row.life)
 }

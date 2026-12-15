@@ -1,29 +1,30 @@
 // The local exchange advances with finished expeditions. All quotes and fills
 // for a given period can be reproduced after a reload without a network clock.
-import { wearSlots } from './kitCatalog.js'
+import {
+  blockedReason,
+  conditions,
+  hasConditions,
+  historyLimit,
+  tradeable,
+  tradeItems,
+  tradeSlots,
+} from './application/tradeRules.js'
+export {
+  blockedReason,
+  conditions,
+  hasConditions,
+  historyLimit,
+  tradeable,
+  tradeGroups,
+  tradeItems,
+  tradeSlots,
+} from './application/tradeRules.js'
 import { lootCatalog } from './content/loot.js'
 import { items, canDeposit, deposit, withdraw } from './cargo.js'
 
-export const { tradeGroups, tradeItems } = lootCatalog
 export const periods = [1, 3]
-export const historyLimit = 50
-export const tradeable = (id) => tradeItems.includes(id)
 const integer = (n) => Number.isSafeInteger(n) && n >= 0
 const roundOf = (q) => (integer(q.runs) ? q.runs : 0)
-export const tradeSlots = (q) => {
-  const level = q.baseLevels?.trade
-  return integer(level) ? ([5, 8, 11, 15][level] ?? 5) : 5
-}
-export function blockedReason(q, i) {
-  if (!integer(i) || !q.stash[i]) return '物资已移出仓库'
-  if (!tradeable(q.stash[i])) return '特殊藏品，不能寄售'
-  const tag = q.layout?.stash?.[i]
-  if (tag?.attached) return '请先将所含物品移回仓库'
-  if (tag?.locked) return '已锁定，需先前往仓库解锁'
-  if (tag?.bound) return '绑定物品，不能寄售'
-  return ''
-}
-
 // Each five-tier book has finite depth. Buying consumes the least expensive
 // lots in order. A player's own consignment is held separately until clearing.
 function draw(id, round, salt) {
@@ -34,8 +35,6 @@ function draw(id, round, salt) {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296
 }
 const opening = (id, period) => Math.round(items[id][1] * (1.18 + 0.37 * draw(id, period, 0)))
-export const conditions = [100, 85, 55]
-export const hasConditions = (id) => wearSlots.includes(lootCatalog.byId[id]?.slot)
 const allowed = (id, life) => life === 100 || (hasConditions(id) && conditions.includes(life))
 const stockKey = (id, life) => (life === 100 ? id : id + '@' + life)
 const validStock = new Set(
