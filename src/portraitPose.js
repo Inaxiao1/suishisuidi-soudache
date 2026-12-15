@@ -53,7 +53,9 @@ export function inspectFrame(model, angle, aspect, fov) {
   const world = new Matrix4(),
     p = new Vector3()
   const y = Math.tan(MathUtils.degToRad(fov * 0.5)) * 0.855
-  const x = y * aspect * 0.925
+  // A wider monitor has extra space either side of the hands. Bound the
+  // horizontal fit so its center does not drift left on panoramic displays.
+  const x = y * Math.min(aspect, 2.32) * 0.925
   let front = -Infinity,
     up = -Infinity,
     down = -Infinity,
@@ -72,7 +74,7 @@ export function inspectFrame(model, angle, aspect, fov) {
       left = Math.max(left, p.z - p.x / x)
     }
   })
-  const d = Math.max(0.55, front + 0.214, (left + right) * 0.5, (up + down) * 0.5)
+  const d = Math.max(0.425, front + 0.187, (left + right) * 0.5, (up + down) * 0.5)
   return new Vector3((left - right) * x * 0.5, (down - up) * y * 0.5, -d)
 }
 
@@ -103,9 +105,9 @@ const wrist = [
 ]
 export function inspectClip(model, camera) {
   let aspect, fov, poses, narrow
-  const start = new Euler(0.802, 1.109, -0.823, 'YXZ')
-  const pivot = new Euler(0.443, 0.57, 0.149, 'YXZ')
-  const end = new Euler(0.565, 0.85, 1.43, 'YXZ')
+  const start = new Euler(0, 0, 0, 'YXZ')
+  const pivot = start.clone()
+  const end = start.clone()
   const next = new Vector3()
   const detail = new Float64Array(6)
   const lerp = MathUtils.lerp
@@ -119,11 +121,19 @@ export function inspectClip(model, camera) {
     if (a !== aspect || f !== fov) {
       aspect = a
       fov = f
-      narrow = MathUtils.smoothstep(1.38 - a, 0, 0.9)
-      start.x = 0.802 + 0.324 * narrow
-      pivot.x = 0.443 + 0.432 * narrow
-      end.x = 0.565 + 0.416 * narrow
+      // Lay the prop across the wide diagonal, then steepen the three
+      // poses together as space narrows. Keep the original projection.
+      narrow = 1 - MathUtils.smoothstep(a, 0.48, 1.73)
+      const wide = MathUtils.smoothstep(a, 1.75, 2.8)
+      start.set(0.398 + 0.778 * narrow - 0.122 * wide, 1.26 - 0.151 * narrow, -0.46 - 0.153 * narrow)
+      pivot.set(0.25 + 0.755 * narrow - 0.07 * wide, 0.965 - 0.292 * narrow, 0.446 - 0.164 * narrow)
+      end.set(0.451 + 0.637 * narrow - 0.12 * wide, 1.035 - 0.159 * narrow, 2.13 - 0.37 * narrow)
       poses = [start, pivot, end].map((r) => inspectFrame(model, r, aspect, fov))
+      // Keep room for the elbow dip and the moving silhouette between
+      // poses. All framing offsets are cached, independent of frame rate.
+      for (const pose of poses) pose.z -= 0.028 + 0.044 * narrow + 0.035 * wide
+      poses[1].y += 0.049 * (1 - narrow)
+      poses[1].z -= 0.035 + 0.106 * narrow
     }
     const [first, mid, last] = poses
     const [x, y, z, pitch, yaw, roll] = track(wrist, age, detail)
@@ -131,11 +141,7 @@ export function inspectClip(model, camera) {
     next.set(
       arc(first.x, mid.x, last.x, turn) + x * lateral,
       arc(first.y, mid.y, last.y, turn) + y,
-      arc(first.z, mid.z, last.z, turn) +
-        z -
-        0.028 -
-        0.044 * narrow -
-        (0.251 + 0.312 * narrow) * turn * (1 - turn),
+      arc(first.z, mid.z, last.z, turn) + z,
     )
     root.position.lerp(next, weight)
     root.rotation.x = lerp(root.rotation.x, arc(start.x, pivot.x, end.x, turn) + pitch, weight)

@@ -156,7 +156,7 @@ test('展台、缩略图与手持共用接触阴影，最后一处释放时回�
 
 // Project all visible triangles into the real camera, including both holds
 // and the midpoint of the turn. No browser or external files are required.
-test('横屏与窄屏检视时，24 件主装备的完整图形都在可见区内', () => {
+test('24 件主装备的检视近景覆盖足够宽度，两面和翻腕中点都留在画内', () => {
   const v = new T.Vector3(),
     m = new T.Matrix4(),
     eye = new T.PerspectiveCamera(57, 16 / 9, 0.009, 3)
@@ -167,31 +167,45 @@ test('横屏与窄屏检视时，24 件主装备的完整图形都在可见区�
     root.rotation.order = 'YXZ'
     root.add(model)
     const clip = inspectClip(model, eye)
-    for (const aspect of [16 / 9, 4 / 3, 390 / 844]) {
+    for (const aspect of [16 / 9, 16 / 10, 4 / 3, 21 / 9, 32 / 9, 390 / 844]) {
       eye.aspect = aspect
       eye.fov = aspect < 1.25 ? 70 : 57
       eye.updateProjectionMatrix()
-      for (const [side, age] of [
-        [0, 0.373],
-        [0.5, 2.476],
-        [1, 2.697],
+      const projection = eye.projectionMatrix.clone()
+      const desktop = aspect >= 4 / 3 && aspect <= 16 / 9
+      for (const [side, age, minWidth] of [
+        [0, 0.373, 0.67],
+        [0, 1.5, 0.67],
+        [0.5, 2.476, 0.47],
+        [1, 2.697, 0.58],
+        [1, 3.5, 0.58],
       ]) {
         root.position.set(0.1, -0.15, -0.6)
         root.rotation.set(0.1, 0.125, -0.02)
         clip(root, 1, side, age)
         root.updateMatrixWorld()
-        let peak = 0
+        let peak = 0,
+          left = Infinity,
+          right = -Infinity
         model.traverseVisible((node) => {
           if (!node.isMesh) return
           const pos = node.geometry.attributes.position
           m.multiplyMatrices(eye.projectionMatrix, node.matrixWorld)
           for (let j = 0; j < pos.count; j++) {
             v.fromBufferAttribute(pos, j).applyMatrix4(m)
+            left = Math.min(left, v.x)
+            right = Math.max(right, v.x)
             peak = Math.max(peak, Math.abs(v.x), Math.abs(v.y))
             if (Math.abs(v.z) >= 1) peak = Infinity
           }
         })
-        if (!(peak > 0.25 && peak < 0.986)) results.push({ id, aspect, side, peak })
+        const width = (right - left) / 2
+        // Measure the projected object alone. Gloves can fill the bottom
+        // of the screen even when the held item is much too far away.
+        if (!(peak > 0.25 && peak < 0.986) || (desktop && width < minWidth))
+          results.push({ id, aspect, age, width, peak })
+        assert.ok(eye.projectionMatrix.equals(projection))
+        assert.deepEqual(root.scale.toArray(), [1, 1, 1])
       }
     }
   }

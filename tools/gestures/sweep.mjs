@@ -61,6 +61,7 @@ const scenarios = extended
       [0, 0],
       [-1, 1.9],
     ]
+const ratios = extended ? [16 / 9, 16 / 10, 4 / 3, 21 / 9, 32 / 9, 390 / 844] : [16 / 9, 4 / 3, 390 / 844]
 let frames = 0
 for (let id = 0; id < 24; id++) {
   const looks = [{ optic: 0 }]
@@ -73,7 +74,7 @@ for (let id = 0; id < 24; id++) {
     root.rotation.order = 'YXZ'
     root.add(model)
     const clip = inspectClip(model, eye)
-    for (const aspect of [16 / 9, 4 / 3, 390 / 844]) {
+    for (const aspect of ratios) {
       eye.aspect = aspect
       eye.fov = aspect < 1.25 ? 70 : 57
       eye.updateProjectionMatrix()

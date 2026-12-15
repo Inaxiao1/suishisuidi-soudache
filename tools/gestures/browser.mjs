@@ -94,6 +94,9 @@ async function record(page, label, callback, moving = true) {
 async function exercise(page, label, moving = true) {
   const key = (k) => page.keyboard.press(k)
   const wait = (t) => page.waitForTimeout(t)
+  const ammoOpacity = () => page.locator('#hud .ammo').evaluate((n) => getComputedStyle(n).opacity)
+  const mapWidth = () => page.locator('#mini').evaluate((n) => n.getBoundingClientRect().width)
+  const normalMap = await mapWidth()
   const count = () => page.locator('#amount').evaluate((n) => parseInt(n.textContent))
   await wait(960)
   await record(
@@ -103,6 +106,11 @@ async function exercise(page, label, moving = true) {
       await key('i')
       await page.waitForFunction(() => document.querySelector('#cross').style.opacity === '0')
       await wait(450)
+      assert.equal(await ammoOpacity(), '0')
+      if (label === 'network') {
+        const size = await mapWidth()
+        assert.ok(size > 0 && size < normalMap * 0.7)
+      }
       await page.screenshot({ path: join(out, label + '-hold.jpg'), quality: 91 })
       await wait(1860)
       if (moving) await page.screenshot({ path: join(out, label + '-turn.jpg'), quality: 91 })
@@ -111,6 +119,8 @@ async function exercise(page, label, moving = true) {
     },
     moving,
   )
+  assert.equal(await ammoOpacity(), '1')
+  assert.equal(await mapWidth(), normalMap)
   const initial = await count()
   for (let attempt = 0; attempt < 2 && (await count()) === initial; attempt++) {
     await page.mouse.down()
@@ -138,6 +148,8 @@ async function exercise(page, label, moving = true) {
       )
       await wait(680)
       assert.equal(await count(), partial)
+      assert.equal(await ammoOpacity(), '1')
+      assert.equal(await mapWidth(), normalMap)
       assert.ok(!(await page.locator('#hint').textContent()).includes('更换'))
     })
   }

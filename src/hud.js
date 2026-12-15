@@ -85,6 +85,8 @@ export class HUD {
   constructor(raid) {
     this.raid = raid
     this.map = []
+    this.ammo = document.querySelector('#hud .ammo')
+    this.radar = document.querySelector('#hud .radar')
     this.c = el('mini').getContext('2d')
     this.b = el('bearing').getContext('2d')
     for (const span of document.querySelectorAll('[data-icon]')) span.innerHTML = icon(span.dataset.icon)
@@ -282,6 +284,9 @@ export class HUD {
     }
     set('space', slots(p.bag) + '/' + personalCapacity(p))
     set('meds', String(p.meds))
+    // Clear the inspection diagonal, keeping navigation and squad data visible.
+    this.ammo.style.opacity = 1 - p.inspectWeight
+    if (!trial) this.radar.style.setProperty('--inspect', p.inspectWeight)
     const cross = el('cross')
     cross.style.opacity = 1 - Math.max(p.aim, p.sprint, p.inspectWeight, Number(Boolean(p.reload)))
     cross.style.transform = 'scale(' + (p.slot ? 1 : Math.min(2.67, 0.76 + dispersion(p) * 2)) + ')'

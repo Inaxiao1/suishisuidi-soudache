@@ -129,10 +129,24 @@ function forearm(scene, side, m) {
       0.025 * Math.cos(a * 3 - l * 116)
     return [n, n]
   }
+  // The raised arm can cross the entire frame on a wide screen. Continue
+  // the existing fabric around the elbow so its open end stays off screen.
+  const sleeve =
+    side > 0
+      ? [
+          [-0.212, -1.16, 0, 0.098],
+          [-0.108, -0.805, 0, 0.104],
+          [-0.042, -0.646, 0, 0.092],
+          [-0.018, -0.574, 0, 0.099],
+          [-0.011, -0.555, 0, 0.087],
+          [-0.004, -0.535, 0, 0.095],
+          [0, -0.483, 0, 0.09],
+        ]
+      : [[0, -0.59, 0, 0.09]]
   sculpt(
     rig,
     [
-      [0, -0.59, 0, 0.09],
+      ...sleeve,
       [0, -0.38, 0, 0.077],
       [0, -0.317, 0, 0.08],
       [0, -0.282, 0, 0.071],
@@ -228,8 +242,14 @@ function forearm(scene, side, m) {
     elbow.set(dst + 0.24 * rig.position.x, -0.419 + rig.position.y * 0.21, -0.21 + 0.16 * rig.position.z)
     if (shoulder) {
       if (side > 0) {
-        elbow.x += 0.092 * shoulder.reach - 0.171 * shoulder.tuck
-        elbow.y += 0.056 * shoulder.reach - 0.054 * shoulder.tuck
+        // The forearm follows the far side of the close inspection arc.
+        // Swing the cuff outward and behind the silhouette as the wrist rolls.
+        const reach = shoulder.reach
+        const forward = Math.max(0, 0.08 - anchor.position.z) * reach
+        const steep = T.MathUtils.smoothstep(anchor.parent.rotation.x, 0.57, 1.15)
+        elbow.x += 0.13 * reach - (0.204 + 0.18 * steep) * shoulder.tuck
+        elbow.y += 0.238 * reach + 0.18 * forward - 0.054 * shoulder.tuck
+        elbow.z -= 0.2 * reach + 0.85 * forward
       }
       elbow.x += 1.42 * shoulder.x + 0.39 * shoulder.yaw
       elbow.y += 0.78 * shoulder.y + side * 0.23 * shoulder.roll

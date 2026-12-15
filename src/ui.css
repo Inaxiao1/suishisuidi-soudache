@@ -152,6 +152,20 @@ kbd {
     600 1.14rem 'Avenir Next Condensed',
     Arial;
 }
+/* The map contracts towards its lower edge. Keep the key, clock and
+   squad list at full text size while the inspection crosses this corner. */
+@media (min-aspect-ratio: 1/1) {
+  #mini {
+    transform-origin: left bottom;
+    transform: scale(calc(1 - 0.46 * var(--inspect, 0)));
+  }
+  .mapKey {
+    right: calc(2% + 43% * var(--inspect, 0));
+  }
+  .radar .timer {
+    transform: translateX(calc(-23% * var(--inspect, 0)));
+  }
+}
 .timer svg {
   width: 1.03em;
   height: 1.03em;
