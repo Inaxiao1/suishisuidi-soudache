@@ -1,0 +1,531 @@
+{
+  "sources": {
+    "df": "https://sjz.u79.cn/weapon/",
+    "en": "https://senseos.gg/wiki/delta-force/weapons/",
+    "mw": "https://www.gamesatlas.com/cod-modern-warfare/weapons/",
+    "graphics": "https://blog.activision.com/call-of-duty/2019-06/Initial-Intel-How-Photogrammetry-is-Helping-to-Shape-Call-of-Duty-Modern-Warfare-into-a-new-high-watermark-for-graphics-in-gaming"
+  },
+  "refs": {
+    "0": {
+      "code": "M4A1",
+      "df": {
+        "name": "M4A1突击步枪",
+        "url": "https://playerhub.df.qq.com/playerhub/60004/object/18010000001.png",
+        "link": "https://sjz.u79.cn/weapon/m4a1/",
+        "width": 1200,
+        "height": 600
+      },
+      "mw": {
+        "name": "M4A1",
+        "url": "https://www.gamesatlas.com/images/cod-modern-warfare/weapons/m4a1.jpg",
+        "link": "https://www.gamesatlas.com/cod-modern-warfare/weapons/m4a1",
+        "width": 900,
+        "height": 506
+      }
+    },
+    "1": {
+      "code": "AK-47",
+      "df": {
+        "name": "CAR-15突击步枪",
+        "url": "https://playerhub.df.qq.com/playerhub/60004/object/18010000031.png",
+        "link": "https://sjz.u79.cn/weapon/car-15/",
+        "width": 1200,
+        "height": 600
+      },
+      "mw": {
+        "name": "AK-47",
+        "url": "https://www.gamesatlas.com/images/cod-modern-warfare/weapons/ak-47.jpg",
+        "link": "https://www.gamesatlas.com/cod-modern-warfare/weapons/ak-47",
+        "width": 900,
+        "height": 506
+      }
+    },
+    "2": {
+      "code": "HK416",
+      "df": {
+        "name": "AR57突击步枪",
+        "url": "https://playerhub.df.qq.com/playerhub/60004/object/18010000045.png",
+        "link": "https://sjz.u79.cn/weapon/ar57/",
+        "width": 1200,
+        "height": 600
+      },
+      "mw": {
+        "name": "Kilo 141",
+        "url": "https://www.gamesatlas.com/images/cod-modern-warfare/weapons/kilo-141.jpg",
+        "link": "https://www.gamesatlas.com/cod-modern-warfare/weapons/kilo-141",
+        "width": 900,
+        "height": 506
+      }
+    },
+    "3": {
+      "code": "AUG",
+      "df": {
+        "name": "AUG突击步枪",
+        "url": "https://playerhub.df.qq.com/playerhub/60004/object/18010000015.png",
+        "link": "https://sjz.u79.cn/weapon/aug/",
+        "width": 1200,
+        "height": 600
+      },
+      "mw": {
+        "name": "AUG",
+        "url": "https://www.gamesatlas.com/images/cod-modern-warfare/weapons/aug.jpg",
+        "link": "https://www.gamesatlas.com/cod-modern-warfare/weapons/aug",
+        "width": 900,
+        "height": 506
+      }
+    },
+    "4": {
+      "code": "MP5",
+      "df": {
+        "name": "MP5冲锋枪",
+        "url": "https://playerhub.df.qq.com/playerhub/60004/object/18020000001.png",
+        "link": "https://sjz.u79.cn/weapon/mp5/",
+        "width": 1200,
+        "height": 600
+      },
+      "mw": {
+        "name": "MP5",
+        "url": "https://www.gamesatlas.com/images/cod-modern-warfare/weapons/mp5.jpg",
+        "link": "https://www.gamesatlas.com/cod-modern-warfare/weapons/mp5",
+        "width": 900,
+        "height": 506
+      }
+    },
+    "5": {
+      "code": "UMP45",
+      "df": {
+        "name": "UZI冲锋枪",
+        "url": "https://playerhub.df.qq.com/playerhub/60004/object/18020000004.png",
+        "link": "https://sjz.u79.cn/weapon/uzi/",
+        "width": 1200,
+        "height": 600
+      },
+      "mw": {
+        "name": "Uzi",
+        "url": "https://www.gamesatlas.com/images/cod-modern-warfare/weapons/uzi.jpg",
+        "link": "https://www.gamesatlas.com/cod-modern-warfare/weapons/uzi",
+        "width": 900,
+        "height": 506
+      }
+    },
+    "6": {
+      "code": "MP7",
+      "df": {
+        "name": "MP7冲锋枪",
+        "url": "https://playerhub.df.qq.com/playerhub/60004/object/18020000010.png",
+        "link": "https://sjz.u79.cn/weapon/mp7/",
+        "width": 1200,
+        "height": 600
+      },
+      "mw": {
+        "name": "MP7",
+        "url": "https://www.gamesatlas.com/images/cod-modern-warfare/weapons/mp7.jpg",
+        "link": "https://www.gamesatlas.com/cod-modern-warfare/weapons/mp7",
+        "width": 900,
+        "height": 506
+      }
+    },
+    "7": {
+      "code": "P90",
+      "df": {
+        "name": "P90冲锋枪",
+        "url": "https://playerhub.df.qq.com/playerhub/60004/object/18020000002.png",
+        "link": "https://sjz.u79.cn/weapon/p90/",
+        "width": 1200,
+        "height": 600
+      },
+      "mw": {
+        "name": "P90",
+        "url": "https://www.gamesatlas.com/images/cod-modern-warfare/weapons/p90.jpg",
+        "link": "https://www.gamesatlas.com/cod-modern-warfare/weapons/p90",
+        "width": 900,
+        "height": 506
+      }
+    },
+    "8": {
+      "code": "AWM",
+      "df": {
+        "name": "AWM狙击步枪",
+        "url": "https://playerhub.df.qq.com/playerhub/60004/object/18060000011.png",
+        "link": "https://sjz.u79.cn/weapon/awm/",
+        "width": 1200,
+        "height": 600
+      },
+      "mw": {
+        "name": "HDR",
+        "url": "https://www.gamesatlas.com/images/cod-modern-warfare/weapons/hdr.jpg",
+        "link": "https://www.gamesatlas.com/cod-modern-warfare/weapons/hdr",
+        "width": 900,
+        "height": 506
+      }
+    },
+    "9": {
+      "code": "M24",
+      "df": {
+        "name": "R93狙击步枪",
+        "url": "https://playerhub.df.qq.com/playerhub/60004/object/18060000008.png",
+        "link": "https://sjz.u79.cn/weapon/r93/",
+        "width": 1200,
+        "height": 600
+      },
+      "mw": {
+        "name": "AX-50",
+        "url": "https://www.gamesatlas.com/images/cod-modern-warfare/weapons/ax-50.jpg",
+        "link": "https://www.gamesatlas.com/cod-modern-warfare/weapons/ax-50",
+        "width": 900,
+        "height": 506
+      }
+    },
+    "10": {
+      "code": "M40A5",
+      "df": {
+        "name": "SV-98狙击步枪",
+        "url": "https://playerhub.df.qq.com/playerhub/60004/object/18060000007.png",
+        "link": "https://sjz.u79.cn/weapon/sv-98/",
+        "width": 1200,
+        "height": 600
+      },
+      "mw": {
+        "name": "Rytec AMR",
+        "url": "https://www.gamesatlas.com/images/cod-modern-warfare/weapons/Rytec-AMR.jpg",
+        "link": "https://www.gamesatlas.com/cod-modern-warfare/weapons/rytec-amr",
+        "width": 900,
+        "height": 506
+      }
+    },
+    "11": {
+      "code": "M82A1",
+      "df": {
+        "name": "M700狙击步枪",
+        "url": "https://playerhub.df.qq.com/playerhub/60004/object/18060000009.png",
+        "link": "https://sjz.u79.cn/weapon/m700/",
+        "width": 1200,
+        "height": 600
+      },
+      "mw": {
+        "name": "HDR",
+        "url": "https://www.gamesatlas.com/images/cod-modern-warfare/weapons/hdr.jpg",
+        "link": "https://www.gamesatlas.com/cod-modern-warfare/weapons/hdr",
+        "width": 900,
+        "height": 506
+      }
+    },
+    "12": {
+      "code": "SR-25",
+      "df": {
+        "name": "SR-25射手步枪",
+        "url": "https://playerhub.df.qq.com/playerhub/60004/object/18050000007.png",
+        "link": "https://sjz.u79.cn/weapon/sr-25/",
+        "width": 1200,
+        "height": 600
+      },
+      "mw": {
+        "name": "MK2 Carbine",
+        "url": "https://www.gamesatlas.com/images/cod-modern-warfare/weapons/mk2-carbine.jpg",
+        "link": "https://www.gamesatlas.com/cod-modern-warfare/weapons/mk2-carbine",
+        "width": 900,
+        "height": 506
+      }
+    },
+    "13": {
+      "code": "SVD",
+      "df": {
+        "name": "SVD狙击步枪",
+        "url": "https://playerhub.df.qq.com/playerhub/60004/object/18050000004.png",
+        "link": "https://sjz.u79.cn/weapon/svd/",
+        "width": 1200,
+        "height": 600
+      },
+      "mw": {
+        "name": "EBR-14",
+        "url": "https://www.gamesatlas.com/images/cod-modern-warfare/weapons/ebr-14.jpg",
+        "link": "https://www.gamesatlas.com/cod-modern-warfare/weapons/ebr-14",
+        "width": 900,
+        "height": 506
+      }
+    },
+    "14": {
+      "code": "SKS",
+      "df": {
+        "name": "SKS射手步枪",
+        "url": "https://playerhub.df.qq.com/playerhub/60004/object/18050000006.png",
+        "link": "https://sjz.u79.cn/weapon/sks/",
+        "width": 1200,
+        "height": 600
+      },
+      "mw": {
+        "name": "SKS",
+        "url": "https://www.gamesatlas.com/images/cod-modern-warfare/weapons/sks.jpg",
+        "link": "https://www.gamesatlas.com/cod-modern-warfare/weapons/sks",
+        "width": 900,
+        "height": 506
+      }
+    },
+    "15": {
+      "code": "M14",
+      "df": {
+        "name": "M14射手步枪",
+        "url": "https://playerhub.df.qq.com/playerhub/60004/object/18050000005.png",
+        "link": "https://sjz.u79.cn/weapon/m14/",
+        "width": 1200,
+        "height": 600
+      },
+      "mw": {
+        "name": "MK2 Carbine",
+        "url": "https://www.gamesatlas.com/images/cod-modern-warfare/weapons/mk2-carbine.jpg",
+        "link": "https://www.gamesatlas.com/cod-modern-warfare/weapons/mk2-carbine",
+        "width": 900,
+        "height": 506
+      }
+    },
+    "16": {
+      "code": "M870",
+      "df": {
+        "name": "M870霰弹枪",
+        "url": "https://playerhub.df.qq.com/playerhub/60004/object/18030000004.png",
+        "link": "https://sjz.u79.cn/weapon/m870/",
+        "width": 1200,
+        "height": 600
+      },
+      "mw": {
+        "name": "Model 680",
+        "url": "https://www.gamesatlas.com/images/cod-modern-warfare/weapons/model-680.jpg",
+        "link": "https://www.gamesatlas.com/cod-modern-warfare/weapons/model-680",
+        "width": 900,
+        "height": 506
+      }
+    },
+    "17": {
+      "code": "M1014",
+      "df": {
+        "name": "M1014霰弹枪",
+        "url": "https://playerhub.df.qq.com/playerhub/60004/object/18030000001.png",
+        "link": "https://sjz.u79.cn/weapon/m1014/",
+        "width": 1200,
+        "height": 600
+      },
+      "mw": {
+        "name": "Origin 12",
+        "url": "https://www.gamesatlas.com/images/cod-modern-warfare/weapons/origin-12-shotgun.jpg",
+        "link": "https://www.gamesatlas.com/cod-modern-warfare/weapons/origin-12-shotgun",
+        "width": 900,
+        "height": 506
+      }
+    },
+    "18": {
+      "code": "SPAS-12",
+      "df": {
+        "name": "725双管霰弹枪",
+        "url": "https://playerhub.df.qq.com/playerhub/60004/object/18030000005.png",
+        "link": "https://sjz.u79.cn/weapon/725shuangguanxiandanqiang/",
+        "width": 1200,
+        "height": 600
+      },
+      "mw": {
+        "name": "725",
+        "url": "https://www.gamesatlas.com/images/cod-modern-warfare/weapons/725.jpg",
+        "link": "https://www.gamesatlas.com/cod-modern-warfare/weapons/725",
+        "width": 900,
+        "height": 506
+      }
+    },
+    "19": {
+      "code": "M590",
+      "df": {
+        "name": "FS-12霰弹枪",
+        "url": "https://playerhub.df.qq.com/playerhub/60004/object/18030000006.png",
+        "link": "https://sjz.u79.cn/weapon/fs-12/",
+        "width": 1200,
+        "height": 600
+      },
+      "mw": {
+        "name": "R9-0 Shotgun",
+        "url": "https://www.gamesatlas.com/images/cod-modern-warfare/weapons/r9-0-shotgun.jpg",
+        "link": "https://www.gamesatlas.com/cod-modern-warfare/weapons/r9-0-shotgun",
+        "width": 900,
+        "height": 506
+      }
+    },
+    "20": {
+      "code": "M249",
+      "df": {
+        "name": "M249轻机枪",
+        "url": "https://playerhub.df.qq.com/playerhub/60004/object/18040000002.png",
+        "link": "https://sjz.u79.cn/weapon/m249/",
+        "width": 1200,
+        "height": 600
+      },
+      "mw": {
+        "name": "SA87",
+        "url": "https://www.gamesatlas.com/images/cod-modern-warfare/weapons/sa87.jpg",
+        "link": "https://www.gamesatlas.com/cod-modern-warfare/weapons/sa87",
+        "width": 900,
+        "height": 506
+      }
+    },
+    "21": {
+      "code": "RPK",
+      "df": {
+        "name": "QJB201轻机枪",
+        "url": "https://playerhub.df.qq.com/playerhub/60004/object/18040000004.png",
+        "link": "https://sjz.u79.cn/weapon/qjb201/",
+        "width": 1200,
+        "height": 600
+      },
+      "mw": {
+        "name": "M91",
+        "url": "https://www.gamesatlas.com/images/cod-modern-warfare/weapons/m91.jpg",
+        "link": "https://www.gamesatlas.com/cod-modern-warfare/weapons/m91",
+        "width": 900,
+        "height": 506
+      }
+    },
+    "22": {
+      "code": "M60",
+      "df": {
+        "name": "M250通用机枪",
+        "url": "https://playerhub.df.qq.com/playerhub/60004/object/18040000003.png",
+        "link": "https://sjz.u79.cn/weapon/m250/",
+        "width": 1200,
+        "height": 600
+      },
+      "mw": {
+        "name": "MG34",
+        "url": "https://www.gamesatlas.com/images/cod-modern-warfare/weapons/mg34.jpg",
+        "link": "https://www.gamesatlas.com/cod-modern-warfare/weapons/mg34",
+        "width": 900,
+        "height": 506
+      }
+    },
+    "23": {
+      "code": "PKM",
+      "df": {
+        "name": "PKM通用机枪",
+        "url": "https://playerhub.df.qq.com/playerhub/60004/object/18040000001.png",
+        "link": "https://sjz.u79.cn/weapon/pkm/",
+        "width": 1200,
+        "height": 600
+      },
+      "mw": {
+        "name": "PKM",
+        "url": "https://www.gamesatlas.com/images/cod-modern-warfare/weapons/pkm.jpg",
+        "link": "https://www.gamesatlas.com/cod-modern-warfare/weapons/pkm",
+        "width": 900,
+        "height": 506
+      }
+    },
+    "28": {
+      "code": "Glock 17",
+      "df": {
+        "name": "G18",
+        "url": "https://playerhub.df.qq.com/playerhub/60004/object/18070000005.png",
+        "link": "https://sjz.u79.cn/weapon/g18/",
+        "width": 1200,
+        "height": 600
+      },
+      "mw": {
+        "name": "X16",
+        "url": "https://www.gamesatlas.com/images/cod-modern-warfare/weapons/x16.jpg",
+        "link": "https://www.gamesatlas.com/cod-modern-warfare/weapons/x16",
+        "width": 900,
+        "height": 506
+      }
+    },
+    "29": {
+      "code": "M1911",
+      "df": {
+        "name": "M1911",
+        "url": "https://playerhub.df.qq.com/playerhub/60004/object/18070000033.png",
+        "link": "https://sjz.u79.cn/weapon/m1911/",
+        "width": 1200,
+        "height": 600
+      },
+      "mw": {
+        "name": "1911",
+        "url": "https://www.gamesatlas.com/images/cod-modern-warfare/weapons/1911.jpg",
+        "link": "https://www.gamesatlas.com/cod-modern-warfare/weapons/1911",
+        "width": 900,
+        "height": 506
+      }
+    },
+    "30": {
+      "code": "M9",
+      "df": {
+        "name": "93R",
+        "url": "https://playerhub.df.qq.com/playerhub/60004/object/18070000006.png",
+        "link": "https://sjz.u79.cn/weapon/93r/",
+        "width": 1200,
+        "height": 600
+      },
+      "mw": {
+        "name": "M19",
+        "url": "https://www.gamesatlas.com/images/cod-modern-warfare/weapons/m19.jpg",
+        "link": "https://www.gamesatlas.com/cod-modern-warfare/weapons/m19",
+        "width": 900,
+        "height": 506
+      }
+    },
+    "31": {
+      "code": "Desert Eagle",
+      "df": {
+        "name": "Desert Eagle",
+        "url": "https://senseos.gg/art/games/delta-force/weapons/desert-eagle.webp?v=fd0e9cb1",
+        "link": "https://senseos.gg/wiki/delta-force/weapons/#w-desert-eagle",
+        "width": 480,
+        "height": 240,
+        "publisher": "SenseOS"
+      },
+      "mw": {
+        "name": "Renetti",
+        "url": "https://www.gamesatlas.com/images/cod-modern-warfare/weapons/Renetti.jpg",
+        "link": "https://www.gamesatlas.com/cod-modern-warfare/weapons/renetti",
+        "width": 900,
+        "height": 506
+      }
+    }
+  },
+  "scenes": {
+    "assault-rifles": {
+      "url": "https://interfaceingame.com/wp-content/uploads/call-of-duty-modern-warfare/call-of-duty-modern-warfare-assault-rifles-1920x1080.jpg",
+      "link": "https://interfaceingame.com/screenshots/call-of-duty-modern-warfare-assault-rifles/",
+      "width": 1920,
+      "height": 1080,
+      "publisher": "Interface In Game"
+    },
+    "weapon-details": {
+      "url": "https://interfaceingame.com/wp-content/uploads/call-of-duty-modern-warfare/call-of-duty-modern-warfare-weapon-details-1920x1080.jpg",
+      "link": "https://interfaceingame.com/screenshots/call-of-duty-modern-warfare-weapon-details/",
+      "width": 1920,
+      "height": 1080,
+      "publisher": "Interface In Game"
+    },
+    "BETA-LOADOUTS-01": {
+      "url": "https://blog.activision.com/content/dam/atvi/activision/atvi-touchui/blog/callofduty/body/mw-beta-body-screens/BETA-LOADOUTS-01.jpg",
+      "link": "https://blog.activision.com/en/call-of-duty/2019-10/The-Basics-of-Call-of-Duty-Modern-Warfare-Loadouts.html",
+      "width": 1920,
+      "height": 1080,
+      "publisher": "Activision"
+    },
+    "BETA-HUD-CONTROLS-02": {
+      "url": "https://blog.activision.com/content/dam/atvi/activision/atvi-touchui/blog/callofduty/body/mw-beta-body-screens/BETA-HUD-CONTROLS-02.jpg",
+      "link": "https://blog.activision.com/uk/en/call-of-duty/2019-10/Getting-Started-in-Modern-Warfare-Controls-and-Settings",
+      "width": 1920,
+      "height": 1131,
+      "publisher": "Activision"
+    },
+    "MP_GUNSMITH_TOUT": {
+      "url": "https://blog.activision.com/content/dam/atvi/activision/atvi-touchui/blog/callofduty/feature/MP_GUNSMITH_TOUT.jpg",
+      "link": "https://blog.activision.com/call-of-duty/2019-07/Call-of-Duty-Modern-Warfare-Gunsmith-Teaser-is-Here",
+      "width": 1920,
+      "height": 1078,
+      "publisher": "Activision"
+    },
+    "MP_GUNSMITH_01": {
+      "url": "https://blog.activision.com/content/dam/atvi/activision/atvi-touchui/blog/callofduty/body/2019-07/MP_GUNSMITH_01.jpg",
+      "link": "https://blog.activision.com/call-of-duty/2019-07/Call-of-Duty-Modern-Warfare-Gunsmith-Teaser-is-Here",
+      "width": 1920,
+      "height": 1078,
+      "publisher": "Activision"
+    }
+  }
+}

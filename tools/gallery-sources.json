@@ -1,0 +1,114 @@
+{
+  "0": {
+    "file": "assaultrifle2-1",
+    "hash": "246cba229574fc7e4a34942400e6946f1b4d460fca8370be3c8349cd7d4c345f"
+  },
+  "1": {
+    "file": "assaultrifle-2",
+    "hash": "225879f0a6d0c75f41c617a2dbf0556874caac813cf64bd1a3f361974eabf3ee"
+  },
+  "2": {
+    "file": "assaultrifle2-2",
+    "hash": "179506b83e7b7dad7a5672d75548fa40a533151c5cc7faefa37c5ecfedd3b674"
+  },
+  "3": {
+    "file": "bullpup-3",
+    "hash": "ecae147c6474ba1d8e581d823030835b547acd524ab1e35c46696f6aec4f7a42"
+  },
+  "4": {
+    "file": "submachinegun-4",
+    "hash": "8faafdf95a4c1ff83d74c85d0f646632f2e15ea7f5d2e605f610be608caa1f0b"
+  },
+  "5": {
+    "file": "submachinegun-2",
+    "hash": "f94871395b05c073e412c4a02098719ae99f9cf345a601aa06789cc4a6228ce3"
+  },
+  "6": {
+    "file": "submachinegun-3",
+    "hash": "23006155e788d8005181934ea46c9cc799229f094d1caaa5687e2b2099ecc150"
+  },
+  "7": {
+    "file": "bullpup-1",
+    "hash": "93031fcd89407137f1024453dd53b55018dfa5be8b48a0c41e7af92e19047c7b"
+  },
+  "8": {
+    "file": "sniperrifle-3",
+    "hash": "c9a5a45f98305b050f5faa81c55b6dee19b2027f52a22dfe7f08c448aa9e52d7"
+  },
+  "9": {
+    "file": "sniperrifle-1",
+    "hash": "2e86262996fd987412372134231472aae56c74ff208e3b4fb16e667114c1b845"
+  },
+  "10": {
+    "file": "sniperrifle-4",
+    "hash": "76dda5a2f53deb5cd4088f52303b2a7a4d90fbb5a7dbb02efb147b1d48a847a9"
+  },
+  "11": {
+    "file": "sniperrifle-5",
+    "hash": "7d077587dafa4bf13ea615ef752d9b092410cd965726cceb9462ee217c9b0de7"
+  },
+  "12": {
+    "file": "assaultrifle2-4",
+    "hash": "97614e9ae8f1c9b6aebb7ee24de6fcc6f38986fb43a86564759212dd1f1adcc2"
+  },
+  "13": {
+    "file": "assaultrifle-4",
+    "hash": "3b14aeea7d63d2fcef7770331642129b8e44115e8005f8605053d84632d08849"
+  },
+  "14": {
+    "file": "sniperrifle-6",
+    "hash": "edc48691f9964aa0d0771c9dc2931ee3024df13468c64de9dcd18104c75fdd16"
+  },
+  "15": {
+    "file": "sniperrifle-2",
+    "hash": "0725418ca8a99b135ec6d06ad9bd8654175d3f7e10defd4892a4864c610e5bd7"
+  },
+  "16": {
+    "file": "shotgun-3",
+    "hash": "ed2d0079d8a3eee88bc718e65f86e0a082234a827317650ea2decf760a03f1ef"
+  },
+  "17": {
+    "file": "shotgun-1",
+    "hash": "755cda1e26dd0e4332c51756d61af09a00cfdaeaf4b263136493a8d98a68fd69"
+  },
+  "18": {
+    "file": "shotgun-2",
+    "hash": "a9e5c0e32d6519fb0ab118db4df153b73eafe45045dd2138140c5c172b8159e8"
+  },
+  "19": {
+    "file": "shotgun-4",
+    "hash": "789551caa3fe1aeb3d1384edaf6c1bd24f243d0396b4034b00ea6bc8bbfbf5fd"
+  },
+  "20": {
+    "file": "assaultrifle2-3",
+    "hash": "fca85d5348b5e1a79cd0215109623477719e0a1f28e9dbdcb81eb5dd54ddfaae"
+  },
+  "21": {
+    "file": "assaultrifle-5",
+    "hash": "fdd3a4c5dc69a2b0d6af7ccabda73dd58cfb30b114fac8cc67e1b96aa9150605"
+  },
+  "22": {
+    "file": "assaultrifle-1",
+    "hash": "fe559650e30127c30ff4f8bfb7ebc74cb873189b3edc150b98f1fb9ac711a935"
+  },
+  "23": {
+    "file": "assaultrifle-3",
+    "hash": "1252c96146e6e1d6ee893eabf10a67feee230b1b21ab481c60ff53d592ee81cd"
+  },
+  "28": {
+    "file": "pistol-4",
+    "hash": "0d1c6c6b65c487dfb64941773f409a58c9a42f113ec0b118d59d89818e43012d"
+  },
+  "29": {
+    "file": "pistol-1",
+    "hash": "c12f249133900ce7dde89025d04c0cd097659d077f513b43fd3a3f3bdd80bc38"
+  },
+  "30": {
+    "file": "pistol-5",
+    "hash": "aa12c0e9e089ab9f1cdf090bae350bbbbea61a94a3aa594ab49238108c9e0dae"
+  },
+  "31": {
+    "file": "pistol-6",
+    "hash": "173bba504a2d8cc20f4b1f5dd309eb207ca7c104529d66531209f84cd8dbe5b1"
+  }
+}

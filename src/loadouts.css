@@ -1,0 +1,664 @@
+/* Pre-raid checklist uses the same inventory frame and sizing as the carry grid. */
+#ops .lo-panel {
+  min-width: 0;
+  font-size: clamp(12px, min(1.04vw, 1.71vh), 18px);
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(130deg, #101d26ef, #070f17f0 80%);
+  container-type: inline-size;
+}
+.lo-panel > .op-head {
+  min-height: 3.08em;
+}
+#ops.screen-loadout:not([hidden]) ~ #toast {
+  bottom: 1.45vh;
+}
+#ops.screen-loadout:not([hidden]):has(.lo-studio) ~ #toast {
+  bottom: 21vh;
+}
+#ops .lo-panel .lo-pending {
+  color: #ffdb94;
+  font-size: 0.8em;
+  border-left: 1px solid var(--line);
+  padding-left: 0.7em;
+}
+.lo-targets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em;
+  padding-bottom: 0.84em;
+  font-size: 0.85em;
+}
+#ops .lo-targets .starred {
+  border-color: var(--op);
+  color: var(--op);
+}
+.lo-scroll {
+  flex: 1;
+  padding: 0.8em 1em 0.4em;
+}
+#ops .lo-line,
+#ops .lo-menu,
+#ops .lo-metrics,
+.lo-step,
+.lo-receipt > div,
+.lo-library > div {
+  display: flex;
+  align-items: center;
+  gap: 0.64em;
+}
+.lo-swatch,
+.lo-finish i {
+  display: inline-block;
+  width: 1.7em;
+  height: 1.14em;
+  border: 1px solid #ffffff4d;
+  transform: skewX(-12deg);
+  background: linear-gradient(130deg, #c7abf0 10%, #63eadc 34%, #4c739e 47%, #ac92e8 64%, #f6ccdc 79%, #c8f6fc);
+}
+.lo-swatch.graphite,
+.lo-finish.graphite i {
+  background: linear-gradient(124deg, #8e9eaa 10%, #293845 32%, #526478 49%, #18252f 72%, #b6b9b9);
+}
+#ops .lo-money {
+  white-space: nowrap;
+  font-style: normal;
+}
+.lo-money i {
+  color: #efcc84;
+  font-style: normal;
+  font-size: 1.1em;
+}
+#ops .op-go .lo-money i {
+  color: inherit;
+}
+.lo-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.43em;
+}
+#ops .lo-card {
+  justify-content: space-between;
+  padding: 0.56em 0.87em;
+  min-height: 3.94em;
+  gap: 0.1em;
+  background: linear-gradient(105deg, #223744, #16232c);
+  border: 1px solid var(--line);
+  text-align: left;
+}
+#ops .lo-card.selected,
+#ops .lo-finish.selected {
+  border-color: var(--op);
+  background: linear-gradient(108deg, #20504a, #193437b8);
+  box-shadow: inset 3px 0 var(--op);
+}
+#ops .lo-card:hover:not(:disabled),
+#ops .lo-finish:hover {
+  border-color: #6bdbc4;
+}
+.lo-card strong,
+.lo-card small,
+.lo-row small,
+.lo-open small,
+.lo-finish small {
+  display: block;
+}
+.lo-panel small,
+.lo-studio small {
+  font-size: 0.83em;
+  font-weight: 450;
+  color: #b3c8d2;
+}
+.lo-card small,
+.lo-open small,
+.lo-finish small {
+  margin-top: 0.22em;
+}
+.lo-card.selected strong,
+.lo-row.filled strong,
+.lo-finish.selected b {
+  color: var(--op);
+}
+.lo-thumbs {
+  display: flex;
+  align-items: center;
+  margin-left: 0.3em;
+  opacity: 0.92;
+}
+.lo-thumbs .atlas {
+  width: 2.12em;
+  margin-left: -0.45em;
+}
+#ops .lo-thumbs svg {
+  color: #bed5d9;
+  width: 1.84em;
+  height: 1.84em;
+}
+#ops .lo-menu {
+  border-bottom: 1px solid var(--line);
+  padding: 0.37em 0;
+  margin-bottom: 0.5em;
+}
+#ops .lo-menu button,
+#ops .lo-minor,
+#ops .lo-save,
+#ops .lo-danger {
+  font-size: 0.86em;
+  color: #bfd0df;
+  padding: 0.42em 0.65em;
+}
+#ops .lo-menu button:first-child {
+  color: #a1ead9;
+  padding-left: 0;
+}
+#ops .lo-save {
+  border: 1px solid #52e3c361;
+  color: var(--op);
+}
+#ops .lo-danger,
+#ops .lo-warn {
+  color: #ffad94;
+}
+.lo-scroll > .lo-line > strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 13em;
+}
+.lo-scroll > .lo-line > small {
+  white-space: nowrap;
+}
+.lo-bar {
+  height: 3px;
+  margin: 0.45em 0 0.26em;
+  background: #8ea9ba33;
+}
+.lo-bar i {
+  display: block;
+  height: 100%;
+  background: #65e0c5;
+}
+.lo-row {
+  display: grid;
+  grid-template-columns: 2.48em minmax(6.4em, 1fr) minmax(3.6em, 0.7fr) 7.94em;
+  align-items: center;
+  gap: 0.7em;
+  min-height: 3.15em;
+  padding: 0.21em 0.17em;
+  border-bottom: 1px solid #d9fffd14;
+  color: #e5ecf2;
+  font-size: 0.954em;
+}
+.lo-row > .atlas {
+  width: 2.33em;
+}
+.lo-row > span {
+  line-height: 1.3;
+}
+.lo-row.filled {
+  background: linear-gradient(90deg, #56eaca0e, transparent);
+}
+.lo-stock {
+  font-size: 0.88em;
+  color: #b8cad3;
+}
+.lo-stock em {
+  display: block;
+  font-style: normal;
+  color: #f2ca85;
+}
+#ops .lo-step {
+  justify-content: space-between;
+}
+#ops .lo-step button {
+  background-color: #afc4df0e;
+  border: 1px solid #b3d7e448;
+  width: 2.27em;
+  height: 2em;
+  padding: 0;
+}
+#ops .lo-step button:hover:not(:disabled),
+#ops .lo-outline:hover:not(:disabled) {
+  background-color: #5fdcc825;
+  border-color: #62ddca88;
+}
+.lo-totals {
+  border-top: 1px solid var(--line);
+  background: #13242fc7;
+  padding: 0.77em 1em;
+}
+#ops .lo-metrics {
+  justify-content: space-between;
+}
+.lo-metrics > span {
+  color: #a7c0cc;
+  font-size: 0.85em;
+}
+.lo-metrics b {
+  display: block;
+  color: #edf7f7;
+  font-size: 1.28em;
+  font-weight: 640;
+}
+.lo-metrics > span:last-child {
+  text-align: right;
+}
+.lo-metrics > span:last-child b {
+  color: #ffe0a2;
+}
+.lo-totals p {
+  font-size: 0.85em;
+  margin: 0.41em 0 0.76em;
+  color: #b2c4cc;
+}
+#ops .lo-outline {
+  min-height: 2.88em;
+  padding: 0.4em 1em;
+  color: #e1ecef;
+  border: 1px solid #98b7c34d;
+  background: #0e1922c9;
+}
+#ops .lo-totals .op-go {
+  flex: 1;
+  min-height: 2.88em;
+}
+#ops .lo-totals .lo-outline {
+  width: 40%;
+}
+#ops .lo-dialog {
+  width: min(34em, 91vw);
+  background: linear-gradient(118deg, #1a2c37, #0b151f);
+  border: 1px solid #9cc7d05e;
+  box-shadow: 0 1.25em 5em #000a;
+  display: flex;
+  flex-direction: column;
+  max-height: 90vh;
+  font-size: clamp(14px, 1.04vw, 18px);
+}
+.lo-dialog .lo-body {
+  padding: 1.2em;
+  overflow: auto;
+}
+.lo-dialog label {
+  display: block;
+  margin-bottom: 0.7em;
+  font-size: 0.91em;
+}
+.lo-dialog p {
+  font-size: 0.92em;
+  color: #c5d6df;
+  margin: 0.7em 0;
+}
+.lo-dialog input,
+.lo-dialog textarea {
+  display: block;
+  width: 100%;
+  margin-bottom: 0.82em;
+  border: 1px solid #adccda5b;
+  background: #040f18ae;
+  border-radius: 0;
+  color: #f3f6f9;
+  cursor: text;
+  padding: 0.74em 0.89em;
+  outline: none;
+  font: inherit;
+  resize: vertical;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.lo-dialog input:focus,
+.lo-dialog textarea:focus {
+  border-color: var(--op);
+}
+#ops .lo-dialog .sheet-row {
+  gap: 0.8em;
+  padding: 1em 1.2em;
+}
+#ops .lo-dialog .op-go {
+  min-width: 45%;
+}
+.lo-dialog #lo-error:not(:empty) {
+  display: block;
+  margin-top: 0.62em;
+  font-size: 0.88em;
+}
+.lo-library > div,
+.lo-receipt > div {
+  border-bottom: 1px solid var(--line);
+  min-height: 3em;
+}
+#ops .lo-open {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  word-break: break-word;
+  padding: 0.69em 0.5em;
+}
+.lo-receipt .atlas {
+  width: 2.3em;
+}
+.lo-receipt small {
+  margin-left: auto;
+}
+.lo-receipt b {
+  min-width: 5em;
+  text-align: right;
+}
+
+#ops.screen-loadout:has(.lo-studio):before {
+  background:
+    radial-gradient(ellipse at 46% 43%, transparent 30%, #0812197d 78%),
+    linear-gradient(#07152097, transparent 33%, transparent 58%, #031019e3);
+}
+#ops.screen-loadout:has(.lo-studio) :is(.carry, .doll, .op-foot) {
+  display: none;
+}
+#ops.screen-loadout .op-content:has(.lo-studio) {
+  display: block;
+  inset: var(--bar) 0 0;
+}
+.lo-studio,
+.lo-studio .orbit {
+  position: absolute;
+  inset: 0;
+}
+.lo-studio-top,
+.lo-studio-bottom {
+  position: absolute;
+  left: 4vw;
+  right: 4vw;
+}
+.lo-studio-top {
+  top: 3vh;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.lo-studio-top h2 {
+  font-size: 2.07em;
+  margin: 0.12em 0;
+  letter-spacing: 0.055em;
+}
+#ops .lo-studio-top > .lo-line {
+  gap: 0;
+  background: #0c1620bf;
+  position: absolute;
+  top: calc(100% + 1.45em);
+  left: 0;
+  flex-direction: column;
+}
+#ops .lo-studio-top > .lo-line button {
+  width: 10.1em;
+  padding: 0.82em 1.2em;
+  justify-content: flex-start;
+  border: 0;
+  border-left: 3px solid transparent;
+}
+#ops .lo-studio-top > .lo-line button.active {
+  border-color: var(--op);
+  background: linear-gradient(90deg, #53efc52b, transparent);
+}
+.lo-studio-bottom {
+  bottom: 4.4vh;
+}
+.lo-studio-bottom strong {
+  font-size: 1.43em;
+  letter-spacing: 0.042em;
+}
+.lo-studio-bottom > .lo-line + .lo-line {
+  margin-top: 1em;
+  padding-top: 1em;
+  border-top: 1px solid #a4d1de57;
+}
+#ops .lo-studio-bottom .lo-outline {
+  min-height: 2.4em;
+  font-size: 0.92em;
+}
+#ops .lo-studio-bottom .op-go {
+  width: 14em;
+  min-height: 3.82em;
+}
+#ops .lo-studio-bottom .starred {
+  color: #ffdc8e;
+}
+#ops .lo-finish {
+  text-align: left;
+  border: 1px solid #adc8d64a;
+  padding: 0.7em 1.4em;
+  width: 13.5em;
+  justify-content: flex-start;
+  gap: 1.27em;
+  background: #0e1a24e0;
+}
+.lo-finish i {
+  width: 3.48em;
+  height: 2.36em;
+}
+@container (width < 370px) {
+  .lo-thumbs .atlas {
+    width: 1.6em;
+  }
+  .lo-row {
+    grid-template-columns: 2.1em 1fr 3.7em 6.57em;
+    gap: 0.41em;
+  }
+  .lo-scroll {
+    padding-inline: 0.6em;
+  }
+  #ops .lo-card {
+    padding-inline: 0.44em;
+  }
+  .lo-card .atlas:nth-child(n + 3) {
+    display: none;
+  }
+}
+@media (max-width: 890px) {
+  #ops .lo-studio-bottom .op-go,
+  #ops .lo-finish {
+    width: auto;
+    padding: 0.6em 1.1em;
+  }
+  .lo-studio-bottom > .lo-line > small,
+  .lo-finish i {
+    display: none;
+  }
+}
+@media (max-height: 670px) {
+  .lo-studio-bottom {
+    bottom: 2vh;
+  }
+  .lo-studio-bottom > .lo-line + .lo-line {
+    margin-top: 0.51em;
+    padding-top: 0.51em;
+  }
+  .lo-scroll {
+    padding-block: 0.33em 0;
+  }
+  #ops .lo-card {
+    min-height: 3.31em;
+    padding-block: 0.31em;
+  }
+  #ops .lo-menu {
+    padding: 0.16em 0;
+    margin-bottom: 0.27em;
+  }
+  .lo-row {
+    min-height: 2.81em;
+    padding-block: 0.11em;
+  }
+  .lo-totals {
+    padding-block: 0.56em;
+  }
+  .screen-loadout .carry {
+    --cell: min(4.24vw, 5.87vh);
+  }
+}
+
+/* Paint samples share a baseline with the two material finishes. */
+.paint-toolbar,
+.paint-options,
+.lo-paint-link {
+  display: flex;
+  gap: 0.42em;
+  align-items: center;
+}
+#ops .paint-toolbar button {
+  background: #0b1623ad;
+  padding: 0.7em 1.15em;
+  font-size: 0.9em;
+  min-height: 2.8em;
+}
+#ops .paint-toolbar button:first-child {
+  color: var(--op);
+  border-color: #61e9cf6b;
+}
+#ops .paint-toolbar .lo-outline {
+  margin-left: 1.6em;
+}
+#ops .lo-studio-bottom {
+  bottom: 3vh;
+}
+#ops .paint-palette {
+  display: grid;
+  grid-template-columns: 27fr 26fr 26fr 13fr;
+  gap: 1.35vw;
+  align-items: end;
+}
+.paint-palette > div > small {
+  display: block;
+  letter-spacing: 0.18em;
+  color: #a7bfc9;
+  padding-bottom: 0.46em;
+}
+#ops .paint-palette .lo-finish {
+  width: auto;
+  padding: 0.42em 0.76em;
+  gap: 0.8em;
+  height: 4.35em;
+  flex: 1;
+}
+#ops .paint-palette .lo-finish i {
+  width: 2.3em;
+}
+#ops .paint-palette .lo-finish.selected,
+.paint-options button.selected {
+  border-color: var(--op);
+  color: var(--op);
+  background: linear-gradient(158deg, #1d3f439e, #0f2b2d);
+}
+#ops .paint-palette .lo-line .lo-outline {
+  padding: 0 0.5em;
+  font-size: 1.24em;
+  min-height: 3.5em;
+}
+#ops .paint-options button {
+  background: #101f2a;
+  font-size: 0.87em;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0.49em 0.24em;
+  gap: 0.35em;
+  height: 5em;
+}
+#ops .paint-options button.selected {
+  border: 1px solid var(--op);
+  box-shadow: inset 0 -0.17em var(--op);
+  color: var(--op);
+  background: #163435;
+}
+.paint-options button i {
+  display: block;
+  width: 91%;
+  height: 2.12em;
+  border: 1px solid #cbeaf131;
+  background: #41525e;
+}
+.paint-options .sample-Pattern0 {
+  background: linear-gradient(120deg, #263643, #536370);
+}
+.paint-options .sample-Pattern1 {
+  background: repeating-radial-gradient(ellipse at 18% -28%, #294954 0 13%, #a4e1df 14% 16%, #34606b 18% 24%);
+}
+.paint-options .sample-Pattern2 {
+  background:
+    linear-gradient(
+      134deg,
+      transparent 31%,
+      #ccedf3 32% 34%,
+      transparent 35% 64%,
+      #e4f5fc 65% 68%,
+      transparent 69%
+    ),
+    linear-gradient(38deg, #30434f 27%, #c6edf4 28% 31%, #3a626a 32% 76%, #d5faff 77% 79%, #2f4b57 80%);
+}
+.paint-options .sample-Pattern3 {
+  background: repeating-linear-gradient(117deg, #374b58 0 0.65em, #d1e6ec 0.66em 0.9em, #182a37 0.91em 1.14em);
+}
+.paint-options .sample-Accent0 {
+  background: linear-gradient(130deg, #334857 49%, #dae0df 50% 52%, #203440 53%);
+}
+.paint-options .sample-Accent1 {
+  background: linear-gradient(120deg, #e5722c, #ffb461, #d4491d);
+}
+.paint-options .sample-Accent2 {
+  background: linear-gradient(110deg, #2babb9, #95fffd, #28adca);
+}
+.paint-options .sample-Accent3 {
+  background: linear-gradient(135deg, #93642b, #f4c66a 32%, #ffedc6 46%, #ca8c32 72%, #fad989);
+}
+.paint-actions {
+  display: grid;
+  gap: 0.36em;
+}
+#ops .paint-actions button {
+  width: 100%;
+  padding: 0.35em 0.22em;
+  min-height: 2.9em;
+}
+.lo-paint-link {
+  justify-content: space-between;
+  background: #113237;
+  border-left: 2px solid var(--op);
+  margin-top: 0.46em;
+}
+#ops .lo-paint-link button {
+  color: var(--op);
+}
+#ops.screen-loadout:not([hidden]):has(.lo-studio) ~ #toast {
+  bottom: 27vh;
+}
+@media (max-width: 1120px) {
+  #ops .paint-palette .lo-finish i {
+    display: none;
+  }
+  #ops .paint-palette .lo-finish {
+    display: flex;
+    justify-content: center;
+    padding: 0 0.15em;
+  }
+  #ops .paint-palette {
+    gap: 1vw;
+    grid-template-columns: 22fr 27fr 27fr 14fr;
+  }
+  .paint-options {
+    gap: 0.25em;
+  }
+}
+@media (max-width: 840px) {
+  #ops .paint-toolbar button {
+    padding: 0.45em;
+  }
+  #ops .paint-toolbar .lo-outline {
+    margin-left: 0;
+  }
+  #ops .paint-palette {
+    font-size: 0.82em;
+  }
+  #ops .paint-palette .lo-finish small {
+    display: none;
+  }
+}

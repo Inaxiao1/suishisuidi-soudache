@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <title>随时随地搜打撤 · 武器库造型复核</title>
+    <style>
+      /*STYLE*/
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 32 30" width="29" height="28" aria-hidden="true">
+          <path d="M2 2h29L23 9H8L15 15H27L12 29 5 23h6l4-4H8L1 12h8Z" />
+        </svg>
+        <div><b>随时随地搜打撤</b><span>搜索 · 交战 · 撤离</span></div>
+      </div>
+      <nav id="modes" aria-label="预览方式"></nav>
+      <a href="./随时随地搜打撤.html" target="_blank" rel="noopener noreferrer" class="play"
+        >进武器库 <span>↗</span></a
+      >
+    </header>
+    <main>
+      <div class="topline">
+        <div id="switch">
+          <button type="button" data-dir="-1" aria-label="上一个造型">‹</button>
+          <div class="select">
+            <small id="index"></small><b id="name"></b><span id="kind"></span><i>▾</i>
+            <select id="library" aria-label="选择造型"></select>
+          </div>
+          <button type="button" data-dir="1" aria-label="下一个造型">›</button>
+        </div>
+        <div id="views" class="rail" role="group" aria-label="对照模式">
+          <button data-layout="pair">新旧对照</button><button data-layout="layer">剪影叠合</button
+          ><button data-layout="single">只看新版</button>
+        </div>
+        <div id="finish" class="rail" role="group" aria-label="表面">
+          <button data-paint="skin">实机材质</button><button data-paint="clay">素模</button
+          ><button data-paint="ink">剪影</button>
+        </div>
+      </div>
+      <section id="stage" aria-label="对照区" data-layout="pair">
+        <div class="well first"><img alt="旧版游戏画面" draggable="false" /></div>
+        <div class="well last"><img alt="新版游戏画面" draggable="false" /></div>
+        <canvas id="webgl" aria-label="使用鼠标或触屏旋转新旧三维模型"></canvas>
+        <div class="tag before"><em></em>上版<span>01</span></div>
+        <div class="tag after"><em></em>新版<span>02</span></div>
+        <div id="keyline"><b>重合</b><b>上版多出</b><b>新版多出</b></div>
+        <aside id="angles"><span></span><span></span><span></span></aside>
+        <div id="loading" role="status">正在读取本地模型…</div>
+      </section>
+      <div id="controls">
+        <div class="rail" id="angleset" role="group" aria-label="视角">
+          <button data-angle="0">正侧</button><button data-angle="1">斜前</button
+          ><button data-angle="2">斜后</button> <button data-angle="3">反面</button
+          ><button data-angle="4">俯视</button>
+        </div>
+        <div id="tips">拖动旋转 · 滚轮缩放 · 右键平移 · 双击复位</div>
+        <div class="rail">
+          <button id="turn">▷ 自动转动</button> <button type="button" id="reset">↺ 复位</button>
+        </div>
+      </div>
+      <footer>
+        <span id="info"></span><button id="openFilm" aria-haspopup="dialog">▷ AK-47 实机录像 · 18.7 秒</button
+        ><a id="source" target="_blank" rel="noreferrer noopener"></a>
+      </footer>
+    </main>
+    <dialog id="screening" aria-labelledby="movieTitle">
+      <div class="movieBar">
+        <b id="movieTitle">AK-47 <span>实机录像</span></b>
+        <div class="rail">
+          <button data-movie="pair">新旧同屏</button><button data-movie="after">新版全幅</button>
+        </div>
+        <button id="leave" aria-label="关闭录像">✕</button>
+      </div>
+      <div class="movieWrap">
+        <video id="film" playsinline controls preload="none"></video>
+        <div id="missing" hidden>未找到本地录像，请将「实机截图」文件夹与对照页放在同一目录。</div>
+      </div>
+      <div class="movieBar" id="filmSteps">
+        <div class="rail">
+          <button data-cut="0">转台</button><button data-cut="1">检视</button
+          ><button data-cut="2">动作衔接</button>
+        </div>
+        <div class="rail">
+          <button data-jog="-1">上一帧</button><button data-jog="1">下一帧</button
+          ><button id="slow">半速</button>
+        </div>
+        <output id="tick"></output>
+      </div>
+    </dialog>
+    <script id="record" type="application/json">
+      /*PAYLOAD*/
+    </script>
+    <script>
+      /*SCRIPT*/
+    </script>
+  </body>
+</html>

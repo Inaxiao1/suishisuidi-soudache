@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="referrer" content="no-referrer" />
+    <title>武器库美术对照 · 随时随地搜打撤</title>
+    <style>
+      /*SKIN*/
+    </style>
+  </head>
+  <body>
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      width="0"
+      height="0"
+      style="position: absolute"
+    >
+      <defs>
+        <symbol id="chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" /></symbol>
+        <symbol id="open" viewBox="0 0 24 24"><path d="M14 4h6v6m-10 4L20 4M10 5H4v15h15v-6" /></symbol>
+        <symbol id="zoom" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5" /></symbol>
+        <symbol id="search" viewBox="0 0 24 24">
+          <circle cx="10" cy="10" r="6.8" />
+          <path d="m15 15 6 6" />
+        </symbol>
+        <symbol id="movie" viewBox="0 0 24 24">
+          <rect x="2" y="4" width="20" height="16" rx="2" />
+          <path d="M10 8.5v7l5.5-3.5z" fill="currentColor" stroke="none" />
+        </symbol>
+        <symbol id="info" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 11v5m0-9v.6" />
+        </symbol>
+        <symbol id="close" viewBox="0 0 24 24"><path d="M5 5 19 19M19 5 5 19" /></symbol>
+        <symbol id="list" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16" /></symbol>
+      </defs>
+    </svg>
+    <header class="bar">
+      <button
+        class="index-toggle flat"
+        aria-controls="sidebar"
+        aria-expanded="false"
+        aria-label="展开目录"
+        data-do="directory"
+      >
+        <svg><use href="#list" /></svg>
+      </button>
+      <a class="brand" href="#photo/0"
+        ><svg class="logo" viewBox="0 0 32 30" fill="currentColor">
+          <path d="M7 1h10L5 28H0L7 1Zm13 0h10L17 20H12l8-19Zm-7 22h17l-5 5H11l2-5Z" /></svg
+        ><b>随时随地搜打撤</b><small>武器库美术对照</small></a
+      >
+      <nav aria-label="复核视图">
+        <button data-tab="photo">实机前后</button>
+        <button data-tab="model">联动转台</button>
+        <button data-tab="games">三作对照</button>
+        <button data-tab="shape">轮廓检查</button>
+        <button data-tab="scene">场景回看</button>
+      </nav>
+      <div class="bar-actions">
+        <button
+          class="flat film-link"
+          data-do="film"
+          aria-label="观看 50 秒实机录像"
+          title="武器库与检视实录"
+        >
+          <svg><use href="#movie" /></svg><span>看实录</span>
+        </button>
+        <button class="flat" aria-label="查看资料与说明" title="资料与说明" data-do="info">
+          <svg><use href="#info" /></svg>
+        </button>
+        <a class="play" href="./随时随地搜打撤.html" target="_blank" rel="noopener"
+          >打开游戏 <svg><use href="#open" /></svg
+        ></a>
+      </div>
+    </header>
+    <div class="workspace">
+      <aside id="sidebar">
+        <div class="list-heading"><strong id="list-title">全部外观</strong><span id="count"></span></div>
+        <label class="filter"
+          ><svg><use href="#search" /></svg
+          ><input
+            id="query"
+            type="search"
+            placeholder="按名称、类别或序号筛选"
+            aria-label="筛选目录"
+            autocomplete="off"
+            spellcheck="false"
+        /></label>
+        <div id="items"></div>
+        <div class="sidebar-foot"><kbd>↑</kbd> <kbd>↓</kbd> 切换条目<span>外观复核</span></div>
+      </aside>
+      <button data-do="close-nav" aria-label="收起目录" class="backdrop"></button>
+      <main id="main">
+        <div class="page">
+          <div class="titlebar">
+            <div>
+              <div id="kicker" class="kicker"></div>
+              <h1 id="title"></h1>
+            </div>
+            <div class="stepper" aria-label="切换条目">
+              <button class="sq" data-do="prev" aria-label="上一项">
+                <svg style="transform: rotate(180deg)"><use href="#chevron" /></svg>
+              </button>
+              <output id="progress"></output>
+              <button class="sq" data-do="next" aria-label="下一项">
+                <svg><use href="#chevron" /></svg>
+              </button>
+            </div>
+          </div>
+          <div id="options"></div>
+          <section id="photos" class="pane"></section>
+          <section id="turn" class="pane" hidden>
+            <div class="stage">
+              <div class="gl-sides"><b>改版前</b><b>新版</b></div>
+              <canvas
+                id="orbit"
+                tabindex="0"
+                aria-label="联动三维检视。拖动旋转，滚轮缩放，按住 Shift 拖动平移，双击复位。"
+              ></canvas>
+              <div id="gl-zoom"></div>
+            </div>
+            <div class="hint">
+              左右使用同一套灯光与相机。拖动旋转，滚轮或双指缩放，按住 Shift 拖动平移，双击复位。
+            </div>
+            <div id="fallback" hidden></div>
+          </section>
+          <section id="games" class="pane" hidden></section>
+          <section id="shapes" class="pane" hidden></section>
+          <section id="scenes" class="pane" hidden></section>
+          <section id="afterword"></section>
+          <div class="footline">
+            <span id="method"></span
+            ><button class="link" data-do="info">
+              来源与方法 <svg><use href="#info" /></svg>
+            </button>
+          </div>
+        </div>
+      </main>
+    </div>
+    <dialog id="light">
+      <div class="light-top">
+        <strong></strong>
+        <div class="controls">
+          <button data-do="small" aria-label="缩小">−</button><button data-do="fit">复位</button
+          ><button data-do="large" aria-label="放大">+</button
+          ><button data-do="close" aria-label="关闭">
+            <svg><use href="#close" /></svg>
+          </button>
+        </div>
+      </div>
+      <div class="large-shot">
+        <img draggable="false" alt="" /><span id="missing-still" hidden
+          >当前文件夹没有这张截图。请保留「实机截图」目录，或关闭此窗口后点「载入外部预览」。</span
+        >
+      </div>
+      <div id="still-steps" hidden>
+        <button data-do="prev-still" aria-label="上一张">
+          <svg style="transform: rotate(180deg)"><use href="#chevron" /></svg>上一张
+        </button>
+        <output aria-live="polite" id="still-count"></output>
+        <button data-do="next-still" aria-label="下一张">
+          下一张<svg><use href="#chevron" /></svg>
+        </button>
+      </div>
+      <div id="light-hint" class="light-foot">滚轮或双指缩放 · 拖动平移 · 双击复位 · Esc 关闭</div>
+    </dialog>
+    <dialog id="film" aria-labelledby="film-title">
+      <div class="light-top">
+        <strong id="film-title">武器库与检视实录</strong>
+        <button class="sq" data-do="close" aria-label="关闭录像">
+          <svg><use href="#close" /></svg>
+        </button>
+      </div>
+      <video id="playback" controls playsinline preload="none" aria-label="随时随地搜打撤本机运行录像"></video>
+      <p id="missing-film" hidden>
+        未能打开录像。请将「实机截图」文件夹保留在对照页旁，或直接用本机播放器打开「武器库与检视实录.mp4」。
+      </p>
+      <div id="chapters" aria-label="跳转段落"></div>
+    </dialog>
+    <dialog id="motion" aria-labelledby="motion-title">
+      <div class="light-top">
+        <strong id="motion-title">新旧检视动作</strong>
+        <div class="controls motion-switch">
+          <button id="motion-prev" title="上一款" aria-label="上一款">
+            <svg style="transform: rotate(180deg)"><use href="#chevron" /></svg>
+          </button>
+          <select id="motion-item" aria-label="选择检视条目"></select>
+          <button id="motion-next" title="下一款" aria-label="下一款">
+            <svg><use href="#chevron" /></svg>
+          </button>
+        </div>
+        <button class="sq" data-do="close" aria-label="关闭动作对照">
+          <svg><use href="#close" /></svg>
+        </button>
+      </div>
+      <video
+        playsinline
+        muted
+        preload="none"
+        aria-label="左侧为改版前，右侧为新版，两边以同一检视按键为起点"
+      ></video>
+      <p id="motion-error" hidden>
+        未能打开动作对照。请保留同目录下的「实机截图」文件夹，或在播放器中打开「24件检视动作对照.mp4」。
+      </p>
+      <div class="motion-console">
+        <div class="motion-clock">
+          <output id="motion-time">0.00 s</output>
+          <input
+            type="range"
+            id="motion-seek"
+            min="0"
+            max="299"
+            step="1"
+            value="0"
+            aria-label="当前条目的时间轴"
+          />
+          <span id="motion-frame">001 / 300</span>
+        </div>
+        <div class="motion-actions">
+          <div class="controls">
+            <button id="motion-play">暂停</button>
+            <button id="motion-minus" title="暂停并回退一帧，方向左键">前一帧</button>
+            <button id="motion-plus" title="暂停并前进一帧，方向右键">后一帧</button>
+          </div>
+          <div class="controls motion-jump" aria-label="停在指定动作">
+            <button data-frame="76">正面</button>
+            <button data-frame="153">转动中</button>
+            <button data-frame="211">另一面</button>
+          </div>
+          <div class="controls">
+            <button id="motion-rate" aria-pressed="false">半速</button>
+            <button id="motion-repeat" aria-pressed="true">单款循环</button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+    <dialog id="about">
+      <div class="light-top">
+        <strong>资料与说明</strong
+        ><button class="sq" data-do="close" aria-label="关闭">
+          <svg><use href="#close" /></svg>
+        </button>
+      </div>
+      <div id="notes"></div>
+    </dialog>
+    <script id="bundle" type="application/json">
+      /*DATA*/
+    </script>
+    <script>
+      /*LOGIC*/
+    </script>
+    <!--LICENSE-->
+  </body>
+</html>

@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>随时随地搜打撤 · 房间联调</title>
+  <link rel="icon" href="data:," />
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #071014;
+      color: #ebf3f3;
+      font:
+        15px/1.6 system-ui,
+        sans-serif;
+      margin: 0;
+      font-variant-numeric: tabular-nums;
+    }
+    header,
+    main {
+      width: min(1140px, 94vw);
+      margin: auto;
+    }
+    header,
+    .line,
+    .actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    header {
+      height: 86px;
+    }
+    header b {
+      font-size: 1.25rem;
+      letter-spacing: 0.04em;
+    }
+    mark,
+    small,
+    label,
+    summary {
+      color: #98aeb3;
+      background: none;
+    }
+    mark {
+      color: #61edd0;
+      letter-spacing: 0.15em;
+      font-weight: 700;
+    }
+
+    button {
+      font: inherit;
+      color: #d6f6f2;
+      border: 1px solid #456164;
+      background: #122933;
+      cursor: pointer;
+      padding: 0.35em 0.85em;
+    }
+    button:hover,
+    button[aria-pressed='true'] {
+      border-color: #67ebce;
+      color: #67ebce;
+    }
+    button:disabled {
+      color: #79959b;
+      cursor: default;
+      border-color: #273c40;
+    }
+    main {
+      display: grid;
+      grid-template-columns: minmax(0, 1.7fr) minmax(325px, 1fr);
+      gap: 18px;
+      padding-bottom: 28px;
+    }
+    article,
+    section {
+      border: 1px solid #25393e;
+      background: #0e1b22;
+      padding: 19px;
+    }
+    section {
+      margin-bottom: 12px;
+    }
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    h2 {
+      font-size: 1.04rem;
+    }
+    p {
+      color: #a8bfc5;
+      font-size: 0.9em;
+      margin: 0.65em 0;
+    }
+    h3 {
+      font-size: 1.65rem;
+    }
+    canvas {
+      width: 100%;
+      aspect-ratio: 1;
+      display: block;
+      background: #081417;
+      margin: 16px 0;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-top: 10px;
+    }
+    .grid > div {
+      display: grid;
+      gap: 3px;
+    }
+    .grid b {
+      font-size: 1.16rem;
+    }
+    #status {
+      color: #65efcb;
+    }
+    #goods {
+      display: grid;
+      gap: 5px;
+      margin-top: 8px;
+    }
+    #goods button {
+      text-align: left;
+    }
+    #message {
+      color: #ffcf7a;
+    }
+    footer {
+      font-size: 0.82em;
+      color: #90a3ab;
+    }
+    @media (max-width: 820px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+      header {
+        height: 70px;
+      }
+      header small {
+        display: none;
+      }
+    }
+  </style>
+  <header>
+    <b><mark>随时随地搜打撤</mark>　/　房间联调</b><small>独立测试档 · 不读写个人进度</small
+    ><span id="status">正在连接</span>
+  </header>
+  <main>
+    <article>
+      <div class="line">
+        <h2 id="area">周边同步范围</h2>
+        <nav><button id="zoom">查看全图</button></nav>
+      </div>
+      <canvas id="view" width="1100" height="1100" aria-label="服务器最近返回的角色和容器"></canvas>
+      <footer>青色为本席　·　橙色为其他席位　·　白框为收到的容器位置</footer>
+      <p>方向键或 WASD 移动。两个页面可各自控制一个席位。全图模式也只展示服务端发给本席的对象。</p>
+    </article>
+    <aside>
+      <section>
+        <div class="line">
+          <h3 id="seat">等待席位</h3>
+          <button id="connect">重新连接</button>
+        </div>
+        <p id="map">在项目中运行 npm start 和 npm run room，用终端显示的各个席位链接打开此页。</p>
+        <div class="grid" id="metrics"></div>
+      </section>
+      <section>
+        <div class="line">
+          <h2>共享容器</h2>
+          <button id="search" disabled>搜索最近的箱子</button>
+        </div>
+        <p id="focus">靠近后由服务端确认交互范围。</p>
+        <div id="goods"></div>
+        <p id="message" role="status"></p>
+      </section>
+      <section>
+        <h2>本席背包</h2>
+        <p id="bag">空</p>
+      </section>
+      <footer id="version"></footer>
+    </aside>
+  </main>
+  <script type="module" src="./room-inspector.js"></script>
+</html>

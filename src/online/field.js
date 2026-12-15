@@ -1,0 +1,329 @@
+import { rucksack, textiles } from '../wardrobe.js'
+import { Group, MeshBasicMaterial } from 'three'
+import { batch, box, damp } from '../render.js'
+import { syncRack } from '../kit.js'
+import { canRepeat, gameStats } from '../simulation/gameStats.js'
+import { createTrace, advanceTrace } from '../simulation/fieldEffects.js'
+import { inspectionSound } from '../gesture.js'
+import { advanceInspection, advanceTrigger, pulse, sample } from '../action.js'
+import { advanceReload } from '../reload.js'
+import { relays } from '../basin.js'
+import { distance } from '../simulation/geometry.js'
+import { nearbyRelay } from '../simulation/interaction.js'
+import { createPrediction } from './prediction.js'
+import { createPeers } from './peers.js'
+
+// The local actor is a projection used by the view model and HUD. Only the
+// room can change inventory, health, loot availability and settlement.
+const own = [
+  'characterId',
+  'hp',
+  'maxHp',
+  'armor',
+  'maxArmor',
+  'maxStamina',
+  'capacity',
+  'magSize',
+  'meds',
+  'reserve',
+  'ammo',
+  'kills',
+  'hits',
+  'searches',
+  'shipments',
+  'gear',
+  'condition',
+  'bag',
+  'secured',
+  'layout',
+  'dispatch',
+  'escape',
+  'precise',
+  'eliminated',
+  'moduleOn',
+  'shotsFired',
+  'id',
+]
+const actions = ['slot', 'reload', 'reloadTime', 'reloadEmpty', 'switching', 'heal']
+
+function publicCrates(raid) {
+  const indexed = new Map(raid.crates.map((c) => [c.id, c]))
+  const dynamic = new Map()
+  let prototype
+  const spawn = (row) => {
+    if (!prototype) {
+      prototype = new Group()
+      rucksack(prototype, textiles(), false)
+      box(prototype, 0, -0.064, -0.154, 0.119, 0.013, 0.005, new MeshBasicMaterial({ color: 0x79ebc1 }))
+      batch(prototype)
+      prototype.scale.setScalar(1.34)
+      prototype.rotation.order = 'YXZ'
+      prototype.rotation.x = Math.PI / 2
+    }
+    const node = prototype.clone()
+    raid.render.scene.add(node)
+    node.position.set(row.x, row.base + 0.103, row.z)
+    node.rotation.y = 0.7 * row.x
+    const obj = { ...row, node, available: true }
+    dynamic.set(row.id, obj)
+    return obj
+  }
+  let visible = new Set()
+  return (rows) => {
+    const current = new Set()
+    for (const row of rows) {
+      const c = row.dynamic ? (dynamic.get(row.id) ?? spawn(row)) : indexed.get(row.id)
+      if (!c) continue
+      current.add(row.id)
+      c.available = !row.empty
+      c.opened = row.opened
+      c.revision = row.revision
+      c.shipment = row.shipment
+      if (c.tag) c.tag.visible = c.shipment && !c.opened
+    }
+    for (const id of visible)
+      if (!current.has(id)) {
+        const drop = dynamic.get(id)
+        if (drop) {
+          drop.node.removeFromParent()
+          dynamic.delete(id)
+        } else {
+          const c = indexed.get(id)
+          c.available = false
+          c.observed = false
+          c.shipment = c.tag.visible = false
+        }
+      }
+    raid.drops = [...dynamic.values()]
+    visible = current
+  }
+}
+
+export function createField(raid, send, info) {
+  const { p, render, sound, world } = raid
+  const peers = createPeers(render.scene, render.cam)
+  const prediction = createPrediction(p, world.solids, raid.slideDir)
+  const publishCrates = publicCrates(raid)
+  let last,
+    lastInput = '',
+    nextMove = 0,
+    pendingAction = 0,
+    lastEscape = 0
+  const sounds = new Map()
+  const visuals = []
+  let visiblePlayers = []
+  function nearbySounds(snapshot) {
+    const active = new Set()
+    for (const other of snapshot.players) {
+      const d = distance(p, other)
+      if (d > Math.max(66, other.audible ?? 0)) continue
+      active.add(other.id)
+      const prev = sounds.get(other.id)
+      let travel = prev?.travel ?? 0
+      const dx = other.x - p.x,
+        dz = other.z - p.z
+      const pan = (dx * Math.cos(p.yaw) - dz * Math.sin(p.yaw)) / Math.max(1, d)
+      if (prev) {
+        if (
+          other.action === 'fire' &&
+          other.actionTick !== prev.row.actionTick &&
+          d <= (other.audible ?? (other.slot ? 5 : 47))
+        )
+          sound.effect(other.slot ? 'slash' : 'incoming', pan, 0.68 / (1 + d * 0.09))
+        if (d < 16 && other.moving && other.ground) {
+          travel += Math.min(0.6, distance(other, prev.row))
+          if (travel > 1.25) {
+            raid.footstep(other, pan, 0.5 / (1 + d * 0.13))
+            travel -= 1.25
+          }
+        }
+      }
+      sounds.set(other.id, { row: other, travel })
+    }
+    for (const id of sounds.keys()) if (!active.has(id)) sounds.delete(id)
+  }
+  function accept(snapshot, reset = false) {
+    const { self, ack } = snapshot
+    visiblePlayers = snapshot.players
+    if (reset) {
+      visuals.length = 0
+      peers.clear()
+      sounds.clear()
+      pendingAction = lastEscape = nextMove = 0
+      lastInput = ''
+      last = null
+      raid.release()
+      raid.simClock.reset()
+      raid.eyeHeight = self.y
+      p.shots.length = 0
+    }
+    if (last) {
+      if (self.hurtTick > last.hurtTick) {
+        p.pain = 0.45
+        raid.flashDir = self.hurtAngle
+        sound.effect('hurt')
+      }
+      if (self.hitTick > last.hitTick) {
+        p.hit = 0.19
+        sound.effect(self.eliminated ? 'kill' : 'hit')
+        if (self.eliminated) info('已击败干员　 /　可搜索遗留背包')
+      }
+      if (self.inventory !== last.inventory && self.bag.length > last.bag.length) sound.effect('pickup')
+      if (self.power === 0 && last.power > 0) info('地下升降台已就绪')
+      if (Math.floor(self.escape) > lastEscape) sound.effect('tick')
+    }
+    lastEscape = Math.floor(self.escape)
+    for (const k of own) p[k] = self[k]
+    if (!last || self.inventory !== last.inventory) syncRack(p)
+    if (ack >= pendingAction) {
+      for (const k of actions) {
+        // Do not back up the presentation clock for a sound cue already played.
+        if (k === 'reload' && p.reload && self.reload && Math.abs(p.reload - self.reload) < 0.08) {
+          p.reload = Math.min(p.reload, self.reload)
+        } else p[k] = self[k]
+      }
+    }
+    p.clock = self.remaining
+    raid.power = self.power
+    raid.blocked = self.blocked
+    raid.manifest = self.dispatch
+    prediction.accept(snapshot, reset)
+    publishCrates(snapshot.containers)
+    peers.push(snapshot)
+    nearbySounds(snapshot)
+    last = self
+    raid.updateNearby()
+    raid.panel = nearbyRelay(p, relays)
+  }
+  function transmit(input, force = false) {
+    const fields = {
+      dx: input.dx,
+      dz: input.dz,
+      crouch: !!input.crouch,
+      run: !!input.run,
+      yaw: p.yaw,
+      pitch: p.pitch,
+      aim: !!input.canAim,
+      hold: !!input.hold,
+    }
+    const key = [fields.dx, fields.dz, fields.crouch, fields.run, fields.aim, fields.hold].join('|')
+    if (!force && lastInput === key && raid.time < nextMove) return
+    if (send('move', fields)) {
+      lastInput = key
+      nextMove = raid.time + 0.05
+    }
+  }
+  function stop() {
+    raid.release()
+    if (last) transmit({ dx: 0, dz: 0 }, true)
+  }
+  function command(key) {
+    if (key === 'KeyI' || key === 'KeyX') return raid.command(key)
+    if (key === 'KeyL') {
+      if (p.slot || !p.gear.weapon || !gameStats(p.gear).hasModule) return info('当前装备没有可切换的设备')
+      return send('module', { active: !p.moduleOn })
+    }
+    if (key === 'Space') {
+      const seq = send('jump')
+      if (seq) {
+        raid.command(key)
+        prediction.impulse(seq, 'jump')
+      }
+      return
+    }
+    if ((key === 'KeyC' || key === 'ControlLeft') && p.sprint > 0.63 && p.ground && !p.slide) {
+      const seq = send('slide')
+      if (seq) {
+        raid.command(key)
+        prediction.impulse(seq, 'slide')
+      }
+      return
+    }
+    const type = { KeyH: 'heal', KeyR: 'reload', Digit1: 'switch', Digit2: 'switch' }[key]
+    if (!type) return
+    const seq = send(type, type === 'switch' ? { slot: Number(key === 'Digit2') } : undefined)
+    if (seq) {
+      pendingAction = seq
+      raid.command(key)
+    }
+  }
+  function playAction() {
+    if (!p.slot && !p.ammo) {
+      if (p.reserve) command('KeyR')
+      else {
+        info('弹药耗尽')
+        p.wait = 0.6
+      }
+      return
+    }
+    if (!send('fire', { yaw: p.yaw, pitch: p.pitch })) return
+    visuals.push(createTrace(p, render.cam.position, p, world.solids, (p.shotsFired ?? 0) + 1))
+    if (p.slot) {
+      p.swing = 1
+      p.wait = 0.55
+      sound.effect('slash')
+    } else {
+      pulse(p, raid.time)
+      sound.fire(raid.inside, p.burst, p.gear, p.moduleOn)
+    }
+  }
+  function updateVisuals(dt) {
+    // Only the room owns inventory, player health and hit confirmation.
+    for (let i = visuals.length - 1; i >= 0; i--) {
+      const result = advanceTrace(visuals[i], visiblePlayers, dt)
+      if (!result) continue
+      if (result.wall) raid.impact(render.cam.position.clone().copy(result.at), true)
+      visuals.splice(i, 1)
+    }
+  }
+  function step(dt) {
+    raid.time += dt
+    p.pain = Math.max(0, p.pain - dt)
+    p.hit = Math.max(0, p.hit - dt)
+    p.swayX = damp(p.swayX, 0, 11, dt)
+    p.swayY = damp(p.swayY, 0, 11, dt)
+    p.swing = Math.max(0, p.swing - dt / 0.42)
+    p.heal = Math.max(0, p.heal - dt / 2.25)
+    if (p.switching) {
+      const prev = p.switching
+      p.switching = Math.max(0, prev - dt / 0.34)
+      if (prev > 0.5 && p.switching <= 0.5) p.slot = 1 - p.slot
+    }
+    advanceReload(p, dt, raid.contact)
+    const input = raid.movementIntent()
+    transmit(input)
+    if (prediction.ahead < 12) {
+      raid.movePlayer(dt, input)
+      prediction.record(input)
+    } else {
+      // Inspection belongs to this screen. A full prediction buffer can
+      // pause walking, but should not repeat the same partial wrist frame.
+      const before = p.inspecting
+      raid.strideRate = 0
+      advanceInspection(p, dt, input.busy || input.run || input.canAim || p.slide > 0)
+      inspectionSound(before, p, raid.contact)
+    }
+    sample(p, raid.time)
+    const wants = advanceTrigger(p, dt, raid.firing && canRepeat(p), raid.queued)
+    raid.queued = false
+    if (wants) playAction()
+    updateVisuals(dt)
+    sample(p, raid.time)
+    raid.animateSparks(dt)
+  }
+  function frame(dt, now, live) {
+    if (live) {
+      raid.simClock.advance(dt, step)
+      raid.updateStops()
+      raid.updateNearby()
+      raid.panel = nearbyRelay(p, relays)
+      sound.location(p, raid.cover)
+    }
+    raid.camera(dt, prediction.camera(dt))
+    const rows = peers.frame(now)
+    // Raid.running stays false so this only animates scenery and containers.
+    raid.frame(dt)
+    return rows
+  }
+  return { accept, stop, frame, command, clear: () => peers.clear() }
+}

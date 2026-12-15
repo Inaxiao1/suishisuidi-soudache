@@ -1,0 +1,12 @@
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.glb binary
+*.bin binary
+*.hdr binary
+*.gz binary
+*.woff2 binary
+assets/** linguist-vendored
+src/galleryIcons.js linguist-generated
+server/maps/** linguist-generated

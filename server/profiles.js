@@ -1,0 +1,184 @@
+// Online accounts and private room hosts use separate databases. The
+// temporary local inspector never needs to load node:sqlite.
+import { DatabaseSync } from 'node:sqlite'
+import { createHash } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
+import { mkdirSync, realpathSync } from 'node:fs'
+import { resolve, dirname, join } from 'node:path'
+import { validGear } from '../src/kitCatalog.js'
+import { loadProfile } from '../src/application/profile.js'
+
+function transaction(db, fn) {
+  try {
+    db.exec('BEGIN IMMEDIATE')
+    const result = fn()
+    db.exec('COMMIT')
+    return result
+  } catch (error) {
+    if (db.isTransaction) db.exec('ROLLBACK')
+    // SQLite extended return codes keep the primary code in the low byte.
+    // Only lock contention is safe to retry beyond the normal failure limit.
+    const code = error.errcode & 255
+    if (code === 5 || code === 6)
+      throw Object.assign(new Error('多人档案库正忙', { cause: error }), { retryable: true })
+    throw error
+  }
+}
+
+// Each live account holds its own empty SQLite transaction in a sidecar.
+// SQLite's OS locks disappear on process exit, including crashes, with no
+// timeout or stale PID guessing. Other accounts can play in other processes.
+function leaseFile(dir, account) {
+  const name = createHash('sha256').update(account).digest('hex')
+  const lock = new DatabaseSync(join(dir, name + '.lock'))
+  try {
+    lock.exec('BEGIN IMMEDIATE')
+    return lock
+  } catch (error) {
+    lock.close()
+    if (error.errcode === 5 || error.errcode === 6) throw new Error('账号正在其他房间使用', { cause: error })
+    throw error
+  }
+}
+
+export function openProfiles(path) {
+  if (typeof path !== 'string' || !path.trim() || path === ':memory:') throw Error('请输入多人档案库文件路径')
+  const file = resolve(path)
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+  const db = new DatabaseSync(file)
+  const leases = new Map()
+  let dir
+  try {
+    dir = realpathSync(file) + '.leases'
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    db.exec(`
+      PRAGMA busy_timeout = 1500;
+      PRAGMA journal_mode = WAL;
+      PRAGMA synchronous = FULL;
+      CREATE TABLE IF NOT EXISTS room_profiles(
+        account TEXT PRIMARY KEY,
+        revision INTEGER NOT NULL,
+        data TEXT NOT NULL
+      ) STRICT;
+      PRAGMA busy_timeout = 0;
+    `)
+  } catch (error) {
+    db.close()
+    throw error
+  }
+  const get = db.prepare('SELECT revision,data FROM room_profiles WHERE account=?')
+  const insert = db.prepare('INSERT INTO room_profiles(account,revision,data) VALUES(?,1,?)')
+  const update = db.prepare(
+    'UPDATE room_profiles SET data=?,revision=revision+1 WHERE account=? AND revision=?',
+  )
+  let closed = false
+  function acquire(account) {
+    if (closed) throw Error('档案库已关闭')
+    if (
+      typeof account !== 'string' ||
+      !account.trim() ||
+      account.length > 128 ||
+      account.includes(String.fromCharCode(0))
+    )
+      throw Error('无效账号')
+    if (leases.has(account)) throw Error('账号正在本房间使用')
+    const lock = leaseFile(dir, account)
+    try {
+      const record = transaction(db, () => {
+        const row = get.get(account)
+        const data = row ? JSON.parse(row.data) : null
+        if (row && data === null) throw Error('账号档案为空')
+        // A previous process died while deployed. Complete the existing
+        // interruption rule once in this same transaction, before re-entry.
+        const { profile } = loadProfile(data, { recover: true })
+        const raw = JSON.stringify(profile)
+        let revision = row?.revision ?? 1
+        if (!row) insert.run(account, raw)
+        // A key-order change during normalisation is not a new inventory.
+        else if (raw !== row.data && !isDeepStrictEqual(profile, data)) {
+          if (update.run(raw, account, revision).changes !== 1) throw Error('账号档案已变化')
+          revision++
+        }
+        return { profile, raw, revision, runs: profile.runs, runId: null, lock }
+      })
+      leases.set(account, record)
+      return record.profile
+    } catch (error) {
+      lock.close()
+      throw error
+    }
+  }
+
+  function commitAll(entries) {
+    const seen = new Set(),
+      changes = []
+    for (const [account, profile] of entries) {
+      const record = leases.get(account)
+      // Object identity is part of the lease, even if the same process
+      // immediately reacquires this account for the following deployment.
+      if (!record || record.profile !== profile || seen.has(account)) return false
+      seen.add(account)
+      const runId = profile.pending?.runId ?? null
+      if (profile.pending && (typeof runId !== 'string' || !runId)) return false
+      const final = !!record.runId && !runId
+      if (profile.runs !== record.runs + Number(final)) return false
+      if (record.runId && runId && record.runId !== runId) return false
+      const raw = JSON.stringify(profile)
+      if (raw === record.raw) continue
+      loadProfile(profile)
+      changes.push({ account, record, raw, runId, final })
+    }
+    if (!changes.length) return true
+    transaction(db, () => {
+      for (const { account, record, raw } of changes) {
+        if (update.run(raw, account, record.revision).changes !== 1) throw Error('账号档案已变化')
+      }
+    })
+    for (const { account, record, raw, runId, final } of changes) {
+      record.revision++
+      record.raw = raw
+      record.runId = runId
+      if (final) {
+        leases.delete(account)
+        record.lock.close()
+      }
+    }
+    return true
+  }
+  const commit = (account, profile) => commitAll([[account, profile]])
+
+  // Read-only lobby polls avoid acquiring a deployment lease. A missing
+  // record, an interrupted run or an edit requires the same lock as a raid.
+  function visit(account, change) {
+    if (closed) throw Error('档案库已关闭')
+    if (!change) {
+      const row = get.get(account)
+      if (row) {
+        const profile = JSON.parse(row.data)
+        if (!profile.pending && profile.copyVersion === 1 && validGear(profile.gear))
+          return { profile, revision: row.revision }
+      }
+    }
+    const profile = acquire(account)
+    const record = leases.get(account)
+    try {
+      if (change) {
+        change(profile, record.revision)
+        if (profile.pending || !commit(account, profile)) throw Error('档案更新冲突')
+      }
+      return { profile, revision: record.revision }
+    } finally {
+      leases.delete(account)
+      record.lock.close()
+    }
+  }
+
+  function close() {
+    if (closed) return
+    closed = true
+    for (const { lock } of leases.values()) lock.close()
+    leases.clear()
+    db.close()
+  }
+  return Object.freeze({ acquire, commit, commitAll, visit, close })
+}

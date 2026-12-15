@@ -1,0 +1,575 @@
+/* Reference canvas 960 × 720. The summary also lives inside the host's
+   narrow inventory and preview panels. All measurements below are local. */
+:is(.ga-summary, dialog[data-attributes]) {
+  --ga-mint: #72e7bf;
+  --ga-red: #ed8a85;
+  --ga-edge: #b4c0cb3d;
+  color: #e1e6ed;
+  font-family: 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  line-height: 1.3;
+  text-align: left;
+}
+:where(.ga-summary, dialog[data-attributes]) :where(span, button, i, b, nav, svg, div, h2, p) {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+#ops .ga-summary,
+.ga-summary {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  container: ga-summary / inline-size;
+  font-size: clamp(10px, min(0.88vw, 1.5vh), 13px);
+  font-weight: 400;
+}
+:is(.ga-summary, dialog[data-attributes]) .ga-up {
+  color: var(--ga-mint);
+}
+:is(.ga-summary, dialog[data-attributes]) .ga-down {
+  color: var(--ga-red);
+}
+:is(#ops, .ga-host) .ga-summary.ga-summary button,
+dialog[data-attributes] button {
+  border: none;
+  background: transparent;
+  margin: 0;
+  padding: 0;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 0;
+  box-shadow: none;
+  text-shadow: none;
+  letter-spacing: 0;
+  font: inherit;
+  color: inherit;
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  white-space: nowrap;
+  cursor: pointer;
+  line-height: 1.3;
+}
+:is(#ops, .ga-host) .ga-summary.ga-summary button:hover:not(:disabled),
+dialog[data-attributes] button:hover:not(:disabled) {
+  background-color: #bccbe016;
+  filter: none;
+}
+.ga-summary button > * {
+  pointer-events: none;
+}
+.ga-summary button:focus-visible,
+dialog[data-attributes] button:focus-visible {
+  outline: 1px solid #b4eedd;
+  outline-offset: -1px;
+}
+:is(.ga-summary, dialog[data-attributes]) .ga-options button:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+:is(#ops, .ga-host) .ga-summary.ga-summary .ga-line,
+.ga-summary .ga-line,
+dialog[data-attributes] .ga-line {
+  --ga-inset: 1.65em;
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.4em;
+  position: relative;
+  white-space: nowrap;
+  font-weight: 400;
+  font-size: 1em;
+  min-height: 2.18em;
+  height: auto;
+  padding: 0.16em 0.08em 0.34em 0;
+  color: #e1e6ed;
+}
+:is(.ga-summary, dialog[data-attributes]) .ga-key {
+  display: flex;
+  align-items: center;
+  gap: 0.42em;
+}
+:is(.ga-summary, dialog[data-attributes]) .ga-amount {
+  text-align: right;
+  font-size: 1.09em;
+  line-height: 1.12;
+  font-weight: 460;
+}
+:is(.ga-summary, dialog[data-attributes]) .ga-delta {
+  margin-left: 0.1em;
+  font-size: 0.96em;
+}
+:is(.ga-summary, dialog[data-attributes]) .ga-key svg {
+  width: 1.2em;
+  height: 1.2em;
+  display: block;
+}
+:is(.ga-summary, dialog[data-attributes]) .ga-meter {
+  position: absolute;
+  display: flex;
+  left: var(--ga-inset);
+  right: 0.06em;
+  bottom: 0.21em;
+  background: #d2d9de27;
+  height: 0.23em;
+}
+.ga-meter i {
+  display: block;
+  background: #c7d0d8d4;
+}
+.ga-meter i.ga-up {
+  background: var(--ga-mint);
+}
+.ga-meter i.ga-down {
+  background: var(--ga-red);
+}
+.ga-meter u {
+  position: absolute;
+  top: -0.06em;
+  bottom: -0.06em;
+  width: 1px;
+  background: #17212a;
+}
+:is(.ga-summary, dialog[data-attributes]) .ga-options {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  white-space: nowrap;
+  gap: 0.68em;
+  min-height: 2.66em;
+  font-size: 0.96em;
+}
+:is(#ops, .ga-host) .ga-summary .ga-options button,
+dialog[data-attributes] .ga-options button {
+  gap: 0.49em;
+  padding: 0.3em 0.14em;
+  color: #c4cfd8;
+}
+:is(.ga-summary, dialog[data-attributes]) .ga-options i {
+  width: 1.32em;
+  height: 1.32em;
+  border: 1px solid #a3b0bb70;
+  background: #0c151d9f;
+  display: grid;
+  flex: none;
+  place-items: center;
+}
+.ga-options button[aria-checked='true'] i:after {
+  content: '';
+  width: 69%;
+  height: 69%;
+  background: #dae5e9;
+}
+.ga-aux {
+  border-block: 1px solid #afc2cf26;
+  padding-block: 0.32em;
+}
+.ga-secondary {
+  display: flex;
+  min-height: 2.13em;
+  gap: 0.42em;
+  align-items: center;
+  justify-content: space-between;
+  white-space: nowrap;
+  color: #c7d0d9;
+  font-size: 1em;
+}
+.ga-secondary > span:first-child:before {
+  content: '';
+  display: inline-block;
+  width: 0.21em;
+  height: 0.21em;
+  background: #c1cbd340;
+  vertical-align: middle;
+  margin-right: 0.83em;
+  margin-left: 0.43em;
+}
+.ga-secondary > span + span {
+  color: #e4ebf0;
+  font-size: 1.04em;
+}
+.ga-bottom {
+  display: flex;
+  justify-content: space-between;
+}
+:is(#ops, .ga-host) .ga-summary .ga-bottom button,
+.ga-bottom button {
+  flex: 1;
+  gap: 0.46em;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--ga-edge);
+  min-height: 2.25em;
+  margin: 0.55em 0 0.08em;
+  font-size: 0.97em;
+}
+.ga-bottom button + button {
+  margin-left: 0.35em !important;
+}
+.ga-bottom svg {
+  width: 1.1em;
+  height: 1.1em;
+}
+.ga-bottom [aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+@container ga-summary (width < 191px) {
+  .ga-fields,
+  .ga-bottom,
+  .ga-aux,
+  .ga-summary .ga-options {
+    font-size: clamp(9px, 5.74cqi, 10.5px);
+  }
+  .ga-secondary > span:first-child:before {
+    margin: 0 0.48em 0 0.1em;
+  }
+}
+@container ga-summary (width < 148px) {
+  .ga-summary :is(.ga-line, .ga-secondary) {
+    white-space: normal;
+  }
+  .ga-options,
+  .ga-secondary {
+    flex-wrap: wrap;
+  }
+  .ga-secondary {
+    gap: 0.2em;
+    line-height: 1.08;
+  }
+  .ga-secondary > span:first-child:before,
+  .ga-key svg {
+    display: none;
+  }
+  .ga-summary .ga-meter {
+    left: 0;
+  }
+  .ga-summary .ga-delta {
+    font-size: 0.83em;
+  }
+}
+dialog[data-attributes] {
+  font-size: min(1.388889vh, 1.11vw);
+  width: 79.5em;
+  height: 35.2em;
+  min-height: 0;
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  border: none;
+  overflow: visible;
+  position: fixed;
+  inset: 0;
+  isolation: isolate;
+  color: #dbe0e6;
+  background: transparent;
+  font-weight: 400;
+}
+dialog[data-attributes]::backdrop {
+  background: radial-gradient(ellipse at 46% 43%, #101a27c7, #07111de8 80%), #070e18b9;
+  backdrop-filter: blur(9px);
+}
+.ga-sheet {
+  position: relative;
+  display: grid;
+  grid-template-columns: 16.8em 1fr;
+  gap: 1.78em;
+  height: 100%;
+  padding-right: 2.9em;
+  background: linear-gradient(104deg, #1b2430f6, #202835e8 62%, #192230f2);
+  border: 1px solid #b5c5df45;
+  border-top-color: #d5e1eff0;
+  border-bottom-color: #a5b3bd86;
+  box-shadow: 0 1.7em 4em #0002;
+}
+.ga-sheet:before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: #d8dfeb97;
+  box-shadow: 0 0 0.38em 0.08em #daeaff6b;
+}
+.ga-sheet nav {
+  display: flex;
+  flex-direction: column;
+  padding: 2.44em 0.88em 2em;
+  gap: 0.63em;
+  background: linear-gradient(105deg, #152127ea, #111a219c);
+}
+dialog[data-attributes] [data-attr-tab] {
+  position: relative;
+  width: 100%;
+  justify-content: flex-start;
+  height: 3.7em;
+  padding: 0.1em 1.14em 0;
+  border: 1px solid #c0cbd14f;
+  background: linear-gradient(100deg, #1a252d48, #121d2461);
+  font-size: 1.09em;
+  flex: none;
+}
+dialog[data-attributes] [data-attr-tab][aria-pressed='true'] {
+  border-color: #e5edf5d6;
+  color: #fff;
+  background: linear-gradient(104deg, #c7d4df35, #a6adba1b);
+}
+.ga-banner {
+  position: absolute;
+  bottom: calc(100% + 0.36em);
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.ga-banner h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.3em;
+  font-size: 2.02em;
+  font-weight: 640;
+  line-height: 1.2;
+  background: repeating-linear-gradient(-50deg, transparent 0 2px, #c2d0d90b 2px 3px);
+  padding-right: 1rem;
+  margin: 0;
+  color: #d5dbe3;
+  letter-spacing: 0.02em;
+}
+.ga-banner h2 svg {
+  width: 1.18em;
+  height: 1.18em;
+}
+dialog[data-attributes] .ga-banner .ga-options {
+  font-size: 1.06em;
+  gap: 1.75em;
+}
+.ga-pane {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 22.35em;
+  gap: 1.97em;
+  padding: 2.45em 0 1.65em;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #b3c0cd70 transparent;
+}
+dialog[data-attributes] .ga-over .ga-line {
+  --ga-inset: 0;
+  font-size: 1.28em;
+  padding: 0.05em 0 0.63em;
+  min-height: 2.15em;
+}
+dialog[data-attributes] .ga-over .ga-meter {
+  bottom: 0;
+}
+dialog[data-attributes] .ga-over p {
+  color: #b6c0cc;
+  font-size: 1.07em;
+  border-bottom: 1px solid #b9c4cd37;
+  line-height: 1.5;
+  padding: 0.6em 0.12em 0.73em;
+}
+.ga-subtitle {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 1.17em;
+  min-height: 1.5em;
+  margin: 0.74em 0 0.64em;
+}
+.ga-subtitle strong {
+  font-weight: 510;
+}
+.ga-subtitle output {
+  font-size: 0.97em;
+  font-weight: 460;
+  color: var(--ga-mint);
+  white-space: nowrap;
+}
+.ga-side > .ga-subtitle {
+  margin: 0 0 0.6em;
+}
+.ga-breakdown > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 1.1em;
+  min-height: 2.03em;
+  padding: 0 0.25em 0 0.4em;
+  gap: 0.2em;
+}
+.ga-breakdown > div > span:first-child {
+  color: #c1cbd3;
+}
+.ga-breakdown > div > span:first-child:before {
+  content: '·';
+  margin-right: 0.65em;
+}
+.ga-breakdown > div > span:last-child {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  white-space: nowrap;
+}
+.ga-breakdown .ga-was {
+  color: #b8c4cc;
+}
+.ga-breakdown i {
+  font-style: normal;
+}
+.ga-over,
+.ga-side {
+  min-width: 0;
+}
+.ga-side svg,
+.ga-over svg.ga-graph {
+  display: block;
+  height: auto;
+  width: 100%;
+}
+.ga-side svg {
+  background: linear-gradient(159deg, #86929609, #d4dbe709);
+}
+.ga-side svg text,
+.ga-graph text {
+  fill: #b7c3cd;
+  font-size: 10px;
+  font-family: 'PingFang SC', Arial, sans-serif;
+}
+.ga-graph text {
+  font-size: 9px;
+  fill: #98a7b6;
+}
+.ga-curve {
+  position: relative;
+  isolation: isolate;
+}
+dialog[data-attributes] input[data-attr-distance] {
+  opacity: 0;
+  position: absolute;
+  left: 8.36%;
+  top: 0;
+  height: 100%;
+  width: 88.36%;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  cursor: ew-resize;
+  appearance: none;
+  -webkit-appearance: none;
+  touch-action: pan-y;
+}
+dialog[data-attributes] input[data-attr-distance]::-webkit-slider-thumb {
+  appearance: none;
+  width: 1px;
+  height: 100%;
+}
+dialog[data-attributes] input[data-attr-distance]::-moz-range-thumb {
+  width: 1px;
+}
+.ga-curve:has(input:focus-visible) {
+  outline: 1px solid #7ffdd678;
+  outline-offset: 2px;
+}
+.ga-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 0.65em;
+  font-size: 1em;
+  color: #a7b4bf;
+  line-height: 1.77;
+  gap: 0 1.5em;
+}
+.ga-legend > span {
+  display: flex;
+  gap: 0.6em;
+  align-items: center;
+  white-space: nowrap;
+}
+.ga-legend i {
+  border: 1px solid var(--ga-color);
+  background: #0003;
+  height: 0.82em;
+  width: 0.82em;
+}
+.ga-side .ga-legend {
+  flex-direction: column;
+  align-items: flex-start;
+}
+.ga-side .ga-legend i {
+  border-radius: 50%;
+}
+dialog[data-attributes] [data-attr-close] {
+  position: absolute;
+  top: calc(100% + 7.75em);
+  left: 50%;
+  transform: translateX(-50%);
+  color: #c1cbd2c9;
+  border: 1px solid #cdd4da25;
+  padding: 0.43em 0.64em;
+  font-size: 1em;
+}
+dialog[data-attributes] [data-attr-close] kbd {
+  background: #c5c8d3be;
+  color: #111821;
+  border: none;
+  border-radius: 0;
+  font: 600 0.85em/1.58 monospace;
+  text-shadow: none;
+  padding: 0.05em 0.32em;
+}
+@media (max-aspect-ratio: 1/1) {
+  dialog[data-attributes] {
+    font-size: min(2.54vw, 1.62vh);
+    width: 37em;
+    height: min(69em, 72vh);
+  }
+  .ga-sheet {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    padding: 0.88em;
+    gap: 0.2em;
+  }
+  .ga-sheet nav {
+    flex-direction: row;
+    overflow-x: auto;
+    padding: 0.3em 0.2em 0.6em;
+    gap: 0.36em;
+    scrollbar-width: thin;
+    scrollbar-color: #90a1b54d transparent;
+  }
+  dialog[data-attributes] [data-attr-tab] {
+    height: 3.1em;
+    width: auto;
+    justify-content: center;
+    padding: 0 0.45em;
+    font-size: 1.075em;
+  }
+  .ga-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 1.4em;
+    padding: 0.84em 0.36em;
+  }
+  .ga-side {
+    width: 20em;
+    margin-inline: auto;
+  }
+  .ga-side .ga-subtitle {
+    justify-content: center;
+  }
+  .ga-side .ga-legend {
+    margin-left: 1.5em;
+  }
+  dialog[data-attributes] [data-attr-close] {
+    top: calc(100% + 1.54em);
+    font-size: 1.26em;
+  }
+}

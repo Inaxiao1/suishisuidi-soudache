@@ -1,0 +1,505 @@
+import { workshopInspection } from './fitting/studioInspect.js'
+import { designOf } from './kitCatalog.js'
+import { lookKey } from './collectionArt.js'
+import { library } from './armory.js'
+import * as T from 'three'
+import { V, damp, clamp } from './render.js'
+import { operator } from './operator.js'
+import { textiles, displayProp } from './wardrobe.js'
+import { hangar } from './hangar.js'
+import { garmentIcons } from './fitting/garments.js'
+import { fittingBay, fittingCamera, isItem } from './fitting/scene.js'
+
+import { centerModel, exhibition, releaseModel, thumbnails } from './modelArt.js'
+import { selected, wardrobeSource } from './armory.js'
+
+import { characterOf } from './content/characters.js'
+export function createStage(render, state, createLineup) {
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(30, 1, 0.055, 400)
+  scene.environment = render.scene.environment
+  scene.environmentIntensity = 0.36
+  scene.environmentRotation.set(0, 0.83, 0)
+  scene.background = new T.Color(0x0c202b)
+  scene.fog = new T.FogExp2(0x183446, 0.089)
+  const room = hangar(scene)
+  const backdrop = fittingBay(scene),
+    compose = fittingCamera()
+  const materials = textiles()
+  let visual = lookKey(state.raid.profile.gear)
+  const opening = selected(state.raid.profile)
+  let held = displayProp(opening,state.raid.profile.gear)
+  let primary = displayProp(opening, state.raid.profile.gear, false)
+  const hero = characterOf(state.raid.profile)
+  const team = [operator(scene, 0, materials, held, hero.model)]
+  // The network lobby supplies its own roster. Only the offline stage has escorts.
+  const lineup = createLineup?.(scene, materials, state)
+  if (!lineup) {
+    const other = displayProp()
+    other.prism.value = 0
+    for (const i of [1, 2]) team.push(operator(scene, i, materials, other, hero.model))
+  }
+  // The bare exhibit and the actor share the same source and paint. Only the
+  // latter uses the animated contact patch hidden by the operator's gloves.
+  const turntable = new T.Group()
+  centerModel(primary)
+  const renderIcon = thumbnails(render)
+  // Downsample the first composed operator view for the small footer portrait.
+  // Keep the full-size actor live and avoid a per-frame GPU readback.
+  let portrait, stampGear
+  function paintPortrait(frame, slot) {
+    const tile = root.querySelector('canvas[data-portrait]:not([data-ready])')
+    if (!tile) return
+    if (!portrait && slot === 'body' && zoom < 0.05 && !moving) {
+      portrait = document.createElement('canvas')
+      portrait.width = portrait.height = 96
+      const world = render.renderer.domElement,
+        ctx = portrait.getContext('2d')
+      const side = frame.height * 0.256,
+        x = frame.left + frame.width * 0.82 - side / 2,
+        y = frame.top + frame.height * 0.087
+      ctx.imageSmoothingQuality = 'high'
+      ctx.drawImage(
+        world,
+        (x * world.width) / innerWidth,
+        (y * world.height) / innerHeight,
+        (side * world.width) / innerWidth,
+        (side * world.height) / innerHeight,
+        0,
+        0,
+        96,
+        96,
+      )
+    }
+    if (!portrait) return
+    tile.getContext('2d').drawImage(portrait, 0, 0)
+    tile.dataset.ready = 'true'
+  }
+  const carryModels = {}
+  let carry, unarmedCarry, carryRef
+  function syncCollection(q, gear) {
+    const design = designOf('weapon', gear?.weapon) || selected(q)
+    const styleKey = lookKey(gear)
+    if (primary.style !== design || visual !== styleKey) {
+      visual = styleKey
+      releaseModel(primary.root)
+      releaseModel(held.root)
+      primary = displayProp(design, gear, false)
+      held = displayProp(design, gear)
+      const hand = team[0].prop
+      hand.clear()
+      // Preserve the animated parent transform and the two glove anchors.
+      for (const part of held.root.children) hand.add(part.clone())
+      centerModel(primary)
+      turntable.add(primary.root)
+    }
+    team[0].prop.visible = !!gear?.weapon
+    team[0].dressGear(gear)
+    for (const slot of ['special', 'sidearm', 'melee']) {
+      const chosen =
+        slot === 'sidearm' && gear?.sidearm ? designOf('sidearm', gear.sidearm) : selected(q, slot)
+      if (carryModels[slot]?.style !== chosen) {
+        if (carryModels[slot]) releaseModel(carryModels[slot].root)
+        const prop = centerModel(exhibition(chosen))
+        carryModels[slot] = prop
+        carry = { ...carry, [slot]: prop.root }
+      }
+    }
+  }
+  turntable.position.y = 1.185
+  turntable.add(primary.root)
+  turntable.visible = false
+  scene.add(turntable)
+  const { raid } = state
+  const root = document.getElementById('ops')
+  let spin = false,
+    look = 0.87,
+    lookGoal = 0.87,
+    moving = null,
+    t = 0,
+    yaw = 0,
+    goal = 0,
+    zoom = 0,
+    target = 0,
+    angle = 0,
+    tilt = 0,
+    lastPage = '',
+    lastStudio = ''
+  const studio = () =>
+    !state.fittingStage &&
+    (state.page === 'bench' ? state.bench : state.page === 'loadout' && state.lo?.studio)
+  const inspect=workshopInspection(root,()=>state.page==='bench'&&!state.bench?.modal&&!state.bench?.role&&!state.modal&&!root.querySelector('.sw-modal'))
+  function stopSpin() {
+    spin = false
+    if (studio()) {
+      studio().auto = false
+      const button = root.querySelector('[data-action=loSpin], [data-action=ktSpin]')
+      if (button) button.textContent = '自动旋转'
+    }
+  }
+  const views = {
+    body: [0, 0.862, 0, 0],
+    half: [0.64, 1.265, -0.145, 0.022],
+    head: [1, 1.523, 0.28, 0.018],
+    hold: [0.845, 1.136, -0.11, 0.053],
+    pack: [0.86, 1.155, Math.PI + 0.3, 0.006],
+  }
+  function turnTo(preset) {
+    const [size, height, heading, pitch] = views[preset]
+    goal = yaw + Math.atan2(Math.sin(heading - yaw), Math.cos(heading - yaw))
+    target = size
+    lookGoal = height
+    tilt = pitch
+    state.view = preset
+    updateButtons()
+  }
+  function updateButtons() {
+    if (state.page !== 'operator') return
+    const rot = root.querySelector('[data-action=spin]')
+    if (rot) {
+      rot.classList.toggle('active', spin)
+      rot.textContent = spin ? '停止旋转' : '自动旋转'
+    }
+    for (const n of root.querySelectorAll('.views button'))
+      n.classList.toggle('active', n.dataset.action === 'focus-' + state.view)
+  }
+  function reset() {
+    if (state.fittingStage) {
+      const slot = state.fittingStage.slot
+      const heading = isItem(slot)
+        ? Math.PI * 0.5 + 0.42
+        : slot === 'supplies'
+          ? Math.PI - 0.43
+          : slot === 'pack'
+            ? Math.PI + 0.21
+            : slot === 'helmet'
+              ? 0.256
+              : slot === 'body'
+                ? -0.15
+                : -0.23
+      goal = yaw + Math.atan2(Math.sin(heading - yaw), Math.cos(heading - yaw))
+      tilt = isItem(slot) ? 0.09 : 0
+      target = 0
+      spin = false
+      return
+    }
+    if (studio()) {
+      stopSpin()
+      if (state.page === 'bench') {
+        const b = state.bench
+        const heading = !b.role
+          ? -Math.PI / 2 + 0.105
+          : b.slot === 'pack'
+            ? Math.PI + 0.37
+            : b.slot === 'helmet'
+              ? -0.52
+              : -0.16
+        goal = yaw + Math.atan2(Math.sin(heading - yaw), Math.cos(heading - yaw))
+        target = b.role ? (b.slot === 'helmet' ? 0.94 : 0.686) : 0.23
+        tilt = b.role ? 0.02 : 0.11
+        return
+      }
+      const role = studio().role
+      const heading = role ? -0.046 : -Math.PI / 2 + 0.173
+      goal = yaw + Math.atan2(Math.sin(heading - yaw), Math.cos(heading - yaw))
+      target = role ? 0.645 : 0.22
+      tilt = role ? 0.037 : 0.156
+      return
+    }
+    if (state.page === 'operator') {
+      spin = false
+      return turnTo('body')
+    }
+    const start = homeAngle()
+    goal = yaw + Math.atan2(Math.sin(start - yaw), Math.cos(start - yaw))
+    target = state.page === 'loadout' ? 0.43 : 0
+    tilt = 0
+  }
+  function homeAngle() {
+    return state.page === 'loadout' ? -0.34 : state.page === 'ready' ? -0.116 : 0
+  }
+  function pageChanged() {
+    moving = null
+    if (state.page !== 'loadout') {
+      state.lo = null
+      lastStudio = ''
+    } else if (state.lo?.studio) state.lo.studio = null
+    if (lastPage !== state.page) {
+      spin = false
+      state.view = 'body'
+      look = lookGoal = views.body[1]
+      angle = tilt = 0
+      yaw = goal = homeAngle()
+      target = zoom = state.page === 'loadout' ? 0.43 : 0
+      if (state.page === 'operator') turnTo('half')
+      lastPage = state.page
+    }
+  }
+  function displayMode() {
+    return ['ready', 'operator', 'stash', 'loadout', 'bag', 'bench'].includes(state.page)
+  }
+  root.addEventListener('pointerdown', (e) => {
+    if (!displayMode() || state.modal || state.lo?.dialog || e.button !== 0 || moving) return
+    const h = e.target.closest('[data-orbit]')
+    if (!h) return
+    stopSpin()
+    updateButtons()
+    moving = { x: e.clientX, y: e.clientY, yaw: goal, tilt }
+    h.setPointerCapture(e.pointerId)
+    h.classList.add('turning')
+    e.preventDefault()
+  })
+  root.addEventListener('pointermove', (e) => {
+    if (!moving) return
+    goal = moving.yaw + ((e.clientX - moving.x) * 7.8) / innerHeight
+    const limit = studio() && !studio().role ? 1.37 : 0.38
+    tilt = clamp(moving.tilt + ((e.clientY - moving.y) * 1.6) / innerHeight, -limit, limit)
+  })
+  function release() {
+    moving = null
+    root.querySelector('.turning')?.classList.remove('turning')
+  }
+  document.addEventListener('pointerup', release)
+  document.addEventListener('pointercancel', release)
+  root.addEventListener(
+    'wheel',
+    (e) => {
+      if (!displayMode() || !e.target.closest('[data-orbit]') || state.modal) return
+      e.preventDefault()
+      target = clamp(target - e.deltaY * (e.deltaMode === 1 ? 0.045 : 0.00155), 0, 1)
+      if (state.page === 'operator') {
+        const preset = views[state.view === 'body' ? 'head' : state.view]
+        const mix = Math.min(1, target / preset[0])
+        lookGoal = 0.862 + mix * (preset[1] - 0.862)
+        // Keep the contact area in frame at the closest inspection distance.
+        if (state.view === 'hold') lookGoal -= 0.064 * Math.max(0, (target - preset[0]) / (1 - preset[0]))
+        if (state.view === 'half')
+          lookGoal += Math.max(0, (target - preset[0]) / (1 - preset[0])) * (views.head[1] - preset[1])
+      }
+    },
+    { passive: false },
+  )
+  root.addEventListener('dblclick', (e) => {
+    if (!e.target.closest('[data-orbit]')) return
+    if (root.classList.contains('chrome-hidden')) root.classList.remove('chrome-hidden')
+    else reset()
+  })
+  function action(a, raw) {
+    if (studio() && (a === 'loReset' || a === 'loFlip')) {
+      if (a === 'loReset') reset()
+      else {
+        stopSpin()
+        goal += Math.PI
+      }
+      return true
+    }
+    if (a === 'gesture') {
+      team[0].animate()
+      return true
+    }
+    if (a === 'chrome') {
+      root.classList.toggle('chrome-hidden')
+      return true
+    }
+    if (a === 'focus') {
+      spin = false
+      turnTo(raw)
+      return true
+    }
+    if (a === 'spin') {
+      spin = !spin
+      updateButtons()
+      return true
+    }
+    if (a === 'skin' && state.page === 'operator') queueMicrotask(updateButtons)
+    if (a === 'portrait') {
+      target = target > 0.38 ? 0 : 0.83
+      tilt = 0
+    } else if (a === 'around') goal += Math.PI
+    else if (a === 'recenter') reset()
+    else return false
+    return true
+  }
+  const stage = { scene, camera, focus: 4, action, displayMode, pageChanged, draw }
+  function draw(dt) {
+    const fitting = state.fittingStage
+    const inspection = studio()
+    const mode = fitting
+      ? 'fitting-' + fitting.slot
+      : inspection
+        ? inspection.role
+          ? 'role' + (state.page === 'bench' ? state.bench.slot : '')
+          : 'item'
+        : ''
+    if (mode !== lastStudio) {
+      moving = null
+      reset()
+      if (
+        !fitting ||
+        !lastStudio.startsWith('fitting') ||
+        isItem(fitting.slot) ||
+        isItem(lastStudio.slice(8))
+      )
+        yaw = goal
+      zoom = target
+      angle = tilt
+      lastStudio = mode
+    }
+    const squad = state.page === 'ready',
+      solo = state.page === 'operator',
+      live = state.page === 'bag'
+    const q = fitting?.profile ?? raid.profile,
+      gear = live ? raid.p.bag : q.prepared
+    const all = [...gear, ...(live ? raid.p.secured : q.secured)]
+    const equipped =
+      state.page === 'bench' && !state.bench.original ? state.bench.gear : live ? raid.p.gear : q.gear
+    syncCollection(fitting ? q : wardrobeSource(state), equipped)
+    if (fitting)
+      team[0].prop.visible = !!equipped?.weapon && ['vest', 'helmet', 'rig', 'pack'].includes(fitting.slot)
+    if (carryRef !== carry) {
+      carryRef = carry
+      unarmedCarry = { ...carry, sidearm: null }
+    }
+    const settings = {
+      fitting: !!fitting,
+      carry: {
+        ...(equipped?.sidearm ? carry : unarmedCarry),
+        special: q.showSpecial ? carry?.special : null,
+      },
+      levels: q.levels,
+      hasAid: all.includes('aid') || all.includes('kit'),
+      hasPlate: all.includes('plate') || q.levels[1] > 0,
+    }
+    t += dt
+    if (spin || inspection?.auto) goal += dt * 0.51
+    look = damp(look, lookGoal, 8, dt)
+    yaw = damp(yaw, goal, moving ? 28 : 12, dt)
+    angle = damp(angle, tilt, 14, dt)
+    zoom = damp(zoom, target, solo ? 8 : 10, dt)
+    const style = !fitting && state.page === 'loadout' ? inspection || state.lo?.draft?.look || q : q
+    // Neutral inspection lighting/finish, without mutating the player's selected skin.
+    primary.prism.value = Number(!fitting && state.page !== 'bench' && style.finish === 'prism')
+    primary.setLivery(style.livery)
+    held.prism.value=primary.prism.value
+    held.setLivery(style.livery)
+    if (fitting) {
+      stampGear ??= garmentIcons(render, materials)
+      stampGear(root)
+    }
+    if (!inspection && !squad && !solo) {
+      for (const tile of root.querySelectorAll('canvas[data-mini]:not([data-ready])')) {
+        const model = carryModels[tile.dataset.mini]
+        const design = library[Number(tile.dataset.design)] ?? model.style
+        let sample
+        try {
+          renderIcon(tile, 'mini/' + design.id, () =>
+            design === model.style ? model : (sample = centerModel(exhibition(design))),
+          )
+        } finally {
+          if (sample) releaseModel(sample.root)
+        }
+      }
+      const canvas = root.querySelector('canvas.rack-art:not([data-ready])')
+      if (canvas)
+        renderIcon(
+          canvas,
+          [
+            primary.style.id,
+            visual,
+            style.finish,
+            style.livery?.pattern || 0,
+            style.livery?.accent || 0,
+          ].join('/'),
+          () => primary,
+        )
+    }
+    const previewSlot = fitting?.slot ?? (state.page === 'bench' ? state.bench.slot : '')
+    const previewItem = carryModels[previewSlot] ?? primary
+    if(inspect(dt,render,previewItem))return
+    for (const [slot, model] of Object.entries(carryModels)) {
+      if (slot === previewSlot && (slot !== 'sidearm' || equipped?.sidearm)) {
+        if (model.root.parent !== turntable) turntable.add(model.root)
+      } else if (model.root.parent === turntable) model.root.removeFromParent()
+    }
+    primary.root.visible = previewItem === primary && (state.page !== 'bench' || !!equipped?.weapon)
+    turntable.visible = mode === 'item' || (!!fitting && isItem(previewSlot))
+    team.forEach(({ pivot, update }, i) => {
+      pivot.visible = !turntable.visible && (!i || squad)
+      if (pivot.visible) update(t, i ? 0 : yaw, settings)
+    })
+    const w = innerWidth,
+      h = innerHeight
+    const frame = fitting?.viewport?.getBoundingClientRect()
+    backdrop(t, frame, turntable.visible)
+    const focused = compose(camera, frame, previewSlot, dt, zoom, angle, yaw, previewItem, turntable)
+    if (focused) {
+      stage.focus = focused
+      room(t, false, zoom, yaw, true)
+      render.draw(stage)
+      paintPortrait(frame, previewSlot)
+      return
+    }
+    if (lineup) {
+      const distance = lineup(camera, t, zoom, yaw, angle)
+      if (distance) {
+        stage.focus = distance
+        room(t, true, zoom, yaw)
+        render.draw(stage)
+        return
+      }
+    }
+    if (inspection) {
+      const extent = previewItem.extent
+      const nearLimit = extent.length() * 0.5 + camera.near + 0.025
+      const isProp = turntable.visible
+      const fov = 2 * Math.tan(T.MathUtils.degToRad(camera.fov / 2))
+      const bench = state.page === 'bench'
+      const frame = inspection.viewport?.getBoundingClientRect()
+      const width = frame?.width ? frame.width * (bench ? .939 : .89) : (bench ? 0.484 : 0.74) * w
+      const height = frame?.height ? frame.height * (bench ? .945 : .89) : (bench ? 0.36 : 0.54) * h
+      const fit = Math.max((extent.z * h) / width, ((extent.y + extent.z * 0.09) * h) / height) / fov
+      const distance = isProp ? Math.max(nearLimit, fit * ((bench?1.17:1.21) - zoom * 0.86)) : 5.35 - 3.94 * zoom
+      const pivot = isProp
+        ? turntable.position.y
+        : 0.87 + zoom * (bench && state.bench.slot === 'helmet' ? 0.636 : bench ? 0.478 : 0.55)
+      // Keep the backdrop level when tilting the object for close inspection.
+      turntable.rotation.set(-angle, yaw, -0.098, 'ZXY')
+      const pitch = isProp ? 0 : angle
+      camera.position.set(0, pivot + distance * Math.sin(pitch), distance * Math.cos(pitch))
+      camera.lookAt(0, pivot, 0)
+      if (frame)
+        camera.setViewOffset(
+          w,
+          h,
+          (w - frame.width) / 2 - frame.left,
+          (h - frame.height) / 2 - frame.top,
+          w,
+          h,
+        )
+      else camera.setViewOffset(w, h, bench ? w * 0.015 : 0, (bench ? 0.078 : 0.036) * h, w, h)
+      if (frame) inspection.leader?.(camera, previewItem, frame)
+      stage.focus = distance
+      room(t, false, zoom, yaw, false, bench && isProp)
+      render.draw(stage)
+      return
+    }
+    const x =
+      squad || solo
+        ? w * 0.5
+        : Math.max(1, root.querySelector('.doll')?.getBoundingClientRect().width || w * 0.25) * 0.405 +
+          (live ? 0.033 : state.page === 'loadout' ? 0.039 : 0.018) * w
+    const fit = state.page === 'loadout' ? Math.max(1, (1.49 * h) / w) : 1
+    const length = solo ? 3.87 * (1 - 0.772 * zoom) : (squad ? 3.99 : 4.32) * (1 - zoom * 0.733) * fit
+    const y = solo
+      ? look
+      : (squad ? 0.86 : 0.844) + zoom * (squad ? 0.646 : state.page === 'loadout' ? 0.699 : 0.645)
+    const pitch = Math.max(angle - 0.054 * (1 - zoom), Math.asin(clamp((0.12 - y) / length, -1, 1)))
+    camera.position.set(0, y + length * Math.sin(pitch), length * Math.cos(pitch))
+    camera.lookAt(0, y, 0)
+    camera.setViewOffset(w, h, w * 0.5 - x, 0, w, h)
+    stage.focus = length
+    room(t, squad, zoom, yaw)
+    render.draw(stage)
+  }
+  return stage
+}

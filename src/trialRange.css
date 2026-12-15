@@ -1,0 +1,102 @@
+#hud.trial .trial-score {
+  position: absolute;
+  left: 1.16vw;
+  top: 2.05vh;
+  width: 28.4em;
+  color: #f1f6f7;
+  font:
+    400 clamp(8px, min(1.05vw, 1.39vh), 17px) / 1.15 'PingFang SC',
+    'Microsoft YaHei',
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0.1em 0.3em #060c0e96;
+  border-block: 1px solid #cfdddf59;
+  background: linear-gradient(96deg, #172328d6, #1120279f 50%, #101c22c7);
+  backdrop-filter: blur(6px);
+  transition: opacity .15s ease;
+}
+#hud.trial .trial-score.watching {
+  opacity: 0;
+}
+#hud.trial .trial-score header {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  height: 5.22em;
+  border-bottom: 1px solid #cedce729;
+  background: linear-gradient(110deg, #bed9d92d, #9eb2b615);
+  margin-bottom: 0.35em;
+}
+#hud.trial .trial-score header span {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 0.2em;
+  font-size: 1.1em;
+  color: #dce9ea;
+}
+#hud.trial .trial-score header span + span {
+  border-left: 1px solid #dbedef2b;
+}
+#hud.trial .trial-score header b {
+  font:
+    450 1.94em/1 'Helvetica Neue',
+    Arial,
+    sans-serif;
+  color: white;
+}
+#hud.trial .trial-score div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 1.93em;
+  padding-inline: 3.08em;
+  font-size: 1.11em;
+  color: #d0dadd;
+}
+#hud.trial .trial-score div b {
+  font:
+    500 1.08em/1 'Helvetica Neue',
+    Arial,
+    sans-serif;
+  color: #f2f7f8;
+}
+#hud.trial .trial-score footer {
+  height: 2.85em;
+  margin-top: 0.1em;
+  border-top: 1px solid #d2e0ea29;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65em;
+  color: #dce4e6;
+}
+#hud.trial .trial-score kbd {
+  font:
+    600 0.94em/1.55 'Helvetica Neue',
+    Arial,
+    sans-serif;
+  border: 0;
+  border-radius: 1px;
+  padding: 0;
+  text-align: center;
+  text-shadow: none;
+  background: #d6dddf;
+  color: #13252a;
+}
+@media (max-width: 630px) {
+  #hud.trial .trial-score {
+    width: 44vw;
+  }
+  #hud.trial .trial-score header span,
+  #hud.trial .trial-score div {
+    font-size: 1em;
+  }
+  #hud.trial .trial-score div {
+    padding-inline: 0.84em;
+  }
+  #hud.trial .task {
+    max-width: 46vw;
+    font-size: 10px;
+  }
+}

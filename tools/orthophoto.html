@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<base href="/">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>峡谷水电站俯视底图</title>
+<link rel="icon" href="data:,">
+<style>
+body{background:#0c1920;color:#e5efea;font:16px/1.7 system-ui;text-align:center;margin:3vh auto}
+canvas{width:min(85vw,76vh);display:block;margin:1vh auto}
+a{color:#7ef5ce}
+</style>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+<p id="progress">正在加载场景…</p>
+<script type="module">
+import {orthophoto} from '/tools/orthophoto.js'
+const progress=document.getElementById('progress')
+try{
+  const geometry=document.createElement('a')
+  geometry.download='spillway-geometry.json'
+  const canvas=await orthophoto(360,(row,n)=>{progress.textContent='渲染行 '+row+' / '+n},(data)=>{
+    geometry.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}))
+    geometry.textContent='导出碰撞数据 · '+data.steps.length+' 段楼梯'
+  })
+  const link=document.createElement('a')
+  link.download='watershed.jpg'
+  link.href=URL.createObjectURL(await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.903)))
+  link.textContent='保存 3600 × 3600 底图'
+  progress.replaceChildren(link,'　 · 　',geometry)
+  document.body.appendChild(canvas)
+}catch(e){
+  progress.textContent=e.message
+  throw e
+}
+</script>
+</html>

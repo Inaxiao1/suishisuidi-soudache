@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#091217">
+  <title>随时随地搜打撤 · 游戏模型来源核对</title>
+  <link rel="icon" href="data:,">
+  <style>/*STYLE*/</style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 42 36" role="img" aria-label="随时随地搜打撤"><path d="M1 2h39L26 17H15l7-7H9zM8 17h27L20 34l-6-7h4l4-4h-9z"/></svg>
+      <strong>随时随地搜打撤</strong><i></i><h1>模型来源核对</h1>
+    </div>
+    <div class="modes" role="group" aria-label="查看方式">
+      <button data-mode="screens" aria-pressed="true">素材与实机</button>
+      <button data-mode="pair">双模型联动</button>
+      <button data-mode="current">游戏模型</button>
+    </div>
+    <a class="play" href="./随时随地搜打撤.html" target="_blank" rel="noopener">打开游戏 <span>↗</span></a>
+  </header>
+  <main>
+    <div class="subhead">
+      <nav id="groups" aria-label="游戏分类"></nav>
+      <div class="query"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="M15 15l6 6"/></svg><input id="search" type="search" aria-label="搜索游戏名称或旧代号" placeholder="搜索名称或旧代号" autocomplete="off"><div id="results" hidden></div></div>
+    </div>
+    <div id="sources"><span class="notice"><b>来源说明</b>　游戏使用通用低多边形素材，未依据实物照片建模或核验。</span><a id="sourceLink" target="_blank" rel="noopener">查看源文件 ↗</a></div>
+    <div id="focus">
+      <div id="stage" data-view="pair">
+        <div id="plates">
+          <section class="plate old">
+            <h2><span>素材模型</span><strong id="old"></strong><small id="oldType"></small></h2>
+            <div class="port"><span>01</span></div>
+            <span class="caption">原始 GLB　 /　 QUATERNIUS</span>
+          </section>
+          <section class="plate new">
+            <h2><span>游戏显示名</span><strong id="now"></strong><small id="nowType"></small></h2>
+            <div class="port"><span>02</span></div>
+            <span class="caption">游戏模型　 /　 随时随地搜打撤</span>
+          </section>
+        </div>
+        <canvas id="webgl" aria-label="游戏模型对照，拖动旋转、滚轮缩放"></canvas>
+        <section id="proofs" hidden>
+          <div id="couple">
+            <button class="evidence" data-enlarge="0"><span id="oldLabel"></span><img id="previous" alt="原始游戏素材渲染图"></button>
+            <button class="evidence" data-enlarge="1"><span id="newLabel"></span><img id="latest" alt="本作全屏展台截图"></button>
+          </div>
+          <div id="wipe" hidden>
+            <img id="a" alt="原始素材渲染图"><img id="b" alt="游戏实机"><i></i>
+            <input id="scrub" type="range" min="0" max="100" value="50" aria-label="新旧画面分界线">
+          </div>
+        </section>
+        <p id="fallback" role="status" hidden>当前浏览器未能开启 WebGL 2，已切换至实机截图。</p>
+      </div>
+      <div class="toolbar">
+        <span class="tip" id="hint">拖动联动旋转　·　滚轮缩放　·　双击复位</span>
+        <div id="actions" role="group" aria-label="展台控制">
+          <button id="auto" aria-pressed="false">自动旋转</button>
+          <button id="side" aria-pressed="false">正侧视图</button>
+          <button id="reset">复位</button>
+        </div>
+        <div id="proofTools" hidden>
+          <button id="switch" aria-pressed="false">拖动对照</button>
+          <button id="zoomBefore">放大素材</button><button id="zoomAfter">放大实机</button><button id="game">游戏界面</button>
+        </div>
+        <button id="big" aria-pressed="false">放大展台</button>
+      </div>
+    </div>
+    <div class="tray">
+      <button id="prev" aria-label="上一款" title="上一款">‹</button>
+      <div id="cards" aria-label="款式"></div>
+      <button id="next" aria-label="下一款" title="下一款">›</button>
+    </div>
+    <footer><span id="progress" aria-live="polite"></span><span>素材作者  <a href="https://quaternius.itch.io/50-lowpoly-guns" target="_blank" rel="noopener">Quaternius</a>　/　CC0　·　名称仅用于游戏展示　·　<span id="checksum"></span></span>
+    <span class="keys">←　→　切换款式　 /　 V　放大</span></footer>
+  </main>
+  <dialog id="image"><div><b id="imageTitle"></b><button id="flip">切换画面</button><button id="close">关闭　×</button></div><img id="bigImage" alt="放大游戏截图"></dialog>
+  <script id="payload" type="application/json">/*DATA*/</script>
+  <script>/*APP*/</script>
+</body>
+</html>

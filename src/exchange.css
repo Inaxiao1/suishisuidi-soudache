@@ -1,0 +1,537 @@
+/* Local exchange. Keep the body between the standard operations bars. */
+.ex-market {
+  --ex-muted: #9eb4c1;
+  --ex-edge: #abcad42b;
+  --ex-panel: #0d1821ed;
+  --small: clamp(11px, min(0.87vw, 1.56vh), 18px);
+  font-size: clamp(12px, min(1.04vw, 1.82vh), 19px);
+  position: absolute;
+  inset: calc(var(--bar) + 3vh) 6vw calc(var(--bottom) + 3vh);
+  display: flex;
+  flex-direction: column;
+  gap: 1.3em;
+  font-variant-numeric: tabular-nums;
+}
+.ex-head,
+.ex-nav,
+.ex-pulse,
+.ex-focus,
+.ex-filters,
+.ex-pair,
+.ex-step,
+.ex-choose,
+.ex-submit,
+.ex-hint {
+  display: flex;
+  align-items: center;
+}
+.ex-head,
+.ex-submit,
+.ex-pair,
+.ex-hint {
+  justify-content: space-between;
+}
+.ex-head {
+  border-bottom: 1px solid var(--ex-edge);
+}
+.ex-pulse,
+.ex-market small,
+.ex-note,
+.ex-hint span {
+  color: var(--ex-muted);
+  font-size: var(--small);
+}
+.ex-pulse {
+  gap: 1.3em;
+  white-space: nowrap;
+}
+.ex-pulse b {
+  color: #e9d09e;
+  letter-spacing: 0.06em;
+}
+.ex-pulse b:before {
+  content: '';
+  display: inline-block;
+  width: 0.52em;
+  height: 0.52em;
+  background: currentColor;
+  transform: rotate(45deg);
+  margin-right: 0.8em;
+}
+#ops .ex-tab {
+  padding: 0 1.4em;
+  height: 3.45em;
+  min-width: 6.2em;
+  font-size: 1.08em;
+  color: #c2d4dd;
+  border-bottom: 2px solid transparent;
+}
+#ops .ex-tab.is-picked {
+  border-color: var(--op);
+  color: var(--op);
+  background: linear-gradient(transparent, #5ff5cc16);
+}
+.ex-tab small {
+  font-family: Arial;
+  font-weight: 500;
+}
+.ex-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1.13fr) minmax(0, 1fr);
+  gap: 1.6vw;
+  min-height: 0;
+  flex: 1;
+}
+.ex-shelf,
+.ex-ticket,
+.ex-book {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--ex-panel);
+  border: 1px solid var(--ex-edge);
+  box-shadow: 0 0.9em 2.4em #0002;
+}
+.ex-book {
+  flex: 1;
+}
+.ex-filters {
+  background: #172834;
+  padding: 0.6em 0.8em;
+  gap: 0.55em;
+}
+#ops .ex-filters button {
+  padding: 0.58em 1.25em;
+  color: #bccece;
+  font-size: 0.94em;
+}
+#ops .ex-filters button.is-picked,
+#ops .ex-choose button.is-picked {
+  color: var(--op);
+  background: #4eeec31a;
+  box-shadow: inset 0 0 0 1px #68efbf70;
+}
+.ex-list {
+  flex: 1;
+}
+#ops .ex-product,
+.ex-cols {
+  display: grid;
+  grid-template-columns: 3.7em minmax(0, 1fr) 16% 22%;
+  gap: 0.7em;
+  align-items: center;
+  text-align: right;
+  width: 100%;
+  padding: 0.72em 1.4em;
+  border-bottom: 1px solid #c4dde212;
+}
+.ex-cols {
+  background: #0d171f;
+  color: var(--ex-muted);
+  font-size: 0.94em;
+}
+.ex-cols span:first-child {
+  text-align: left;
+  grid-column: span 2;
+}
+#ops .ex-product {
+  padding-block: 0.55em;
+  border-left: 3px solid transparent;
+}
+#ops .ex-product.is-picked {
+  border-left-color: var(--op);
+  background: linear-gradient(90deg, #52eec927, #51dccb0c);
+}
+#ops .ex-product.is-picked strong {
+  color: var(--op);
+}
+.ex-product span:nth-child(2) {
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ex-product strong {
+  font-size: 1.03em;
+}
+.ex-product small,
+.ex-focus small,
+.ex-order small {
+  display: block;
+  font-weight: 500;
+  line-height: 1.72;
+}
+.ex-product .ex-count {
+  font-weight: 500;
+  color: #c4d4df;
+}
+.ex-art {
+  display: grid;
+  place-items: center;
+  width: 3.7em;
+  aspect-ratio: 1;
+  background: linear-gradient(150deg, #09131d99, #0e151bf7), var(--tone);
+  box-shadow:
+    inset 0 -2px var(--tone),
+    inset 0 0 0 1px var(--ex-edge);
+}
+.ex-art .atlas {
+  width: 93%;
+}
+.ex-money {
+  white-space: nowrap;
+  font-family: Arial, sans-serif;
+  color: #ffdd8e;
+  font-weight: 600;
+}
+.ex-money i {
+  font-style: normal;
+  font-weight: 400;
+  opacity: 0.77;
+}
+.ex-focus {
+  padding: 0.9em 1.6em;
+  gap: 1.3em;
+  background: linear-gradient(110deg, #1b343e, #12202b);
+  border-bottom: 1px solid var(--ex-edge);
+}
+.ex-focus .ex-art {
+  width: 5.58em;
+}
+.ex-focus strong {
+  font-size: 1.44em;
+  line-height: 1.7;
+  letter-spacing: 0.045em;
+}
+.ex-hold {
+  margin-left: auto;
+  text-align: right;
+  line-height: 1.65;
+  white-space: nowrap;
+}
+.ex-depth {
+  border-bottom: 1px solid var(--ex-edge);
+  padding: 0.85em 1.6em 0.7em;
+  background: linear-gradient(#122331, #111b25);
+}
+.ex-chart {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  margin-top: 0.4em;
+  align-items: end;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0 calc(25% - 1px),
+    #cadde20b calc(25% - 1px) 25%
+  );
+}
+#ops .ex-tier {
+  padding: 0.48em 0.3em;
+  display: grid;
+  grid-template-columns: 1fr;
+  text-align: center;
+  gap: 0.4em;
+  font: 600 0.93em/1.22 Arial;
+  color: #c7d4db;
+  font-variant-numeric: tabular-nums;
+}
+.ex-column {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  justify-content: flex-start;
+  height: clamp(5.7em, 10vh, 9em);
+  gap: 0.35em;
+  border-bottom: 1px solid #81a9bc55;
+}
+.ex-column i {
+  height: calc(var(--n) * 0.675);
+  width: 62%;
+  background: linear-gradient(#59809b99, #3c667b50);
+  border-top: 2px solid #7299af;
+}
+.ex-column b {
+  font-size: 0.92em;
+  color: inherit;
+}
+#ops .ex-tier:is(.is-picked, :hover:not(:disabled)) {
+  color: var(--op);
+}
+.ex-tier:is(.is-picked, :hover:not(:disabled)) i {
+  background: linear-gradient(#51f2ce94, #21cdac24);
+  border-color: var(--op);
+}
+.ex-terms {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  gap: 0.68em;
+  flex: 1;
+  padding: 1.1em 1.6em;
+}
+.ex-pair {
+  gap: 0.7em;
+  color: #bdcdd4;
+  min-height: 1.4em;
+  white-space: nowrap;
+}
+.ex-pair b {
+  color: #e6eef2;
+}
+.ex-choose,
+.ex-step {
+  gap: 0.44em;
+}
+.ex-step b {
+  display: inline-block;
+  min-width: 4.8em;
+  text-align: center;
+  font: 600 1.16em Arial;
+}
+#ops .ex-choose button,
+#ops .ex-quiet,
+#ops .ex-step button {
+  padding: 0.64em 0.95em;
+  border: 1px solid #aac2ce40;
+  background: #b6d2e609;
+  font-size: 0.94em;
+}
+#ops .ex-choose button.is-picked {
+  color: var(--op);
+  border-color: #67dfbf81;
+  background: #53f9c815;
+}
+#ops .ex-step button {
+  font: 500 1.33em/1 Arial;
+  padding: 0;
+  width: 1.82em;
+  height: 1.82em;
+}
+#ops .ex-choose button:hover:not(:disabled),
+#ops .ex-quiet:hover:not(:disabled),
+#ops .ex-step button:hover:not(:disabled) {
+  background: #67dfbf24;
+}
+.ex-note {
+  margin: 0;
+  padding-top: 0.36em;
+  line-height: 1.7;
+}
+.ex-submit {
+  position: sticky;
+  bottom: 0;
+  flex: none;
+  padding: 0.92em 1.6em;
+  border-top: 1px solid var(--ex-edge);
+  background: #15252e;
+}
+.ex-submit .ex-money {
+  font-size: 1.31em;
+}
+#ops .ex-submit .op-go {
+  min-width: 42%;
+  min-height: 2.85em;
+}
+#ops .ex-alert,
+.ex-problem {
+  color: #f1b082;
+}
+.ex-hint {
+  min-height: 4em;
+  background: #172935;
+  padding: 0.5em 1.5em;
+  gap: 1em;
+}
+.ex-order,
+.ex-record {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 4.4em 1.05fr 1fr 1fr 1fr 0.9fr 1.32fr;
+  gap: 1.2em;
+  padding: 0.9em 1.5em;
+  border-bottom: 1px solid var(--ex-edge);
+}
+.ex-order .ex-choose {
+  justify-content: flex-end;
+}
+.ex-record {
+  grid-template-columns: 4.4em 1.4fr 0.8fr 0.9fr 1.7fr 0.9fr;
+  color: #bdcdd4;
+}
+.ex-record b {
+  color: #f1f4f7;
+}
+.ex-record b:last-child {
+  font-family: Arial, sans-serif;
+  font-size: 1.11em;
+  text-align: right;
+}
+.ex-market .ex-gain {
+  color: var(--op);
+}
+.ex-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 1.5em;
+  min-height: 14em;
+  height: 100%;
+  color: #b9c8d4;
+  padding: 2em;
+}
+#ops .ex-empty svg {
+  width: 3em;
+  height: 3em;
+  color: #648390;
+}
+@media (max-height: 740px), (max-width: 1100px), (min-aspect-ratio: 19/10) {
+  .ex-market {
+    inset: calc(var(--bar) + 1.9vh) 3.6vw calc(var(--bottom) + 1.9vh);
+    gap: 1em;
+  }
+  .ex-depth,
+  .ex-focus,
+  .ex-submit,
+  .ex-terms {
+    padding: 0.82em 1.25em;
+  }
+  .ex-focus .ex-art {
+    width: 4.98em;
+  }
+  .ex-column {
+    height: 5.6em;
+  }
+}
+@media (max-height: 650px) {
+  .ex-column {
+    height: 4.22em;
+  }
+  .ex-depth,
+  .ex-focus,
+  .ex-submit,
+  .ex-terms {
+    padding-block: 0.62em;
+  }
+  .ex-terms {
+    gap: 0.48em;
+  }
+  .ex-focus .ex-art {
+    width: 4.5em;
+  }
+}
+@media (max-width: 980px) {
+  .ex-main {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.11fr);
+  }
+  #ops .ex-filters button {
+    padding: 0.58em 1em;
+  }
+  #ops .ex-product,
+  .ex-cols {
+    padding: 0.5em 0.85em;
+    grid-template-columns: 3.3em minmax(0, 1fr) 16% 22%;
+  }
+  .ex-art {
+    width: 3.3em;
+  }
+  .ex-order,
+  .ex-record {
+    padding: 0.7em 1em;
+    gap: 0.75em;
+  }
+  .ex-pulse span {
+    display: none;
+  }
+}
+@media (max-width: 770px) {
+  .ex-market {
+    overflow: auto;
+    scrollbar-width: thin;
+  }
+  .ex-main {
+    display: flex;
+    flex-direction: column;
+    min-height: unset;
+    flex: none;
+    gap: 1em;
+  }
+  .ex-shelf {
+    height: 39vh;
+    min-height: 17em;
+  }
+  .ex-head {
+    position: sticky;
+    top: 0;
+    background: var(--ex-panel);
+    z-index: 1;
+  }
+  #ops .ex-tab {
+    min-width: unset;
+    padding: 0 0.88em;
+    font-size: 1em;
+  }
+  .ex-pulse {
+    gap: 0.6em;
+  }
+  .ex-order,
+  .ex-record {
+    grid-template-columns: 3em repeat(3, 1fr);
+  }
+  .ex-order .ex-art,
+  .ex-record .ex-art {
+    grid-row: span 2;
+  }
+  .ex-record span:nth-last-child(2) {
+    grid-column: span 2;
+  }
+  .ex-hint {
+    flex-wrap: wrap;
+    height: auto;
+  }
+  .ex-column {
+    height: 4.2em;
+  }
+}
+@media (max-width: 470px) {
+  .ex-focus,
+  .ex-terms,
+  .ex-depth,
+  .ex-submit {
+    padding: 0.8em;
+  }
+  .ex-focus .ex-art {
+    width: 4em;
+  }
+  .ex-focus strong {
+    font-size: 1.25em;
+  }
+  .ex-focus {
+    gap: 0.6em;
+  }
+  .ex-order,
+  .ex-record {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .ex-record .ex-art,
+  .ex-order .ex-art {
+    display: none;
+  }
+  .ex-record span:nth-last-child(2) {
+    grid-column: auto;
+  }
+  .ex-order .ex-choose {
+    justify-content: flex-start;
+  }
+  #ops .ex-tab {
+    padding: 0 0.41em;
+  }
+  .ex-pulse b:before {
+    display: none;
+  }
+  .ex-market {
+    inset-inline: 1vw;
+  }
+  #ops .ex-choose button {
+    padding: 0.58em;
+  }
+}
