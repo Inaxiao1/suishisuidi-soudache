@@ -462,12 +462,17 @@ test('步枪微倾时弹匣仍沿弹匣井直下直上，只有检视可以展�
     const rounds = cartridge.getObjectByName('MagazineRounds')
     for (const dry of [false, true]) {
       let low = 0, last = 0, rising = false
-      for (let j = 0; j < 120; j++) {
+      let leftmost = Infinity
+      for (let j = 0; j < reloadLength(dry) * 60; j++) {
         const t = j / 60
         frame(t, dry)
         assert.ok(Math.abs(root.rotation.z) < 0.33 && Math.abs(root.rotation.y) < 0.16)
         if (t >= 0.69 && t <= 1.36) assert.ok(root.rotation.z < -0.15)
-        if (t > 1.96) assert.ok(Math.abs(root.rotation.z) < 0.09)
+        if (t > 1.96) {
+          assert.ok(Math.abs(root.rotation.z) < 0.09)
+          leftmost = Math.min(leftmost, root.position.x)
+          assert.ok(root.position.x - leftmost < 0.006, '枪身归位时再次向右甩动')
+        }
         assert.ok(!rounds?.visible && !outgoing.getObjectByName('MagazineRounds')?.visible)
         if (!dry) assert.equal(outgoing.visible, false)
         if (!cartridge.visible) continue

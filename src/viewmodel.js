@@ -84,7 +84,9 @@ export function createView(arms, eye) {
       const inspect = p.inspectWeight || 0
       // Recover the normal pose and foreground zoom together as the hand
       // returns to the guard, starting at 1.8 s on both rifle clips.
-      const recover = style.family === 'rifle' && p.reloadTime ? 1.8 / p.reloadTime : empty ? 0.879 : 0.922
+      const recover = style.family === 'rifle' && p.reloadTime > 1.8
+        ? 1.8 / p.reloadTime
+        : (empty ? 0.879 : 0.922)
       const maneuver = (p.reloadBlend ?? 1) * hold(reload, 0, empty ? 0.043 : 0.062, recover, 1)
       const low = Math.sin(PI * p.switching) + Math.sin(PI * p.heal)
       const kick = p.travel ?? p.kick,

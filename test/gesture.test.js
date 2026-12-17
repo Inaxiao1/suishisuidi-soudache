@@ -353,6 +353,10 @@ test('步枪换弹的横摆与镜头跟随分开采样，晃动设置不改变�
       close(off[4], on[4])
       close(off[5], on[5])
       assert.ok(Math.abs(on[2]) < 0.055)
+      if (t >= 1.95) {
+        assert.ok(Math.hypot(on[0], on[1], on[2]) < 0.01, '枪身归位时镜头二次回弹')
+        assert.ok(Math.abs(on[5]) < 0.2, '收尾时横向冲击过大')
+      }
     }
     if (!reloadEmpty) {
       const pull = sample(0.798), follow = sample(0.836), align = sample(1.093)
