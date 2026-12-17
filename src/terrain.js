@@ -1,3 +1,5 @@
+import { archiveReceiving, archiveApron } from './civicFacade.js'
+import { extractionWorks } from './extractionWorks.js'
 import { junctions } from './junctions.js'
 import { surveyTeams } from './markers.js'
 import { westWard,embankment } from './clinic.js'
@@ -18,6 +20,7 @@ import {
   roadsX,
   roadsZ,
 } from './basin.js'
+import { yardFit } from './hallFit.js'
 import { campuses } from './campus.js'
 import { canalDistrict } from './canalDistrict.js'
 import { northWorks } from './northWorks.js'
@@ -42,12 +45,19 @@ export function tile(x1, x2, z1, z2, holes, emit) {
 }
 
 export function landscape(draw, add) {
-  const { B, C, L } = draw
+  const { B, C } = draw
   const steps = [],
     decks = []
   function S(x, y, z, w, h, d, m, kind = 1) {
     if (m) B(x, y + h / 2, z, w, h, d, m)
-    return add(x, z, w, d, h, y, kind)
+    // A pane separates bodies and interactions, but leaves a firing aperture.
+    // Basin shells are solid cover up to the lip and cannot support feet.
+    const pane = kind === 'pane' || m === 'daylightPane' || m === 'smokedPane'
+    const basin = kind === 'basin'
+    const rect = add(x, z, w, d, h, y, pane || basin ? 1 : kind)
+    if (pane) rect.pane = true
+    if (basin) rect.basin = true
+    return rect
   }
   function floor(x1, x2, z1, z2, y, m, holes = [], thick = 0.26) {
     tile(x1, x2, z1, z2, holes, (l, r, t, b) => {
@@ -56,30 +66,42 @@ export function landscape(draw, add) {
       decks.push(rect)
     })
   }
-  function rail(x, y, z, len, across = true, tone = 'gold', tall = 1.06) {
-    S(x, y, z, across ? len : 0.11, tall, across ? 0.11 : len, null, 0)
+  function rail(x, y, z, len, across = true, tone = 'gold', tall = 1.06, glazed = false) {
+    const barrier = S(x, y, z, across ? len : 0.11, tall, across ? 0.11 : len, null, 0)
+    // The glass balustrade is continuous for movement, but only its steel
+    // frame intercepts shots. Use the exact dimensions of the drawn frame.
+    if (glazed) barrier.pane = true
+    function member(cx, cy, cz, w, h, d, material) {
+      B(cx, cy, cz, w, h, d, material)
+      if (glazed) S(cx, cy - h / 2, cz, w, h, d, null, 0)
+    }
     const n = Math.ceil(len / 2.5)
     for (let j = 0; j <= n; j++) {
       const u = len * (j / n - 0.5)
-      B(x + (across ? u : 0), y + tall / 2, z + (across ? 0 : u), 0.075, tall, 0.075, 'steel')
+      member(x + (across ? u : 0), y + tall / 2, z + (across ? 0 : u), 0.075, tall, 0.075, 'steel')
     }
-    for (const h of [0.45, 1]) B(x, y + tall * h, z, across ? len : 0.07, 0.061, across ? 0.07 : len, tone)
+    for (const h of [0.45, 1]) member(x, y + tall * h, z, across ? len : 0.07, 0.061, across ? 0.07 : len, tone)
   }
-  function stair(x, y, z, dir, rise, length, width) {
+  function stair(x, y, z, dir, rise, length, width, finished = false) {
     const count = Math.ceil(rise / 0.2),
       run = length / count
     for (let i = 0; i < count; i++) {
       const h = (rise * (i + 1)) / count,
         a = z + dir * run * (i + 0.5)
       const thick = y > 0 ? Math.min(h, 0.32) : h
-      S(x, y + h - thick, a, width, thick, run + 0.0001, 'floor', 0).stairs = true
-      B(x, y + h - 0.014, a - dir * (run * 0.5 - 0.015), width, 0.04, 0.05, i % 4 ? 'steel' : 'gold')
+      S(x, y + h - thick, a, width, thick, run + 0.0001, finished ? 'porcelain' : 'floor', 0).stairs = true
+      B(x, y + h - 0.014, a - dir * (run * 0.5 - 0.015), width, 0.04, 0.05, finished ? 'silverEdge' : i % 4 ? 'steel' : 'gold')
       if (i % 4 === 0)
         for (const s of [-1, 1]) B(x + s * width * 0.5, y + h + 0.48, a, 0.055, 0.96, 0.055, 'steel')
     }
     for (const s of [-1, 1]) {
       const cx = x + s * (width / 2 + 0.035)
-      for (const h of [0.5, 1.04])
+      if (finished) {
+        B(cx, y + rise / 2 + 0.53, z + dir * length / 2, 0.056, 0.93, Math.hypot(length, rise), 'smokedPane', 0, -dir * Math.atan2(rise, length))
+        B(cx, y + rise / 2 + 0.14, z + dir * length / 2, 0.077, 0.14, Math.hypot(length, rise), 'casing', 0, -dir * Math.atan2(rise, length))
+        B(cx, y + rise / 2 + 0.21, z + dir * length / 2, 0.083, 0.035, Math.hypot(length, rise), 'downlight', 0, -dir * Math.atan2(rise, length))
+      }
+      for (const h of finished ? [1.04] : [0.5, 1.04])
         B(
           cx,
           y + rise / 2 + h,
@@ -87,7 +109,7 @@ export function landscape(draw, add) {
           0.066,
           0.064,
           Math.hypot(length, rise),
-          'gold',
+          finished ? 'casing' : 'gold',
           0,
           -dir * Math.atan2(rise, length),
         )
@@ -145,7 +167,7 @@ export function landscape(draw, add) {
   // Service roads intersect in full-width junctions. No geometry crosses a stair opening.
   for (const x of roadsX) {
     for (const [a, b] of [
-      [-156, -73],
+      ...(x === 0 ? [[-156, -136], [-104, -73]] : [[-156, -73]]),
       [-53, 156],
     ]) {
       B(x, -0.049, (a + b) / 2, 11, 0.1, b - a, 'road')
@@ -210,28 +232,22 @@ export function landscape(draw, add) {
           B(x + s * (w * 0.5 - 2.3) + j * 0.63, 0.7, -63 + s * 4 + 0.66, 0.32, 0.41, 0.02, 'gold', 0, 0, -0.33)
       }
     }
-    L(
-      x,
-      5.67,
-      -53.68,
-      Math.min(6, w),
-      0.79,
-      x === 0 ? '中桥   /   01   CONTROL' : x < 0 ? '西岸   /   WEST' : '东岸   /   EAST',
-      'teal',
-    )
   }
   const api = { ...draw, add, S, rail, stair, floor }
   surveyTeams(api)
   tunnels(api)
   floodArchive(api)
   campuses(api)
+  yardFit(api)
   northWorks(api)
+  archiveApron(api)
   canalDistrict(api)
   outside(api)
   streets(api)
   landmarks(api)
   junctions(api)
   districtsOutside(api)
+  extractionWorks(api)
   return { steps, decks, valley: true }
 }
 
@@ -252,8 +268,6 @@ function tunnels({ S, B, C, L, stair, floor, rail }) {
       if (Math.abs(z - 21) < 6) continue
       bay(x, z, false, z < -46 && z > -80)
     }
-    for (const z of [-85, 21, 87])
-      L(x, -3.6, z + 3.75, 5, 0.89, (s < 0 ? '西' : '东') + '线    /    B1   →', 'teal', Math.PI)
   }
   for (const z of lines) {
     floor(-78, 78, z - 4, z + 4, D, 'checker')
@@ -267,7 +281,6 @@ function tunnels({ S, B, C, L, stair, floor, rail }) {
     const d = Math.abs(back - threshold),
       mid = (threshold + back) / 2
     const color = north ? 'rust' : south ? 'teal' : 'gold'
-    const title = north ? '北区   /   增压泵房' : south ? 'E    /    货运升降台' : '中央   /   通信机房'
     for (const [a, b] of [
       [-78, center - 12],
       [center - 8, center + 8],
@@ -278,8 +291,6 @@ function tunnels({ S, B, C, L, stair, floor, rail }) {
     floor(center - 16, center + 16, Math.min(back, threshold), Math.max(back, threshold), D, 'checker')
     S(center, D, back, 32, 5.65, 0.3, 'slab')
     B(center, -4.67, back + 0.16 * side, 32, 0.67, 0.06, color)
-    L(center, -2.02, back + 0.18 * side, 8.16, 1.12, title, color, north ? Math.PI : 0)
-    L(center, -3.82, threshold + 0.23 * side, 6.3, 0.94, title, color, north ? Math.PI : 0)
     for (const s of [-1, 1]) {
       S(center + 16 * s, D, mid, 0.3, 5.65, d, 'cement')
       const x = center + 10 * s
@@ -289,16 +300,6 @@ function tunnels({ S, B, C, L, stair, floor, rail }) {
         B(x + 2.09 * a, -3.63, threshold + 0.3 * side, 0.21, 1.47, 0.08, 'aqua')
         C(center + 15 * s, -2.15, mid + 0.56 * a, 0.18, 3.15, 'rust')
       }
-      L(
-        x,
-        -2.09,
-        threshold + 0.28 * side,
-        3.7,
-        0.63,
-        south ? '↗   E    LIFT' : '▼    B1    ' + (north ? '01' : '02'),
-        color,
-        north ? Math.PI : 0,
-      )
       for (let i = 0; i < 6; i++) {
         B(x - 1.75 + 0.68 * i, D + 0.021, threshold, 0.3, 0.034, 1.1, 'gold', 0.54)
       }
@@ -349,7 +350,7 @@ function tunnels({ S, B, C, L, stair, floor, rail }) {
 
     for (const [a, b] of [
       [-78, -67],
-      ...(north ? [[-63,-10],[-6,6],[10,63]] : [[-63,63]]),
+      ...(north ? [[-63,-10],[-6,6],[10,63]] : south ? [[-63,-8],[-4,4],[8,63]] : [[-63,63]]),
       [67, 78],
     ])
       S((a + b) / 2, D, z + 3.9 * side, b - a, 5.65, 0.2, 'slab')
@@ -357,17 +358,6 @@ function tunnels({ S, B, C, L, stair, floor, rail }) {
       if (Math.abs(x) === 65 || Math.abs(x - center) < 14) continue
       bay(x, z, true, false)
     }
-    for (const x of [-57, -30, 30, 57])
-      L(
-        x,
-        -3.43,
-        z + side * 3.77,
-        5.3,
-        1,
-        z === 87 ? '◆   E    /    升降台' : z < 0 ? 'B1    /    北线引水' : 'B1    /    中央检修',
-        'teal',
-        side > 0 ? Math.PI : 0,
-      )
   }
   for (const { x, top, foot, dir, z } of courtyardShafts) {
     floor(x - 2, x + 2, Math.min(foot, z + 4 * dir), Math.max(foot, z + 4 * dir), D, 'floor')
@@ -380,20 +370,15 @@ function tunnels({ S, B, C, L, stair, floor, rail }) {
     }
     S(x, 0, foot, 4, 1.2, 0.24, 'slab')
     B(x, 1.27, foot, 4.18, 0.12, 0.29, 'gold')
-    B(x, 3.68, top, 4.7, 1, 0.5, 'teal')
-    for (const s of [-1, 1])
-      L(x, 3.68, top + s * 0.26, 4.4, 0.76, 'B1    ↓    检修隧道', 'teal', s < 0 ? Math.PI : 0)
-    B(x, 3.14, top, 3.2, 0.075, 0.26, 'light')
-    L(x, -3.05, foot - dir * 0.29, 3, 0.72, '↑   地面    /    1F', 'green', dir > 0 ? Math.PI : 0)
-    B(x, -3.05, foot, 3.8, 0.8, 0.44, 'teal')
+    B(x, 3.83, top, 4.7, 0.37, 0.5, 'teal')
+    B(x, 3.61, top, 3.2, 0.075, 0.26, 'light')
     B(x, -0.32, z + 7 * dir, 2.8, 0.14, 0.25, 'light')
   }
   for (const [i, { x, z }] of relays.entries()) {
     S(x, D, z, 1.1, 2.2, 1.4, 'teal')
     const s = i ? -1 : 1
     B(x + s * 0.56, D + 1.4, z, 0.02, 0.64, 0.86, 'aqua')
-    L(x + s * 0.58, D + 1.43, z, 0.79, 0.42, 'F  /  供电', 'green', (s * Math.PI) / 2)
-    L(x + s * 0.58, D + 1.88, z, 1.1, 0.21, 'E    POWER', 'gold', (s * Math.PI) / 2)
+    L(x + s * 0.58, D + 1.43, z, 0.79, 0.42, 'F  · 供电', 'green', (s * Math.PI) / 2)
   }
   function bay(x, z, across, low) {
     const h = low ? -3.35 : -0.61
@@ -435,7 +420,7 @@ function tunnels({ S, B, C, L, stair, floor, rail }) {
   }
 }
 function outside(api) {
-  const { B,S,C,L,asset,rail,floor }=api
+  const { B,S,C,asset,rail,floor }=api
   const pi = Math.PI
   let seed = 839
   const r = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
@@ -455,7 +440,6 @@ function outside(api) {
         addTank(x, 1.28, z)
         for (const u of [-5, 0, 5]) C(x + u, 2.79, z, 1.56, 0.25, 'teal', 'x')
         C(x, 4.39, z, 0.65, 0.37, 'steel')
-        L(x - 2, 2.8, z - 1.515, 2.7, 0.69, 'HYDRA', 'teal', pi)
       }
     }
   }
@@ -475,8 +459,6 @@ function outside(api) {
         piece(6.05 * s, 1.21, k * 0.72, 0.055, 0.05, 0.54, 'cream')
         piece(5.88 * k, 1.4, 1.41 * s, 0.132, 2.8, 0.167, 'steel')
       }
-      if (wide) L(x + 2.7, y + 1.65, z + 1.487 * s, 4.2, 0.9, 'R / 17   HYDRA', null, s > 0 ? 0 : pi)
-      else L(x + s * 1.487, y + 1.65, z + 2.7, 4.2, 0.9, 'R / 17   HYDRA', null, (s * pi) / 2)
     }
   }
   for (const [x, z, k, n] of [
@@ -532,7 +514,6 @@ function outside(api) {
   B(145, 15.3, 110, 5, 1.4, 11, 'steel')
   for (const x of [143.6, 146.4]) C(x, 11, 110, 0.057, 8, 'black')
   B(145, 7, 110, 4.4, 0.81, 1.4, 'gold')
-  L(144, 16, 105, 8, 1.35, '62  /  PORT', 'teal', pi)
   // Pressure vessels, finned transformers and labelled service lanes.
   for (const [x, z, h] of [
     [-166, -34, 10],
@@ -552,7 +533,6 @@ function outside(api) {
     C(x, h + 0.1, z, 4.51, 0.21, 'steel')
     for (let j = 0; j < 16; j++)
       B(x + Math.sin((j * pi) / 8) * 4.28, h + 0.72, z + Math.cos((j * pi) / 8) * 4.28, 0.073, 1, 0.073, 'gold')
-    L(x, h * 0.61, z + 4.44, 3.1, 1.1, 'R ' + Math.abs(x), 'teal')
     C(x + 4.6, h * 0.5, z, 0.25, h + 0.8, 'rust')
   }
   for (const [x, z] of [
@@ -575,7 +555,6 @@ function outside(api) {
       C(x + j * 1.66, 4.28, z, 0.145, 1.77, 'black')
       for (let k = 0; k < 6; k++) C(x + j * 1.66, 3.7 + k * 0.218, z, 0.36, 0.086, 'cream')
     }
-    L(x, 2, z + 2.44, 1.5, 0.79, '⚡  10 kV', 'gold')
   }
   // Covered market and bus shelters around the middle ring.
   for (const [x, z] of [
@@ -592,6 +571,7 @@ function outside(api) {
   ]) {
     const col = r() > 0.4 ? 'rust' : 'mint'
     if(x===-35&&z===-137)continue
+    if(x===34&&z===-139){archiveReceiving(api);continue}
     if(x===-134&&z===41){westWard(api);continue}
     for (let s of [-1, 1]) for (let a of [-1, 1]) S(x + 5.5 * s, 0, z + 2 * a, 0.16, 3.45, 0.16, 'steel')
     B(x, 3.47, z, 12, 0.18, 5, col)
@@ -609,10 +589,12 @@ function outside(api) {
         continue
       const dir = r() > 0.5 ? 1 : -1,
         px = x + dir * 6.36
+      const divider = r() < 0.74
+      if (x === 0 && z >= -133 && z <= -107) continue
       C(px, 4.32, z, 0.112, 8.64, 'steel')
       B(px - dir, 8.57, z, 2.12, 0.12, 0.15, 'steel')
       B(px - dir * 1.92, 8.47, z, 1.06, 0.17, 0.49, 'light')
-      if (r() < 0.74) {
+      if (divider) {
         S(px - dir * 3, 0, z, 3.67, 0.94, 0.58, 'slab')
         for (let i = -2; i <= 2; i++) B(px - dir * 3 + i * 0.68, 0.64, z + 0.296, 0.32, 0.24, 0.02, 'gold')
       }
@@ -629,7 +611,6 @@ function outside(api) {
     [166, 88],
     [166, 8],
     [135, -46],
-    [-6, -109],
     [12, -84],
     [88, -139],
     [-99, 130],
@@ -648,7 +629,7 @@ function outside(api) {
     [-60, 59],
     [58, 67],
     [120, 126],
-    [45, -115],
+    [45.24, -130.911],
     [-95, -98],
     [121, -90],
     [-126, 3],

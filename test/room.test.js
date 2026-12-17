@@ -131,6 +131,7 @@ test('只同步范围内的公开字段，修改收到的快照不改变服务�
     assert.deepEqual(Object.keys(c).sort(), ['empty', 'id', 'opened', 'revision', 'shipment'])
   assert.deepEqual(Object.keys(view.players[0].appearance).sort(), [
     'helmet',
+    'melee',
     'pack',
     'rig',
     'sidearm',
@@ -366,4 +367,36 @@ test('失去移动输入后停步，成员出入同步半径时正确增删，�
   advance(room, 5)
   assert.equal(profile.runs, 1)
   assert.equal(profile.pending.runId, nextId)
+})
+
+test('验收点搜索只登记一次，重连后可查，成功撤离才签发验收单', () => {
+  const gate = world.map.exits.find((e) => !e.mode)
+  const site = 4
+  const reader = world.map.containers[world.map.desks[site]]
+  const atGate = {
+    ...world,
+    map: { ...world.map, entries: [{ x: gate.x, z: gate.z, yaw: 0 }] },
+    populate(seed) {
+      const { manifest, boxes } = world.populate(seed)
+      const box = boxes.find((c) => c.id === reader.id)
+      Object.assign(box, { x: gate.x, z: gate.z - 0.8, base: 0, name: '补给箱' })
+      return { manifest, boxes }
+    },
+  }
+  for (const win of [true, false]) {
+    const room = create({ world: atGate })
+    const q = fresh()
+    const player = room.admit('A', q)
+    send(player, 1, 'open', { box: reader.id })
+    advance(room, 3)
+    assert.deepEqual(player.read().self.inspections, [site])
+    assert.equal(q.stamps[site], undefined)
+    const same = room.connect('A')
+    assert.deepEqual(same.read().self.inspections, [site])
+    if (!win) send(same, 2, 'abandon')
+    advance(room, EXIT_SECONDS * TICK_HZ)
+    assert.equal(same.read().result.win, win)
+    assert.equal(q.stamps[site] || 0, Number(win))
+    assert.equal(same.read().result.verified || 0, Number(win))
+  }
 })

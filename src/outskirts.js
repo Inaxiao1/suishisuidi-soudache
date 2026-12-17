@@ -6,6 +6,7 @@ import { branchBridge, northBridge } from './viaduct.js'
 import { reservoir } from './reservoir.js'
 import { pineGarden,chalet } from './pines.js'
 import { orchard,barn } from './growers.js'
+import { annexFit } from './hallFit.js'
 import { serviceHall } from './halls.js'
 import { highlands, loadingCrane } from './uplands.js'
 import { processYard } from './industry.js'
@@ -28,12 +29,13 @@ import {
   roadDistance,
   perimeter,
   channels,
+  branchDecks,
   channelAt,
   inside,
 } from './valley.js'
 
 export function districtsOutside(api) {
-  const { B, C, S, L, stone, tree, grass, rail } = api
+  const { B, C, S, stone, tree, grass, rail } = api
   gorge(api, elevation)
   riverWorks(api)
   harbourside(api)
@@ -79,7 +81,6 @@ export function districtsOutside(api) {
     B(x, 20.4, -180.5, 4.24, 2.06, 0.5, 'teal')
     B(x, 20.3, -180.79, 3.3, 0.26, 0.12, 'light')
     B(x + 5.6, 12, -178.52, 0.46, 21, 0.65, 'steel')
-    if (i % 3 === 0) L(x + 5.5, 10, -178.98, 5, 2.57, '17 / ' + String(i + 15).padStart(2, '0'), 'blue', pi)
     // Buttresses on the downstream face flare out towards their foot.
     S(x - 5.9, 0, -160.1, 2.6, 7, 8.3, null)
     S(x, 0, -164.3, 9.02, 20, 2, null)
@@ -95,16 +96,6 @@ export function districtsOutside(api) {
     B(-66, 7.3, z, 14.65, 2.95, 3.71, 'teal')
     B(-66, 5.89, z, 10.41, 0.17, 3.8, 'steel')
     B(-66, 9, z, 15, 0.55, 4.2, 'steel')
-    L(
-      -66,
-      7.35,
-      z + side * 1.89,
-      9.87,
-      1.86,
-      side < 0 ? 'N 17  /  水务总署' : '北岭观测站  /  N 17',
-      'teal',
-      side < 0 ? pi : 0,
-    )
     B(-66 + side * 4.5, 0.035, -169, 0.22, 0.014, 26, 'gold')
     for (let j = 0; j < 6; j++) {
       B(-66 + side * 4.23, 5.12, -179 + j * 3.61, 0.26, 0.16, 2.92, 'light')
@@ -114,17 +105,19 @@ export function districtsOutside(api) {
   B(-66, -0.1, -180.73, 11, 0.23, 4.62, 'checker')
   B(-66, 5.43, -170, 2.3, 0.2, 22, 'steel')
   for (const channel of channels) {
-    const { rows, cuts = [], spans = [], ford, piers } = channel
+    const { rows, cuts = [], spans = [], piers } = channel
     for (let z = rows[0][0]; z < Math.min(550,rows.at(-1)[0]); z++) {
       const [a, b] = channelAt(rows, z + 0.5)
-      if (ford && z >= ford[0] && z < ford[1]) continue
       if (cuts.some(([p, q]) => z >= p && z < q)) continue
-      for (const [p,q] of waterIntervals(channel,z+.5,a,b))
+      // Cover the entire rendered trapezoid, including the sloping banks.
+      const left = channelAt(rows, z), right = channelAt(rows, z + 1)
+      const l = Math.min(left[0], right[0]), r = Math.max(left[1], right[1])
+      for (const [p,q] of waterIntervals(channel,z+.5,l,r))
         S((p+q)/2,-.06,z+.5,q-p,1.43,1,null).water=true
       if(piers) continue
       for (const x of [a, b]) {
         if (spans.some(([p, q]) => x >= p && x <= q)) continue
-        if (z % 3 === 0 && (!ford || z < -122 || z > 102)) {
+        if (z % 3 === 0 && (channel !== channels[1] || z < -122 || z > 102)) {
           stone?.(x + 0.8 * Math.sin(0.62 * z), -0.19, z, 3 + Math.sin(z * 4), 1.32 + 0.42 * Math.cos(z * 3))
           const sign = x === a ? -1 : 1
           for (let j = 0; j < 4; j++)
@@ -138,9 +131,8 @@ export function districtsOutside(api) {
         }
       }
     }
-    for(const [i,[p,q]] of cuts.entries()) {
-      const z=(p+q)/2,[left,right]=channelAt(rows,z)
-      branchBridge(api,(left+right)/2,z,right-left+12,q-p,i)
+    if (channel === channels[1]) {
+      branchDecks.forEach(({ x, z, length, width }, i) => branchBridge(api, x, z, length, width, i))
     }
     for(const [p,q] of spans) northBridge(api,(p+q)/2,q-p)
   }
@@ -156,6 +148,7 @@ export function districtsOutside(api) {
       else if(id==='78')barn(api,side)
       else if(id==='73')chalet(api,side)
       else serviceHall(api,i,side)
+      annexFit(api,i,side)
     }
 
     for (let j = -3; j <= 3; j++) {

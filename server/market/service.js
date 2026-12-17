@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { deposit, withdraw } from '../../src/cargo.js'
 import { lootCatalog } from '../../src/content/loot.js'
+import { baseSlot } from '../../src/kitCatalog.js'
 import { validUid } from '../../src/equipmentCopies.js'
 import {
   bandOf,
@@ -185,8 +186,8 @@ export function openMarket(db, clock) {
             if (!child || child.id !== item) throw Error('补购物资与选择不一致')
             child.uid = copy.uid
           } else {
-            if (line.k !== slot) throw Error('配装与购买栏位不一致')
-            staged.gearUids[slot] = copy.uid
+            if (baseSlot(line.k) !== slot) throw Error('配装与购买栏位不一致')
+            staged.gearUids[line.k] = copy.uid
           }
         },
         kitMinimum(item, band),

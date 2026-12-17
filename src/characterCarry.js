@@ -9,7 +9,7 @@ function socket(parent, key, m, position, heading, tilt, limits) {
   anchor.rotation.set(-Math.PI / 2 + tilt, heading, 0, 'YXZ')
   anchor.visible = false
   const holder = group(anchor)
-  const long = key === 'special'
+  const long = key === 'secondary'
   const w = long ? 0.075 : 0.051
   const h = long ? 0.19 : 0.083
   if (!long) {
@@ -53,7 +53,7 @@ export function characterCarry(model, bones, m) {
   const back = group(model)
   const hip = socket(belt, 'sidearm', m, [0.204, 0.906, 0.038], -0.7, -0.14, [0.051, 0.118, 0.213])
   const charm = socket(belt, 'melee', m, [-0.21, 0.84, -0.032], Math.PI + 0.44, 0.14, [0.045, 0.082, 0.263])
-  const ornament = socket(back, 'special', m, [0.095, 1.165, 0], Math.PI / 2, 0.48, [0.086, 0.152, 0.515])
+  const ornament = socket(back, 'secondary', m, [0.095, 1.165, 0], Math.PI / 2, 0.48, [0.11, 0.265, 0.89])
   bones.Hips.attach(belt)
   bones.Spine01.attach(back)
   const home = back.position.clone()

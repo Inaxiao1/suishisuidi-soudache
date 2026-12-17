@@ -7,7 +7,8 @@ import { join } from 'node:path'
 import { openLobby } from '../server/onlineLobby.js'
 import { openProfiles } from '../server/profiles.js'
 import { spillwayWorld } from '../server/map.js'
-import { items, deposit } from '../src/cargo.js'
+import { items, deposit, worth } from '../src/cargo.js'
+import { packedGear } from '../src/equipmentCopies.js'
 import { gearId } from '../src/kitCatalog.js'
 import { decodeKit, kitQuote, encodeKit, outfit } from '../src/kit.js'
 
@@ -27,7 +28,8 @@ function setup(t, options = {}) {
     rmSync(dir, { recursive: true, force: true })
   })
   const act = (user, op = 'state', data = {}) => lobby.action(user, op, data)
-  const ready = (user, value = true) => act(user, 'ready', { ready: value })
+  const ready = (user, value = true) =>
+    act(user, 'ready', { ready: value, revision: value ? act(user).revision : undefined })
   function pair(host = a, guest = b) {
     const { room } = act(host, 'create', settings)
     act(guest, 'join', { code: room.code })
@@ -520,4 +522,244 @@ test('整套出战方案在服务器按存档格形复核，伪造分区、错�
     /方案/,
   )
   assert.deepEqual(act(b).profile, other.profile)
+})
+
+test('仓库与出战共用实物，拒绝越界、旧版本、未确认和准备后的修改', (t) => {
+  const { act, ready } = setup(t)
+  const first = act(a, 'create', { mode: 'squad', capacity: 1 })
+  const index = first.profile.stash.indexOf('aid')
+  const item = first.profile.layout.stash[index]
+  const move = {
+    kind: 'move',
+    from: 'stash',
+    index,
+    to: 'pack',
+    at: { x: 2, y: 1, rot: false },
+    revision: first.revision,
+  }
+  assert.throws(() => act(a, 'inventory', { ...move, at: { x: 4, y: 0, rot: false } }))
+  assert.throws(() => act(a, 'inventory', { ...move, from: 'rig' }))
+  const second = act(a, 'inventory', move)
+  assert.equal(second.profile.prepared.at(-1), 'aid')
+  assert.equal(second.profile.layout.prepared.at(-1).bound, item.bound)
+  assert.throws(() => act(a, 'inventory', move))
+  assert.throws(() => act(a, 'ready', { ready: true }))
+  assert.throws(() => act(a, 'ready', { ready: true, revision: first.revision }))
+  ready(a)
+  assert.throws(() => act(a, 'inventory', { kind: 'sort', revision: second.revision }))
+  ready(a, false)
+  const third = act(a, 'inventory', {
+    kind: 'move',
+    from: 'pack',
+    index: 0,
+    to: 'safe',
+    revision: second.revision,
+  })
+  assert.equal(third.profile.secured.at(-1), 'aid')
+  assert.equal(third.profile.credits, first.profile.credits)
+  assert.deepEqual(third.profile.prepared, [])
+  const last = act(a, 'inventory', {
+    kind: 'move',
+    from: 'safe',
+    index: 0,
+    to: 'stash',
+    revision: third.revision,
+  })
+  assert.deepEqual(last.profile.stash.slice().sort(), first.profile.stash.slice().sort())
+  assert.deepEqual(act(a).profile, last.profile)
+})
+test('系统补给整单验价、核对存档版本，失败不扣款，准备后禁止补购', (t) => {
+  const { act, pair, ready } = setup(t)
+  const before = act(a)
+  const buy = (fields = {}) => act(a, 'inventory', {
+    kind: 'supply', key: 'aid', revision: before.revision, quantity: 2, total: 2900, ...fields,
+  })
+  for (const quantity of [0, -1, 1.2, 21, '2', null, undefined])
+    assert.throws(() => buy({ quantity, total: 1450 * quantity }))
+  for (const total of [-1, 0, 1450, 2901, '2900', undefined]) assert.throws(() => buy({ total }))
+  assert.throws(() => buy({ key: 'wire' }))
+  assert.throws(() => buy({ quantity: 10, total: 14500 }))
+  assert.deepEqual(act(a).profile, before.profile)
+  const paid = buy()
+  assert.equal(paid.profile.credits, before.profile.credits - 2900)
+  assert.deepEqual(paid.profile.stash.slice(-2), ['aid', 'aid'])
+  assert.ok(paid.profile.layout.stash.slice(-2).every((row) => row.bound && row.source === 'shop'))
+  assert.throws(() => buy())
+  assert.deepEqual(act(a).profile, paid.profile)
+  assert.deepEqual(act(a, 'market', { item: 'aid', band: 'new' }).market.history, [])
+  pair()
+  ready(a)
+  assert.throws(() => buy({ revision: act(a).revision }))
+})
+
+test('同一账号单人和组队共享补给、基地、合约与仓位锁定', (t) => {
+  const { act } = setup(t)
+  const change = (fields) => act(a, 'inventory', { revision: act(a).revision, ...fields }).profile
+  const first = act(a, 'create', { mode: 'squad', capacity: 1 })
+  const q = change({ kind: 'supply', key: 'aid', price: -100, count: 99 })
+  assert.equal(q.stash.length, first.profile.stash.length + 1)
+  assert.equal(q.credits, first.profile.credits - 1450)
+  assert.ok(q.layout.stash.at(-1).bound)
+  assert.throws(() => change({ kind: 'supply', key: ['aid'] }))
+  assert.throws(() => change({ kind: 'track', key: '__proto__' }))
+  assert.throws(() => change({ kind: 'deliver', index: 0 }))
+  const index = q.stash.length - 1
+  const locked = change({ kind: 'lock', index, locked: true }).layout.stash[index]
+  assert.throws(() => change({ kind: 'move', from: 'stash', index, to: 'rig' }))
+  assert.deepEqual(change({ kind: 'sort' }).layout.stash[index], locked)
+  change({ kind: 'track', key: 'med' })
+  const crafted = change({ kind: 'craft', index: 0 })
+  assert.throws(() => change({ kind: 'craft', index: 0 }))
+  act(a, 'leave')
+  const next = act(a, 'create', settings)
+  assert.equal(next.profile.goal, 'med')
+  assert.deepEqual(next.profile, crafted)
+})
+
+test('批量回收整单校验仓位、金额和锁定状态，拒绝重放', (t) => {
+  const { act } = setup(t)
+  const before = act(a)
+  const indices = [0, 1]
+  const total = indices.reduce((n, i) => n + items[before.profile.stash[i]][1], 0)
+  const op = { kind: 'bulk', indices, total, revision: before.revision }
+  assert.throws(() => act(a, 'inventory', { ...op, total: total + 1 }))
+  assert.throws(() => act(a, 'inventory', { ...op, indices: [0, 0] }))
+  assert.deepEqual(act(a).profile, before.profile)
+  const after = act(a, 'inventory', op)
+  assert.equal(after.profile.credits, before.profile.credits + total)
+  assert.equal(after.profile.stash.length, before.profile.stash.length - 2)
+  assert.throws(() => act(a, 'inventory', op))
+  const locked = act(a, 'inventory', { revision: after.revision, kind: 'lock', index: 0, locked: true })
+  assert.throws(() =>
+    act(a, 'inventory', {
+      ...op,
+      revision: locked.revision,
+      total: items[locked.profile.stash[0]][1] + items[locked.profile.stash[1]][1],
+    }),
+  )
+  assert.deepEqual(act(a).profile, locked.profile)
+})
+
+test('单人出战校验配装版本，取消匹配无需退出第二个房间', async (t) => {
+  const { act } = setup(t)
+  const { revision } = act(a)
+  const launch = { mode: 'squad', capacity: 1, revision, launch: 'queue' }
+  assert.throws(() => act(a, 'create', { ...launch, revision: -1 }), /配装已变化/)
+  assert.throws(() => act(a, 'create', { ...launch, capacity: 2 }), /单人行动/)
+  assert.throws(() => act(a, 'create', { ...launch, launch: 'other' }), /单人行动/)
+  assert.equal(act(a).room, null)
+  const { room } = act(a, 'create', launch)
+  assert.equal(room.phase, 'queued')
+  assert.equal(room.members[0].ready, true)
+  assert.equal(act(a, 'leave', { stamp: room.stamp }).room, null)
+  assert.equal(act(a).revision, revision)
+  assert.equal(act(a, 'create', { ...launch, launch: 'start' }).room.phase, 'loading')
+})
+test('单人入场失败时清理临时席位并保留原有仓库', (t) => {
+  const { act } = setup(t, { maxPlayers: 1, maxMatches: 0 })
+  const { revision, profile } = act(a)
+  const options = { mode: 'squad', capacity: 1, revision }
+  assert.throws(() => act(a, 'create', { ...options, launch: 'queue' }), /不支持/)
+  assert.throws(() => act(a, 'create', { ...options, launch: 'start' }), /席位已满/)
+  assert.equal(act(a).room, null)
+  assert.deepEqual(act(a).profile, profile)
+})
+
+test('仓库双向移动校验编号、格子和准备锁，整件出售按配件合计且只能结算一次', async (t) => {
+  const { act, ready, pair, reopen } = setup(t)
+  pair()
+  const before = act(a)
+  const plan = outfit(before.profile)
+  plan.gear.mag = 1
+  const { profile: q, revision } = act(a, 'kit', { code: encodeKit(plan), revision: before.revision })
+  const { uid, id } = packedGear(q, 'weapon')
+  const at = { x: 6, y: 5, rot: true }
+  const stow = { kind: 'stow', slot: 'weapon', uid, at, revision }
+  ready(a)
+  assert.throws(() => act(a, 'inventory', stow), /取消准备/)
+  ready(a, false)
+  for (const override of [
+    { slot: 'mag', uid: q.gearUids.mag },
+    { slot: 'melee' },
+    { uid: act(b).profile.gearUids.weapon },
+    { at: { ...at, y: 8 } },
+    { at: { x: 0, y: 0, rot: false } },
+    { at: { ...at, rot: 1 } },
+  ])
+    assert.throws(() => act(a, 'inventory', { ...stow, ...override }))
+  assert.deepEqual(act(a).profile, q)
+  const stored = act(a, 'inventory', stow)
+  const pos = stored.profile.layout.stash.at(-1)
+  assert.deepEqual([pos.uid, pos.x, pos.y, pos.rot, pos.attached.mag.uid], [uid, 6, 5, true, q.gearUids.mag])
+  assert.equal(stored.profile.gear.weapon, 0)
+  assert.equal(stored.profile.gear.mag, 0)
+  const equip = { kind: 'equip', slot: 'weapon', uid, revision: stored.revision }
+  assert.throws(() => act(a, 'inventory', { ...equip, slot: 'helmet' }))
+  const equipped = act(a, 'inventory', equip)
+  assert.deepEqual(equipped.profile.gearUids, q.gearUids)
+  assert.equal(equipped.profile.credits, q.credits)
+  const total = worth([id], [pos])
+  const sale = { kind: 'sellWorn', slot: 'weapon', uid, total, revision: equipped.revision }
+  assert.throws(() => act(a, 'inventory', { ...sale, total: total + 1 }))
+  const sold = act(a, 'inventory', sale)
+  assert.equal(sold.profile.credits, q.credits + total)
+  assert.equal(sold.profile.gear.weapon, 0)
+  assert.throws(() => act(a, 'inventory', sale))
+  assert.throws(() => act(a, 'inventory', { ...sale, revision: sold.revision }))
+  await reopen()
+  assert.deepEqual(act(a).profile, sold.profile)
+})
+
+test('仓库多选含组合的出售清单不能漏价或绕过锁定', (t) => {
+  const { act } = setup(t)
+  const before = act(a)
+  const plan = outfit(before.profile)
+  plan.gear.mag = 2
+  const worn = act(a, 'kit', { code: encodeKit(plan), revision: before.revision })
+  const uid = worn.profile.gearUids.weapon
+  const { profile: q, revision } = act(a, 'inventory', {
+    kind: 'stow',
+    slot: 'weapon',
+    uid,
+    revision: worn.revision,
+  })
+  const index = q.stash.length - 1
+  const ids = [q.stash[0], q.stash[index]]
+  const total = worth(ids, [q.layout.stash[0], q.layout.stash[index]])
+  const op = { kind: 'bulk', indices: [0, index], total, revision }
+  assert.ok(total > worth(ids))
+  assert.throws(() => act(a, 'inventory', { ...op, total: worth(ids) }))
+  const locked = act(a, 'inventory', { kind: 'lock', index, locked: true, revision })
+  assert.throws(() => act(a, 'inventory', { ...op, revision: locked.revision }))
+  assert.throws(() => act(a, 'inventory', { kind: 'equip', slot: 'weapon', uid, revision: locked.revision }))
+  assert.deepEqual(act(a).profile, locked.profile)
+  const unlocked = act(a, 'inventory', { kind: 'lock', index, locked: false, revision: locked.revision })
+  const sold = act(a, 'inventory', { ...op, revision: unlocked.revision })
+  assert.equal(sold.profile.credits, q.credits + total)
+  assert.equal(sold.profile.stash.length, q.stash.length - 2)
+})
+
+test('出生点由队长选择，房间同步、旧名单失效、组队后禁止越权和排队改点', (t) => {
+  const { act, ready } = setup(t)
+  const options = { mode: 'squad', capacity: 2 }
+  for (const entry of [-1, '0', 1.2, world.map.entries.length, { x: 1 }])
+    assert.throws(() => act(a, 'create', { ...options, entry }), /出生点无效/)
+  const initial = act(a, 'create', { ...options, entry: 0 }).room
+  const joined = act(b, 'join', { code: initial.code }).room
+  assert.equal(joined.entry, 0)
+  assert.throws(() => act(a, 'entry', { entry: 9, stamp: initial.stamp }), /重新确认/)
+  assert.throws(() => act(b, 'entry', { entry: 9, stamp: joined.stamp }), /队长/)
+  assert.throws(() => act(a, 'entry', { entry: '9', stamp: joined.stamp }), /出生点无效/)
+  ready(b)
+  const stamp = act(a).room.stamp
+  const moved = act(a, 'entry', { entry: 9, stamp }).room
+  assert.notEqual(moved.stamp, stamp)
+  assert.equal(act(b).room.entry, 9)
+  assert.ok(act(b).room.members.find((m) => m.id === b.id).ready)
+  ready(a)
+  const queued = act(a, 'queue').room
+  assert.throws(() => act(a, 'entry', { entry: null, stamp: queued.stamp }), /取消匹配/)
+  const lobby = act(a, 'dequeue').room
+  assert.equal(act(a, 'entry', { entry: null, stamp: lobby.stamp }).room.entry, null)
+  assert.equal(act(b).room.entry, null)
 })

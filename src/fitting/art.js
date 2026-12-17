@@ -1,9 +1,11 @@
+import { supplyIcon } from '../supplyIcon.js'
 import { partIcon } from '../kitIcon.js'
 import { items } from '../cargo.js'
 import { parts } from '../kitCatalog.js'
 import { kitArt } from '../kitArt.js'
 
 const symbols = {
+  med: 'M4 6h16v14H4zM9 6V3h6v3M12 9v8M8 13h8',
   cart: 'M1 3h3l2.7 12.2h12.8L22 7H5M8 19a1.6 1.6 0 1 0 .02.01M18 19a1.6 1.6 0 1 0 .02.01',
   scale: 'M10 7a3 3 0 1 1 4 0M8 8h8l4 12H4z',
   armor: 'M4 5l8-3 8 3v6q-2 7-8 11-6-4-8-11zM12 4v14',
@@ -26,26 +28,12 @@ const symbols = {
 export function icon(k) {
   return `<svg class="ft-symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="${symbols[k]}" stroke="currentColor" stroke-linejoin="round" stroke-width="1.9" fill="${['cart', 'scale', 'people'].includes(k) ? 'currentColor' : 'none'}" /></svg>`
 }
-export const coin = '<i class="ft-coin" aria-hidden="true"></i>'
-const safety = `<svg viewBox="0 0 96 80" class="ft-case" aria-hidden="true">
-<defs><linearGradient id="ftCase" x1="0" y1="0" x2="0.68" y2="1"><stop stop-color="#b7bc5a"/><stop offset="1" stop-color="#666e1f"/></linearGradient></defs>
-<g transform="translate(11 4) rotate(19 40 36)" stroke="#171c19" stroke-width="1.7" stroke-linejoin="round">
-<path d="M4 18L17 6H73L80 13V48L62 64H7Q1 62 1 54V22Z" fill="#4c5032"/>
-<path d="M5 30L6 58H61L77 44V24Z" fill="#222523"/>
-<path d="M6 26L21 10H71L76 14L60 33H9Z" fill="url(#ftCase)"/>
-<path d="M3 25L19 8H74L79 14L61 34H7Z" fill="none" stroke="#808461" stroke-width="4"/>
-<path d="M5 34L61 41L78 22V29L61 48L4 42Z" fill="#878c4c"/>
-<path d="M6 52L61 56L78 39V46L62 63L5 59Z" fill="#42472e"/>
-<path d="M8 22l17-15h9L16 27v31H7ZM48 30L67 8l7 3-17 22v27H47Z" fill="#393d32"/>
-<path d="M8 30h10v18H9ZM48 35h10v15H48Z" fill="#939482"/>
-<path d="M23 44v9h18v-8" fill="none" stroke="#0c151b" stroke-width="5"/>
-<path d="M26 20h25M28 16h27" stroke="#d8d488" opacity=".45"/></g></svg>`
+export { coin } from '../currency.js'
 export function imageFor(slot, tier) {
   if (['helmet', 'vest', 'rig', 'pack', 'safe'].includes(slot)) {
-    const fallback = slot === 'safe' ? safety : kitArt(slot, tier || 1)
-    return `<i class="kt-art ft-tailoring"><canvas data-dress="${slot}" data-style-id="${tier || 1}" width="192" height="192" aria-hidden="true"></canvas>${fallback}</i>`
+    return `<i class="kt-art ft-tailoring" data-dress="${slot}" data-style-id="${tier || 1}" data-ready>${kitArt(slot, tier || 1)}</i>`
   }
-  if (slot === 'special' || slot === 'melee')
+  if (slot === 'melee')
     return `<canvas width="240" height="108" data-mini="${slot}" aria-hidden="true"></canvas>`
   return `<i class="kt-art">${kitArt(slot, tier || 1)}</i>`
 }
@@ -55,8 +43,5 @@ export function supplyArt(id) {
   const tile = item[5]
   const part = parts[id]
   if (part && ['helmet', 'vest', 'rig', 'pack'].includes(part.k)) return imageFor(part.k, part.t)
-  return (
-    partIcon(id) ||
-    `<i class="atlas" style="--u:${((tile % 4) * 100) / 3}%;--v:${(Math.floor(tile / 4) * 100) / 3}%"></i>`
-  )
+  return partIcon(id) || supplyIcon(id, tile)
 }

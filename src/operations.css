@@ -1,5 +1,5 @@
 #ops {
-  --op: #57f8ce;
+  --op: var(--ui-accent);
   --line: #aec9d533;
   --panel: #0c141bcf;
   --bar: clamp(52px, 7.3vh, 82px);
@@ -38,15 +38,15 @@
 }
 #ops .op-go {
   font-weight: 800;
-  color: #03191a;
-  background: linear-gradient(96deg, #54e6be, #65ffdd 75%);
-  box-shadow: 0 0 28px #42fbd227;
+  color: var(--ui-ink);
+  background: linear-gradient(96deg, var(--ui-accent), var(--ui-accent) 75%);
+  box-shadow: 0 0 28px #42c2fb27;
   min-height: 3em;
   padding: 0.6em 1.5em;
   clip-path: polygon(0 0, 100% 0, 100% 79%, 96% 100%, 0 100%);
 }
 #ops .op-go:hover:not(:disabled) {
-  background: #a7ffec;
+  background: #a7e4ff;
   filter: none;
 }
 #ops kbd {
@@ -57,8 +57,8 @@
   border-radius: 1px;
 }
 #ops .op-go kbd {
-  color: #123d35;
-  border-color: #174c4173;
+  color: #12303d;
+  border-color: #173c4c73;
   text-shadow: none;
 }
 #ops svg {
@@ -108,9 +108,9 @@
 #ops .active,
 #ops .nav:hover {
   color: var(--op);
-  background: linear-gradient(transparent 20%, #53efc522);
+  background: var(--ui-tab);
   border-bottom: 3px solid var(--op);
-  text-shadow: 0 0 12px #61ffe85e;
+  text-shadow: 0 0 12px #61ceff5e;
 }
 #ops .coin {
   color: #edcf81;
@@ -165,7 +165,7 @@
   place-items: center;
   width: 2em;
   height: 2em;
-  border: 1px solid #8dffee88;
+  border: 1px solid #8ddcff88;
   background: linear-gradient(135deg, #123338e0, #112029e8);
   clip-path: polygon(0 0, 76% 0, 100% 24%, 100% 100%, 0 100%);
 }
@@ -331,7 +331,7 @@
   background: linear-gradient(90deg, #050d14cb, transparent);
   text-shadow: 0 1px 4px #000;
   padding: 0.6em 2.8em 0.6em 0.65em;
-  border-left: 2px solid #79edd6;
+  border-left: 2px solid var(--ui-accent);
 }
 .doll-meta p {
   font-size: 0.86em;
@@ -569,6 +569,17 @@
 .loot-pane .op-grid {
   margin: 0 auto;
 }
+/* Shared neutral lighting. Selection and drag indicators use the UI accent separately. */
+:is(.sw-cell, .rp-loot-card, .rp-part, .mx-icon, .ft-tile, .ft-goods, .sw-ports button.filled) {
+  --loot-surface: linear-gradient(165deg,
+    color-mix(in srgb, var(--tone, #adb4ba) 24%, #0c1016),
+    color-mix(in srgb, var(--tone, #adb4ba) 16%, #090d12));
+  --quality-edge: color-mix(in srgb, var(--tone, #adb4ba) 24%, #374049);
+}
+.atlas.field-supply {
+  background-image: url('/assets/fieldSupplies.png');
+  background-size: 400% 300%;
+}
 .atlas {
   display: block;
   aspect-ratio: 1;
@@ -622,10 +633,10 @@
     0 0 5px #000;
 }
 #ops .cell:is(:hover, .chosen):not(:disabled) {
-  border-color: #adfce8;
+  border-color: #ade4fc;
   box-shadow:
-    inset 0 0 0 1px #75ffe0,
-    inset 0 0 1em #75ffe02b;
+    inset 0 0 0 1px var(--ui-accent),
+    inset 0 0 1em #75d4ff2b;
   z-index: 2;
 }
 #ops .cell.unknown {
@@ -689,8 +700,8 @@
 .placement {
   pointer-events: none;
   z-index: 9;
-  background: #5befae42;
-  border: 2px solid #5befae;
+  background: #5bc1ef42;
+  border: 2px solid var(--ui-accent);
 }
 .placement.bad {
   background: #ff676754;
@@ -709,7 +720,7 @@
   background: linear-gradient(100deg, #1b3039, #1c263067);
 }
 #ops .plan:hover {
-  border-color: #67fed6;
+  border-color: var(--ui-accent);
   background-color: #365d61;
 }
 .plan strong {
@@ -770,7 +781,7 @@
   height: min(7.6vh, 5.1vw);
 }
 #ops .offer > svg {
-  color: #83dac8;
+  color: var(--ui-accent);
   padding: 0.8em;
 }
 .offer b {
@@ -781,7 +792,7 @@
   color: var(--op);
 }
 .offer.current {
-  background: linear-gradient(90deg, #5bf7d02b, transparent);
+  background: linear-gradient(90deg, #5bc7f72b, transparent);
   border-left: 3px solid var(--op);
 }
 .offer.current b {
@@ -852,8 +863,8 @@
   bottom: 40%;
   left: 3%;
   right: 3%;
-  background: #62ffe81a;
-  border-block: 1px solid #61fcde7a;
+  background: #62ceff1a;
+  border-block: 1px solid #61ccfc7a;
 }
 .tumbler div {
   height: 140%;
@@ -873,14 +884,14 @@
   font-weight: 800;
 }
 .tumbler .focus {
-  background: #47756f47;
-  box-shadow: inset 0 0 0 1px #79fbd955;
+  background: #47677547;
+  box-shadow: inset 0 0 0 1px #79d3fb55;
 }
 .tumbler .latched span:not(.lit) {
   opacity: 0.09;
 }
 .tumbler .latched .lit {
-  background: #4df5cb;
+  background: var(--ui-accent);
   color: #051617;
 }
 #toast {
@@ -968,7 +979,7 @@
   width: 7px;
   height: 7px;
   clip-path: polygon(100% 0, 100% 100%, 0 0);
-  background: #87f2db;
+  background: var(--ui-accent);
 }
 
 .doll {
@@ -1100,7 +1111,7 @@
   letter-spacing: 0.16em;
 }
 #ops .views button.active {
-  background: linear-gradient(90deg, #64ffd244, transparent);
+  background: var(--ui-selected);
   border: 0;
   border-left: 3px solid var(--op);
 }

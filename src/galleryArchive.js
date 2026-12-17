@@ -16,6 +16,25 @@ export const pigmentNames = Object.freeze([
   'Green',
 ])
 export const archiveMagic = Object.freeze([0x4741, 0x3353])
+export const packedVersion = 0x3453
+
+// Undo the build-time byte shuffle in a per-layer scratch buffer. The
+// returned values have the same order and precision as the studio archive.
+function restore(words, stride) {
+  const bytes = new Uint8Array(words.buffer, words.byteOffset, words.byteLength)
+  const result = new Uint16Array(words.length)
+  let offset = 0
+  for (let c = 0; c < stride; c++) {
+    let previous = 0
+    for (let i = c; i < words.length; i += stride) {
+      const n = bytes[offset] | (bytes[words.length + offset] << 8)
+      previous = (previous + ((n >>> 1) ^ -(n & 1))) & 65535
+      result[i] = previous
+      offset++
+    }
+  }
+  return result
+}
 let current
 export function unpackGallery(buffer) {
   const words = new Uint16Array(buffer)
@@ -33,7 +52,8 @@ export function unpackGallery(buffer) {
   check(get() === archiveMagic[0])
   const version = get(),
     legacy = version === 0x3253
-  check(legacy || version === archiveMagic[1])
+  check(legacy || version === archiveMagic[1] || version === packedVersion)
+  const read = version === packedVersion ? (n, stride) => restore(take(n), stride) : take
   const models = new Map(),
     count = get()
   check(count > 0 && count < 512)
@@ -53,8 +73,8 @@ export function unpackGallery(buffer) {
         v = get(),
         t = get()
       check((legacy ? region === 0 : region < 3) && pigment && v > 0 && t > 0 && t % 3 === 0)
-      const points = take(v * 4),
-        indices = take(t)
+      const points = read(v * 4, 4),
+        indices = read(t, 1)
       check(indices.every((index) => index < v))
       layers.push({ pigment, region, points, indices })
     }
@@ -78,7 +98,9 @@ export function unpackGallery(buffer) {
         written += 1 + (token & 128 ? (token >>> 4) & 7 : token)
       }
       check(written === pixels)
-      shape.cavity = { width, height, packed }
+      // Decoded layers no longer refer to the encoded buffer. Copy only
+      // these small masks so retaining a model cannot pin the entire download.
+      shape.cavity = { width, height, packed: version === packedVersion ? packed.slice() : packed }
     }
   check(offset === words.length)
   return models

@@ -88,6 +88,9 @@ export function thumbnails(render, w = 420, h = 160, portrait = false, light) {
       const half = Math.max((portrait ? size.x : size.z) * 0.52, ((size.y * w) / h) * 0.549)
       Object.assign(camera, { left: -half, right: half, top: (half * h) / w, bottom: (-half * h) / w })
       camera.updateProjectionMatrix()
+      // Pixel readback starts at the bottom row. Keep curved collectibles
+      // facing the same way as the full-sized workbench view.
+      if (!portrait) anchor.rotation.z = model.style?.slot === 'melee' ? Math.PI : 0
       anchor.add(model.root.clone())
       const prev = renderer.getRenderTarget(),
         alpha = renderer.getClearAlpha()

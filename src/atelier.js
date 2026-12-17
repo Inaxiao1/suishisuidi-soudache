@@ -50,7 +50,7 @@ export function studio({ lo, q }) {
   const costs = Object.entries(bill.cost)
     .map(([id, n]) => items[id][0] + ' ×' + n)
     .join('　')
-  const headline = bill.unlocked ? '已解锁　/　随时更换' : (bill.ready ? '首次解锁　' : '尚缺材料　') + costs
+  const headline = bill.unlocked ? '已解锁，可随时更换' : (bill.ready ? '首次解锁　' : '尚缺材料　') + costs
   const toggle = b(
     'loStar',
     starred ? '★' : '☆',
@@ -77,7 +77,7 @@ export function studio({ lo, q }) {
  <div class="lo-studio-top">
  <div><div class="overline">随时随地搜打撤</div><h2>外观工坊</h2></div>
  <div class="lo-line">${b('loView-item', '单品展示', view.role ? '' : 'active')}${b('loView-role', '干员预览', view.role ? 'active' : '')}</div>
- <div class="paint-toolbar">${b('loPaintBook', '涂装方案　' + lookBook(q).length + ' / 5')}${b('loPaintSave', '＋ 保存')}${b('loPaintShare', '分享')}${b('loPaintImport', '导入')}${b('loLeave', '返回配装 <kbd>Esc</kbd>', 'lo-outline')}</div>
+ <div class="paint-toolbar">${b('loPaintBook', '涂装方案　' + lookBook(q).length + ' 套，共 5 套')}${b('loPaintSave', '＋ 保存')}${b('loPaintShare', '分享')}${b('loPaintImport', '导入')}${b('loLeave', '返回配装 <kbd>Esc</kbd>', 'lo-outline')}</div>
  </div>
  <div class="lo-studio-bottom">
  <div class="lo-line"><strong>${lookText(view)}</strong><span class="space"></span><small>${headline}</small>
@@ -106,7 +106,7 @@ export function paintDialog({ lo, q }) {
     close = '取消'
   switch (d.type) {
     case 'paintUnlock':
-      title = '永久解锁　/　' + lookText(view)
+      title = '永久解锁 ' + lookText(view)
       body =
         '<p>仅改变外观。解锁后可反复使用，行动失败也会保留。</p><div class="lo-receipt">' +
         Object.entries(bill.cost)
@@ -133,7 +133,7 @@ export function paintDialog({ lo, q }) {
       }
       break
     case 'paintBook':
-      title = '涂装方案　' + book.length + ' / 5'
+      title = '涂装方案　' + book.length + ' 套，共 5 套'
       body = book.length
         ? '<div class="lo-library">' +
           book
@@ -165,11 +165,11 @@ export function paintDialog({ lo, q }) {
       title = saving ? '保存涂装方案' : '方案改名'
       const value = d.value ?? (saving ? view.name || '涂装 ' + (book.length + 1) : entry.name)
       body =
-        '<label for="lo-data">方案名称　/　最多 16 个字符</label><input id="lo-data" type="text" maxlength="16" autocomplete="off" value="' +
+        '<label for="lo-data">方案名称（最多 16 个字符）</label><input id="lo-data" type="text" maxlength="16" autocomplete="off" value="' +
         safe(value) +
         '"><p>' +
         lookText(saving ? view : entry) +
-        '　/　保存不消耗物资。</p>'
+        '。保存不消耗物资。</p>'
       if (saving && book.length === 5)
         body +=
           '<p>请选择一个位置替换。</p><div class="lo-targets">' +

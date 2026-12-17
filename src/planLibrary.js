@@ -46,7 +46,7 @@ export function writeTemplate(q, { weapon, index, code, name = '', orderLife = {
     index >= (weapon ? planCount : outfitPlanCount)
   )
     return false
-  const data = typeof code === 'string' && code.length <= 32 && decodeKit(code)
+  const data = decodeKit(code)
   if (!data || !validGear(data.gear) || (weapon && data.gear.weapon !== weapon)) return false
   if (typeof name !== 'string' || !/^[\p{L}\p{N} _·-]{0,14}$/u.test(name) || !validOrderLife(orderLife))
     return false
@@ -60,7 +60,7 @@ export function writeTemplate(q, { weapon, index, code, name = '', orderLife = {
     }
     if (appearance !== undefined) {
       if (!validAppearance(appearance)) return false
-      row.appearance = { melee: appearance.melee, special: appearance.special }
+      row.appearance = { melee: appearance.melee, special: null }
     }
   }
   q.templates ??= {}

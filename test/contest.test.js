@@ -7,6 +7,8 @@ import { loadProfile } from '../src/application/profile.js'
 import { createRoom } from '../server/room.js'
 import { spillwayWorld } from '../server/map.js'
 import { command, isCommand } from '../src/simulation/protocol.js'
+import { cycleKey, resizeMagazine, loadWeapons, advanceSwitch, startSwitch } from '../src/simulation/weaponSlots.js'
+import { gameStats, canRepeat } from '../src/simulation/gameStats.js'
 import { gearId } from '../src/kitCatalog.js'
 import { encodeFrame, decodeFrame } from '../src/simulation/replication.js'
 
@@ -38,7 +40,11 @@ test('扩展移动与动作协议兼容俯视客户端，拒绝额外参数和�
   assert.ok(!valid('fire', { ...look, target: 'B' }))
   assert.ok(!valid('fire', { ...look, damage: 1 }))
   assert.ok(!valid('fire', { ...look, pitch: Math.PI }))
-  assert.ok(!valid('switch', { slot: 2 }))
+  assert.ok(valid('switch', { slot: 2 }))
+  assert.ok(valid('switch', { slot: 3 }))
+  assert.ok(valid('equip', { index: 0, inventory: 1, gun: 'secondary' }))
+  assert.ok(!valid('equip', { index: 0, inventory: 1, gun: 'special' }))
+  assert.ok(!valid('switch', { slot: 4 }))
   assert.ok(!valid('use', { index: 0, inventory: 1, key: 'stash' }))
   const room = create(),
     profile = fresh()
@@ -343,4 +349,142 @@ test('巡逻员与货运护送在可信地图路点落地，十二个班次没�
     }
   }
   assert.equal(sites.size, 12)
+})
+
+for (const [tier, size, damage] of [[1, 17, 24], [2, 8, 35], [3, 15, 27], [4, 7, 47]]) {
+  test('空主武器以手枪出战，开火命中、换弹、断线与近战切换 · ' + tier, () => {
+    const room = create()
+    const profile = fresh()
+    profile.gear.weapon = 0
+    profile.gear.sidearm = tier
+    let player = room.admit('A', profile, 0, a)
+    const target = room.admit('B', fresh(), 0, b)
+    const self = () => player.read().self
+    assert.equal(self().slot, 2)
+    assert.equal(self().ammo, size)
+    assert.equal(self().magSize, size)
+    perform(room, player, 1, 'switch', { slot: 0 }, 'denied')
+    perform(room, player, 2, 'fire', look)
+    assert.equal(self().ammo, size - 1)
+    assert.equal(target.read().self.hp, 100 - damage)
+    assert.equal(target.read().players[0].slot, 2)
+    assert.equal(target.read().players[0].appearance.sidearm, tier)
+    assert.ok(!('otherAmmo' in target.read().players[0]))
+    perform(room, player, 3, 'switch', { slot: 1 })
+    player = room.connect('A')
+    assert.equal(self().switchTarget, 1)
+    advance(room, 21)
+    assert.equal(self().slot, 1)
+    assert.equal(self().otherAmmo, size - 1)
+    perform(room, player, 4, 'switch', { slot: 2 })
+    advance(room, 21)
+    assert.equal(self().ammo, size - 1)
+    perform(room, player, 5, 'reload')
+    advance(room, 140)
+    assert.equal(self().ammo, size)
+    assert.equal(self().reserve, 89)
+    perform(room, player, 6, 'move', { ...move, dz: 0, run: false, aim: true })
+    advance(room, 10)
+    assert.equal(self().aim, 1)
+  })
+}
+
+test('双持切换期间不重复装填，主武器配件和余弹不影响手枪，空栏不可切入', () => {
+  const room = create()
+  const profile = fresh()
+  Object.assign(profile.gear, { sidearm: 1, mag: 1, muzzle: 1 })
+  const player = room.admit('A', profile, 0, a)
+  const other = room.admit('B', fresh(), 0, b)
+  const self = () => player.read().self
+  perform(room, other, 1, 'switch', { slot: 2 }, 'denied')
+  perform(room, player, 1, 'fire', look)
+  const rounds = self().ammo
+  assert.equal(rounds, 34)
+  perform(room, player, 2, 'reload')
+  perform(room, player, 3, 'switch', { slot: 2 })
+  perform(room, player, 4, 'reload', {}, 'denied')
+  perform(room, player, 5, 'switch', { slot: 1 }, 'denied')
+  advance(room, 21)
+  assert.equal(self().magSize, 17)
+  assert.equal(self().otherAmmo, rounds)
+  perform(room, player, 6, 'fire', look)
+  assert.equal(self().ammo, 16)
+  perform(room, player, 7, 'switch', { slot: 0 })
+  advance(room, 21)
+  assert.equal(self().ammo, rounds)
+  assert.equal(self().otherAmmo, 16)
+  assert.equal(self().reserve, 90)
+})
+
+test('手枪独立于主武器配件，滚轮跳过空栏，换装只调整对应弹匣且不增弹', () => {
+  const gear = { weapon: 1, sidearm: 1, mag: 1, device: 1, muzzle: 1 }
+  const p = { ...loadWeapons(gear), gear, reserve: 90 }
+  assert.equal(cycleKey(p, -1), 'Digit3')
+  assert.ok(startSwitch(p, 2))
+  advanceSwitch(p, 0.4)
+  assert.equal(canRepeat(p), false)
+  assert.deepEqual(gameStats(gear, true, 2), gameStats({ sidearm: 1 }, false, 2))
+  assert.equal(gameStats(gear, true, 2).hasModule, false)
+  gear.mag = 0
+  resizeMagazine(p, gear, false)
+  assert.deepEqual([p.ammo, p.magSize, p.otherAmmo, p.reserve], [17, 17, 30, 95])
+  gear.sidearm = 2
+  resizeMagazine(p, gear, true)
+  assert.deepEqual([p.ammo, p.magSize, p.otherAmmo, p.reserve], [8, 8, 30, 104])
+  gear.weapon = 0
+  assert.equal(cycleKey(p, 1), 'Digit2')
+  assert.equal(cycleKey(p, -1), 'Digit2')
+  assert.equal(cycleKey({ slot: 1, gear: {} }, 1), undefined)
+})
+
+test('自定义房淘汰掉落仅留在训练局内，结算不发放物资', () => {
+  const room = create({ practice: true })
+  const first = room.admit('A', fresh(), 0, a)
+  const victim = fresh()
+  victim.secured = ['gold']
+  const target = room.admit('B', victim, 0, b)
+  for (let i = 1; i <= 3; i++) {
+    perform(room, first, i, 'fire', look)
+    advance(room, 4)
+  }
+  const { result } = target.read()
+  assert.equal(result.reason, 'eliminated')
+  assert.equal(result.practice, true)
+  assert.equal(result.value, 0)
+  assert.deepEqual(result.found, [])
+})
+
+test('双长枪和手枪各自保留弹匣，副武器的伤害、他人视角、重连与换弹服从服务端', () => {
+  const room = create()
+  const q = fresh()
+  q.gear.sidearm = 1
+  q.gear.secondary = 5
+  let player = room.admit('A', q, 0, a)
+  const target = room.admit('B', fresh(), 0, b)
+  const self = () => player.read().self
+  const swap = (seq, slot) => {
+    perform(room, player, seq, 'switch', { slot })
+    advance(room, 21)
+    assert.equal(self().slot, slot)
+  }
+  const primary = self().ammo
+  swap(1, 3)
+  assert.equal(self().magSize, 25)
+  perform(room, player, 2, 'fire', look)
+  assert.equal(target.read().self.hp, 72)
+  const visible = target.read().players[0]
+  assert.equal(visible.appearance.weapon, 5)
+  assert.ok(!('secondaryAmmo' in visible))
+  swap(3, 2)
+  assert.equal(self().ammo, 17)
+  swap(4, 1)
+  swap(5, 0)
+  assert.equal(self().ammo, primary)
+  swap(6, 3)
+  player = room.connect('A')
+  assert.equal(self().ammo, 24)
+  perform(room, player, 7, 'reload')
+  advance(room, 140)
+  assert.equal(self().ammo, 25)
+  assert.equal(self().reserve, 89)
 })

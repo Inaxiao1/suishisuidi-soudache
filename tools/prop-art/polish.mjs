@@ -18,7 +18,7 @@ function coin(p, x, y, z, r = 6) {
   p.relief(I.shade, ellipse(x, y, r * 0.48, r * 0.48, 8), z + 3.23, 1.8, 0, 0.5)
   p.relief(I.dark, ellipse(x + 0.5, y, r * 0.25, r * 0.25, 10), z + 4.63, 1, 0, 0.19)
 }
-function closeup(p, offset, variant) {
+function closeup(p, offset) {
   const x = offset
   // Thin stepped castings are visible edge-on from the player camera.
   p.panel(
@@ -123,106 +123,25 @@ function closeup(p, offset, variant) {
   p.inset(I.black, x + 123, 30, 25, 12, 31, 2, 1.73)
   p.inset(I.steel, x + 126, 31.6, 19, 8.6, 32.36, 1, 2.17)
   brush(p, x + 129, 33, 13, 6.2, 34.1, 3)
-  if (variant === 0) {
-    const shape = [
-      [x + 153, 14],
-      [x + 166, 14],
-      [x + 177, 38],
-      [x + 171, 64],
-      [x + 157, 67],
-      [x + 149, 56],
-    ]
-    p.relief(I.dark, shape, 31, 3, 3, 0.71)
-    coin(p, x + 163, 25, 33.3, 5.5)
-    p.inset(I.rubber, x + 155, 39, 16, 15, 33.4, 2, 3, -2)
-    p.lines(I.steel, x + 158, 41, 4, 3.1, 1, 11, 35.92, -1.25)
-  } else {
-    p.relief(
-      I.tint,
-      [
-        [x + 146, 12],
-        [x + 174, 12],
-        [x + 186, 35],
-        [x + 175, 51],
-        [x + 155, 49],
-        [x + 147, 31],
-      ],
-      31.1,
-      4,
-      4,
-      1.25,
-    )
-    disc(p, x + 168, 29, 34.42, 8.2)
-  }
-}
-function first(p) {
-  closeup(p, 288, 0)
-  // A narrow band of graphite keeps the long warm expanse grounded.
-  p.panel(
-    I.dark,
-    [
-      [585, -7],
-      [598, -15],
-      [779, -14],
-      [791, -7],
-      [790, 9],
-      [777, 16],
-      [599, 16],
-      [585, 10],
-    ],
-    67,
-    3,
-    3,
-  )
-  p.inset(I.tint, 594, -9, 187, 19, 33.5, 2, 2.3)
-  flutes(p, 602, -5, 10, 17, 12, 10, 35.35)
-  p.inset(I.dark, 591, -10, 193, 2.7, 35.25, 0.83, 1, 0, [1])
-  p.inset(I.shade, 593, 8.3, 189, 2, 35.3, 0.87, 0.77)
   p.relief(
-    I.base,
+    I.tint,
     [
-      [25, -26],
-      [151, -29],
-      [175, -22],
-      [176, -6],
-      [48, -4],
-      [28, 1],
+      [x + 146, 12],
+      [x + 174, 12],
+      [x + 186, 35],
+      [x + 175, 51],
+      [x + 155, 49],
+      [x + 147, 31],
     ],
-    29,
-    2.1,
-    2,
-    0.54,
-    [],
-    [-1],
+    31.1,
+    4,
+    4,
+    1.25,
   )
-  p.inset(I.shade, 37, -20, 101, 8, 30.9, 2, 1.23, -4, [-1])
-  p.inset(I.dark, 42, -18, 84, 3, 31.81, 1, 0.84, -2, [-1])
-  p.box(I.dark, 575, 32, 212, 5, 25, 1, 1.4)
-  p.bead(I.dark, 583, 0, 9, 38, 24, 1.3)
-  p.bead(I.black, 779, 0, 12, 35, 24, 1.71)
-  p.bead(I.dark, 810, 0, 9, 16, 20, 1.3)
-  p.bead(I.steel, 780, 1, 3, 35.7, 24, 0.62)
-  p.inset(I.shade, 50, 4, 110, 5, 29, 1, 1.4)
-  p.inset(I.base, 42, 6, 34, 3, 29, 1, 1)
-  p.dot(161, 6, 28, 4.4, I.dark)
-  p.relief(
-    I.steel,
-    [
-      [495, 92],
-      [568, 75],
-      [572, 84],
-      [490, 104],
-    ],
-    31,
-    2.5,
-    1,
-    0.6,
-  )
-  p.bead(I.dark, 255, -5, 13, 17, 22, 1)
-  for (let k = 0; k < 5; k++) p.bead(I.steel, 253 + k * 2.5, -5, 1.61, 18.5, 22, 0.54)
+  disc(p, x + 168, 29, 34.42, 8.2)
 }
 function second(p) {
-  closeup(p, 273, 2)
+  closeup(p, 273)
   p.panel(
     I.base,
     [
@@ -250,9 +169,6 @@ function second(p) {
 }
 export function polish(p) {
   switch (p.id) {
-    case 0:
-      first(p)
-      break
     case 2:
       second(p)
       break

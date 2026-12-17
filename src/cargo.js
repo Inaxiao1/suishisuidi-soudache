@@ -62,7 +62,7 @@ const placement = (d, pos, meta) => ({
 // World containers may grow for returned items. The warehouse has a hard limit.
 function occupiedRows(owner, key) {
   return (owner.layout?.[key] ?? []).reduce(
-    (n, pos, i) => (!pos || !owner[key][i] ? n : Math.max(n, pos.y + size(owner[key][i], pos.rot)[1])),
+    (n, pos, i) => (!Number.isInteger(pos?.y) || !owner[key][i] ? n : Math.max(n, pos.y + size(owner[key][i], pos.rot)[1])),
     0,
   )
 }
@@ -120,6 +120,8 @@ function packZones(grids, sort, migrate) {
   const zones = grids.map((grid) => ({ ...grid, owner: scratch }))
   const save = (i, zone, position) => {
     const pos = placement(zone, position, metadata(old[i], origin(d)))
+    // This address belongs only to the search view, never to a carried copy.
+    if (key === 'contents' && old[i]?.lootAt) pos.lootAt = old[i].lootAt
     result[i] = pos
     scratch[key].push(ids[i])
     placed.push(pos)
@@ -148,8 +150,10 @@ function packZones(grids, sort, migrate) {
       }
     }
     if (!result[i] && key === 'contents') {
-      zones[0].rows += 3
-      save(i, zones[0], room(zones[0], id))
+      // Newly dropped copies carry metadata before they have grid coordinates.
+      zones[0].rows += Math.max(...size(id))
+      const pos = room(zones[0], id)
+      if (pos) save(i, zones[0], pos)
     }
     if (!result[i]) {
       if (!migrate) return null
@@ -271,12 +275,13 @@ function stageOrder(profile, id, count) {
 export function canDeposit(profile, id, count = 1) {
   return !!stageOrder(profile, id, count)
 }
+export const maxSupply = 20
 export function buySupply(profile, id, count = 1) {
   if (
     !canPack(id) ||
     !Number.isInteger(count) ||
     count < 1 ||
-    count > 20 ||
+    count > maxSupply ||
     profile.credits < prices[id] * count
   )
     return false

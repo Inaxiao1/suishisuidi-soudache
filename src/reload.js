@@ -1,3 +1,6 @@
+import { designOf } from './kitCatalog.js'
+import { heldTier } from './simulation/weaponSlots.js'
+
 // All channels share the same animation clock, in seconds. A cue starts on its
 // leading edge. The short offset marks the loudest contact inside that sample.
 const exchange = [
@@ -28,14 +31,34 @@ const empty = [
   [1.834, 'cloth', 0.51, -0.27],
   [2.146, 13, 0.46, -0.13, 0.019, 0.36],
 ]
+// Rifle contacts share the pull, alignment and seating beats of the
+// straight stroke. Delays account for the lead-in in each existing sound.
+const rifleExchange = [
+  [0.016, 'cloth', 0.44, -0.34],
+  [0.33, 'cloth', 0.54, -0.41],
+  [0.609, 0, 0.76, -0.19, 0.035, 0.61],
+  [0.776, 1, 0.89, -0.28, 0.018, -0.79],
+  [1.029, 2, 0.52, -0.21, 0.06, -0.51],
+  [1.102, 3, 0.74, -0.18, 0.046, 0.45],
+  [1.232, 4, 1, -0.09, 0.04, -1.08],
+  [1.471, 'cloth', 0.67, -0.49],
+  [1.758, 'cloth', 0.39, -0.28],
+  [1.925, 5, 0.69, -0.15, 0.03, -0.63],
+]
 export const reloadLength = (dry) => (dry ? 2.25 : 2.09)
-const cues = (dry) => (dry ? empty : exchange)
+function rifleSlot(p) {
+  const longGun = p.slot === 0 || p.slot === 3
+  return longGun && designOf('weapon', heldTier(p.gear, p.slot))?.family === 'rifle'
+}
+function cues(p, rifle = rifleSlot(p)) {
+  return p.reloadEmpty ? empty : rifle ? rifleExchange : exchange
+}
 export function advanceReload(p, dt, emit) {
   if (!p.reload) return false
   const before = (1 - p.reload) * p.reloadTime
   const time = before + dt
   p.reload = time >= p.reloadTime - 1e-9 ? 0 : 1 - time / p.reloadTime
-  for (const [at, id, gain, pan] of cues(p.reloadEmpty)) {
+  for (const [at, id, gain, pan] of cues(p)) {
     if (before + 1e-9 < at && time + 1e-9 >= at) emit(id, gain, pan)
   }
   return !p.reload
@@ -105,6 +128,53 @@ const headB = [
   [2.25, 0, 0, 0],
 ]
 
+// Broad gaze motion from the background, independent of the front sight.
+// The view dips on the draw, checks to the left on insertion, then rises.
+const rifleHead = [
+  [0, 0, 0, 0],
+  [.09, -.002, .008, -.003],
+  [.204, -.013, .026, -.009],
+  [.304, -.014, .019, -.012],
+  [.467, -.033, .001, .003],
+  [.602, -.041, -.026, .018],
+  [.684, -.044, -.029, .02],
+  [.764, -.05, .006, .003],
+  [.832, -.052, .036, -.011],
+  [.93, -.052, .003, .01],
+  [1.05, -.05, -.029, .025],
+  [1.16, -.037, -.024, .021],
+  [1.25, -.031, -.009, .013],
+  [1.351, -.028, -.009, .014],
+  [1.438, -.028, .001, .005],
+  [1.554, -.035, .03, -.031],
+  [1.626, -.036, .028, -.027],
+  [1.774, -.039, .007, .001],
+  [1.888, -.025, -.008, .012],
+  [2.021, .019, .004, .004],
+  [2.09, 0, 0, 0],
+]
+
+// Indexed by the contact sound. Sideways force at the receiver and delayed
+// head rotation (pitch, yaw, roll in radians) have independent directions.
+// Stereo panning is an audio cue and should not steer the player's view.
+const rifleHits = [
+  [.43, -.009, -.011, .012],
+  [.67, .009, .013, -.014],
+  [-.33, .01, -.008, .008],
+  [-.24, -.009, .005, -.007],
+  [.74, -.023, .014, .018],
+  [-.92, .012, -.013, -.013],
+  // Empty reload uses its own drop, seat and action timing.
+  [-.42, -.011, -.006, .01],
+  [.07, .001, 0, 0],
+  [-.1, -.002, .001, .001],
+  [-.3, .007, -.005, .006],
+  [.25, -.006, .005, -.005],
+  [.78, .022, .013, -.017],
+  [-.66, -.017, -.012, .014],
+  [.31, .006, .004, -.005],
+]
+
 // Finite impulse response. Only one return past equilibrium: no fixed
 // frequency buzz. The hands brake on the audio peak and the heavier head
 // catches up later. At low frame rates each lobe still spans a full frame.
@@ -115,31 +185,45 @@ export function reloadMotion(p, scale, out) {
   out.fill(0)
   if (!p.reload) return out
   const t = (1 - p.reload) * p.reloadTime
-  track(p.reloadEmpty ? headB : headA, t, out)
+  const rifle = rifleSlot(p)
+  const events = cues(p, rifle)
+  track(p.reloadEmpty ? headB : rifle ? rifleHead : headA, t, out)
   let impact = 0,
     side = 0,
     nod = 0,
-    turn = 0
-  for (const [at, , , pan, delay, weight] of cues(p.reloadEmpty)) {
+    turn = 0,
+    roll = 0,
+    fov = 0
+  for (const [at, id, , pan, delay, weight] of events) {
     if (!weight) continue
     const age = t - at - delay
     if (age < -0.09 || age > 0.232) continue
-    const direction = pan < -0.18 ? 1 : -1
+    const hit = rifle && rifleHits[id]
     const drive = beat(age, -0.029, 0.004, 0.061) - 0.26 * beat(age, 0.061, 0.096, 0.184)
-    const hand = weight * (drive - 0.16 * beat(age, -0.09, -0.044, -0.029))
-    impact += hand
-    side += hand * direction
-    const attention = Math.min(1, Math.abs(weight) ** 1.58)
+    const hand = drive - 0.16 * beat(age, -0.09, -0.044, -0.029)
+    impact += weight * hand
     const response = beat(age, 0, 0.037, 0.103) - 0.23 * beat(age, 0.103, 0.141, 0.232)
-    const head = response * weight * attention
-    nod += head
-    turn += head * direction
+    if (hit) {
+      side += hand * hit[0]
+      nod += response * hit[1]
+      turn += response * hit[2]
+      roll += response * hit[3]
+      fov += response * hit[1] * 11
+    } else {
+      const direction = pan < -0.18 ? 1 : -1
+      const head = response * weight * Math.min(1, Math.abs(weight) ** 1.58)
+      side += weight * hand * direction
+      nod += head * 0.0161
+      turn += head * direction * 0.0078
+      roll -= head * (0.0087 - 0.0032 * direction)
+      fov += head * 0.135
+    }
   }
   const fade = 1 - ramp(t, p.reloadTime - 0.083, p.reloadTime)
-  out[0] = (out[0] + 0.0161 * nod * fade) * scale
-  out[1] = (out[1] + 0.0078 * turn * fade) * scale
-  out[2] = (out[2] - (0.0087 * nod - 0.0032 * turn) * fade) * scale
-  out[3] = 0.135 * nod * scale * fade
+  out[0] = (out[0] + nod * fade) * scale
+  out[1] = (out[1] + turn * fade) * scale
+  out[2] = (out[2] + roll * fade) * scale
+  out[3] = fov * scale * fade
   out[4] = impact * fade
   out[5] = side * fade
   return out

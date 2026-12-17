@@ -110,17 +110,17 @@ export function searchDesigns(query, catalogOnly = false) {
   return searchIndex
     .filter(
       ({ item, terms }) =>
-        (!catalogOnly || Object.hasOwn(equipment.byDesign, item.id)) && terms.some((t) => t.includes(key)),
+        (!catalogOnly || Object.hasOwn(equipment.catalogue, item.id)) && terms.some((t) => t.includes(key)),
     )
     .sort((a, b) => Number(b.terms.includes(key)) - Number(a.terms.includes(key)))
     .map((row) => row.item)
 }
 export function rackCode(rack) {
-  return validRack(rack) ? rackSlots.map((slot) => library[rack[slot]].code).join(' / ') : ''
+  return validRack(rack) ? rackSlots.map((slot) => library[rack[slot]].code).join(' · ') : ''
 }
 export function readRack(text) {
   if (typeof text !== 'string') return null
-  const codes = text.split(' / ')
+  const codes = text.split(/ [·\/] /u)
   if (codes.length !== rackSlots.length) return null
   const rack = Object.fromEntries(rackSlots.map((slot, i) => [slot, publishedCodes.get(codes[i])]))
   return validRack(rack) ? rack : null

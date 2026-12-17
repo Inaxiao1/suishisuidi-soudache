@@ -38,19 +38,19 @@ function openGallery(profile = base()) {
   return { profile, state, act, cards, notices }
 }
 
-test('图鉴含九类各四款，存档编号、代号与名称唯一，分类卡片对应真实条目', () => {
+test('图鉴含九类，支持不等长分页，存档编号、代号与名称唯一，分类卡片对应真实条目', () => {
   assert.equal(families.length, 9)
   assert.equal(new Set(families.map((row) => row.family)).size, 9)
-  assert.equal(library.length, 36)
-  for (const field of ['id', 'code', 'name']) assert.equal(new Set(library.map((v) => v[field])).size, 36)
+  assert.equal(library.length, 89)
+  for (const field of ['id', 'code', 'name']) assert.equal(new Set(library.map((v) => v[field])).size, library.length)
   const { act, cards } = openGallery()
   for (const [group, row] of families.entries()) {
-    assert.equal(row.entries.length, 4)
+    assert.equal(row.entries.length, [26,13,7,10,7,6,4,8,8][group])
     act('arGroup', group)
-    assert.deepEqual(
-      cards(),
-      row.entries.map((entry) => entry.id),
-    )
+    for(let i=0;i<row.entries.length;i+=4){
+      act('arItem', row.entries[i].id)
+      assert.deepEqual(cards(),row.entries.slice(i,i+4).map((entry)=>entry.id))
+    }
     for (const [index, entry] of row.entries.entries()) {
       assert.equal(entry.group, group)
       assert.equal(entry.index, index)
@@ -69,11 +69,11 @@ test('旧档不写入默认款式，损坏或串槽的条目独立回退，无�
   assert.equal(newGallery(q).id, defaultRack.primary)
   assert.deepEqual(q, before)
   q.collection = { primary: 32, sidearm: 30, special: -1, melee: '33' }
-  q.starredDesigns = [0, null, 0, 35, false, '4', 36]
+  q.starredDesigns = [0, null, 0, 35, false, '4', library.length]
   assert.deepEqual(rackOf(q), { ...defaultRack, sidearm: 30 })
   assert.deepEqual(favorites(q), [0, 35])
   const snapshot = structuredClone(q)
-  for (const id of [null, false, '0', -1, 0.5, 36, NaN, Infinity]) {
+  for (const id of [null, false, '0', -1, 0.5, library.length, NaN, Infinity]) {
     assert.equal(isDesign(id), false)
     assert.equal(star(q, id), false)
     assert.equal(install(q, id), false)
@@ -209,7 +209,7 @@ test('配装共享清单只导出背挂、近战外观，旧四槽清单在导�
   assert.deepEqual(copied, { name: '峡谷清单', ids: ['aid'], look, collection: { special: 24, melee: 32 } })
   assert.ok(!text.includes(library[rack.primary].code))
   assert.ok(!text.includes(library[rack.sidearm].code))
-  const legacy = text.replace('背挂与近战 OR-01 / KD-01', '外观款式 RS-26 / OR-01 / LR-08 / KD-01')
+  const legacy = text.replace('背挂与近战 OR-01 · KD-01', '外观款式 RS-26 / OR-01 / LR-08 / KD-01')
   assert.notEqual(legacy, text)
   assert.deepEqual(parsePlan(legacy), copied)
   assert.equal(parsePlan(legacy.replace('LR-08', 'VX-17')), null)

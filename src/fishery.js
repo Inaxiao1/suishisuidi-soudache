@@ -40,7 +40,7 @@ export function catchMesh(){
 }
 
 export function fishStand(f,s){
-  const {B,C,L,S,panel,fish}=f
+  const {B,C,S,panel,fish}=f
   const rng=randomSequence(s<0?848:1953)
   S(0,0,0,4.331,1.076,1.597,'teak')
   B(0,.992,0,4.473,.17,1.659,'teal')
@@ -64,11 +64,9 @@ export function fishStand(f,s){
       }
     B(u,1.548,-.69,.052,.613,.048,'steel')
     panel(u,1.78,-.69,.863,.319,.11,'teal')
-    L(u,1.78,-.621,.826,.296,labels[i+1],'teal')
   }
   for(let j=-4;j<=4;j++)B(j*.462,.511,.807,.082,.927,.054,'drift')
   panel(0,.622,.879,2.694,.561,.116,'teal')
-  L(0,.622,.953,2.573,.489,s<0?'当 日 鲜 鱼':'海 角   /   鱼 市','teal')
   for(const k of [-1,1]){
     C(k*1.706,.65,.881,.161,.052,'aluminum','z')
     C(k*1.706,.65,.918,.123,.043,'paint','z')

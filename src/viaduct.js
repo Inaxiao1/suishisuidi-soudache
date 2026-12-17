@@ -15,9 +15,9 @@ function hazard(f, x, v, facing) {
 // Steel box, tied arch, timber and low concrete spans. The walking
 // surface, rail edges, water cut and map all use the same extents.
 export function branchBridge(api,x,z,len,width,i) {
-  const f=localFrame(api,x,z,pi/2), {B,C,L}=f
-  const timber=i===2
-  const trim=['teal','rust','teak','cream'][i]
+  const f=localFrame(api,x,z,pi/2), {B,C}=f
+  const timber=i===2||i===4
+  const trim=['teal','rust','teak','cream','teak'][i]
   const a=width/2-.272,b=len*.5
   B(0,-.319,0,width,.774,len,timber?'drift':i===3?'floor':'road')
   for(const s of sides){
@@ -32,7 +32,6 @@ export function branchBridge(api,x,z,len,width,i) {
       C(u,1.586,v,.231,.397,'lantern')
       C(u,1.802,v,.296,.092,'steel')
       B(u-s*.081,1.09,k*(b+.159),.691,.777,.169,trim)
-      L(u-s*.081,1.091,k*(b+.264),.625,.669,'0'+(i+1),timber?'wood':'blue',k<0?pi:0)
     }
     const n=2*Math.ceil(b/4.092)
     const step=(len-1.033)/n
@@ -97,10 +96,9 @@ export function branchBridge(api,x,z,len,width,i) {
   }
 }
 
-function pylon(f,sign){
-  const {B,C,L,wire}=f
+function pylon(f){
+  const {B,C,wire}=f
   const h=17.26
-  const label=sign<0?'17   /   北 岭 引 水 桥':'17   /   水 电 站'
   for(const s of sides){
     const u=5.49*s
     B(u,1.252,0,.991,2.52,1.53,'cement')
@@ -131,7 +129,6 @@ function pylon(f,sign){
   B(0,9.127,0,11.744,.206,1.527,'gold')
   B(0,14.296,0,8.591,.423,.91,'steel')
   for(const d of sides){
-    L(0,8.357,.718*d,8.127,1.079,label,'teal',d>0?0:pi)
     for(const s of sides)B(s*3.916,7.639,d*.417,1.366,.136,.231,'light')
   }
   B(0,7.528,0,8.426,.136,.276,'steel')
@@ -139,7 +136,7 @@ function pylon(f,sign){
 
 export function northBridge(api,x,width) {
   const z=-253.5,len=142
-  const f=localFrame(api,x,z),{B,S,C,L}=f
+  const f=localFrame(api,x,z),{B,S,C}=f
   B(0,-.324,0,width,.772,len,'road')
   for(const k of sides){
     const a=k*5.74
@@ -188,12 +185,10 @@ export function northBridge(api,x,width) {
     hazard(f,k*5.537,-69.318,pi)
     hazard(f,k*5.537,69.318,0)
   }
-  for(const s of sides)pylon(f.frame(0,27*s-.5),s)
+  for(const s of sides)pylon(f.frame(0,27*s-.5))
   for(let j=-5;j<=5;j++){
     const v=j*11.773
     B(0,.082,v,11.283,.029,.184,'steel')
     for(const s of sides)B(0,.099,v+s*.056,11.227,.028,.037,'aluminum')
   }
-  L(2.596,.106,-46.667,3.866,1.933,'N   /   17','teal',pi,true)
-  L(-2.596,.106,46.667,3.866,1.933,'S   /   17','teal',0,true)
 }

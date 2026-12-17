@@ -6,7 +6,8 @@ import { createRoom } from '../server/room.js'
 import { spillwayWorld } from '../server/map.js'
 import { TICK_HZ } from '../src/simulation/timing.js'
 import { command } from '../src/simulation/protocol.js'
-import { encodeFrame } from '../src/simulation/replication.js'
+import { PUBLICATION_TICKS, publicationBatch, publicationPhase } from '../server/view.js'
+import { serializeFrame } from '../src/simulation/replication.js'
 import { planSpawns } from '../server/placements.js'
 const world = spillwayWorld()
 const count = 48
@@ -24,6 +25,7 @@ function run(clustered, patrols = false) {
       clustered ? 0 : points[n].entry,
       clustered ? undefined : points[n].spawn,
     ),
+    phase: publicationPhase(n, count),
     seq: 0,
     last: null,
   }))
@@ -51,27 +53,27 @@ function run(clustered, patrols = false) {
         assert.equal(state, 'queued')
       }
     room.step()
-    const publish = room.tick % 4 === 0
+    const batch = publicationBatch()
     const pairs = []
-    if (publish)
-      for (const a of actors) {
-        const snap = a.peer.read()
-        assert.ok(!snap.finished)
-        const delta = encodeFrame(a.last, snap)
-        const size = Buffer.byteLength(JSON.stringify(delta))
-        if (i >= warmup) {
-          samples++
-          deltaBytes += size
-          maxDelta = Math.max(maxDelta, size)
-          nearby += snap.players.length
-          pairs.push(snap)
-        }
-        a.last = snap
+    for (const a of actors) {
+      if (room.tick % PUBLICATION_TICKS !== a.phase) continue
+      const snap = a.peer.read(batch)
+      assert.ok(!snap.finished)
+      const { data } = serializeFrame(a.last, snap, batch.edits, true)
+      const size = Buffer.byteLength(data)
+      if (i >= warmup) {
+        samples++
+        deltaBytes += size
+        maxDelta = Math.max(maxDelta, size)
+        nearby += snap.players.length
+        pairs.push(snap)
       }
+      a.last = snap
+    }
     if (i >= warmup) {
       const dt = performance.now() - start
       times.push(dt)
-      if (publish) batches.push(dt)
+      if (pairs.length) batches.push(dt)
       // The hypothetical uncompressed baseline isn't part of server cost.
       for (const snapshot of pairs) fullBytes += Buffer.byteLength(JSON.stringify(snapshot))
       measured += dt
@@ -85,7 +87,7 @@ function run(clustered, patrols = false) {
     players: count,
     ticks: frames,
     hz: TICK_HZ,
-    publishHz: TICK_HZ / 4,
+    publishHz: TICK_HZ / PUBLICATION_TICKS,
     nearby: f(nearby / samples),
     averageMs: f(measured / frames),
     p95Ms: percentile(times, 0.95),

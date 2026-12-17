@@ -1,9 +1,11 @@
+import { roomLight, indoorShader } from './roomLight.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { installGallery } from './galleryArchive.js'
 import { atmosphere, cloudField } from './atmosphere.js'
 import { daylight } from './daylight.js'
 import { gestureShutter } from './gestureShutter.js'
 import { readLevels } from './lod.js'
+import { HIGH_QUALITY, LOW_QUALITY, adaptiveResolution, renderBudget } from './graphics.js'
 import { characterSource } from './content/characters.js'
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -21,7 +23,8 @@ export function randomSequence(seed) {
 const maps = {},
   models = {},
   paints = new Map()
-export async function loadAssets(progress, includeSurvey = true, { lobbyOnly = false } = {}) {
+let galleryReady = false
+export async function loadAssets(progress, includeSurvey = true, { lobbyOnly = false, interiorOnly = false } = {}) {
   let done = 0
   const url = (path) => globalThis.spillwayAssets?.[path] ?? 'assets/' + path
   const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder),
@@ -34,11 +37,17 @@ export async function loadAssets(progress, includeSurvey = true, { lobbyOnly = f
         progress(++done / jobs.length)
       }),
     )
-  job(new T.FileLoader().setResponseType('arraybuffer').loadAsync(url('gallery.bin')), installGallery)
+  if (!galleryReady)
+    job(new T.FileLoader().setResponseType('arraybuffer').loadAsync(url('gallery.bin')), (buffer) => {
+      installGallery(buffer)
+      galleryReady = true
+    })
   // The dedicated network lobby only renders the hangar. Its match opens
   // a separate document and reuses these textures and models from HTTP cache.
   const characters = [...new Set(characterSource.map((c) => c.model))]
-  for (const name of lobbyOnly
+  for (const name of interiorOnly
+    ? ['concrete_wall_004', 'concrete_slab_wall_02', 'green_metal_rust', 'plywood']
+    : lobbyOnly
     ? ['metal_plate', 'concrete_floor_worn_02', 'fabric_leather_02']
     : [
         'asphalt_02',
@@ -59,14 +68,15 @@ export async function loadAssets(progress, includeSurvey = true, { lobbyOnly = f
         'metal_plate',
       ]) {
     for (const suffix of ['', '_n'])
-      job(textures.loadAsync(url(name + suffix + '.jpg')), (map) => {
-        map.wrapS = map.wrapT = T.RepeatWrapping
-        map.anisotropy = 4
-        if (!suffix) map.colorSpace = T.SRGBColorSpace
-        maps[name + suffix] = map
-      })
+      if (!maps[name + suffix])
+        job(textures.loadAsync(url(name + suffix + '.jpg')), (map) => {
+          map.wrapS = map.wrapT = T.RepeatWrapping
+          map.anisotropy = 4
+          if (!suffix) map.colorSpace = T.SRGBColorSpace
+          maps[name + suffix] = map
+        })
   }
-  for (const name of lobbyOnly
+  for (const name of interiorOnly ? [] : lobbyOnly
     ? [...characters, 'escort-rig', 'wooden_military_crate']
     : [
         ...characters,
@@ -85,6 +95,7 @@ export async function loadAssets(progress, includeSurvey = true, { lobbyOnly = f
         'portable_generator',
         'power_box_01',
       ]) {
+    if (models[name]) continue
     job(gltf.loadAsync(url(name + '.glb')), (g) => {
       models[name] = g.scene
       g.scene.traverse((o) => {
@@ -95,7 +106,7 @@ export async function loadAssets(progress, includeSurvey = true, { lobbyOnly = f
       })
     })
   }
-  for (const name of lobbyOnly
+  for (const name of lobbyOnly || interiorOnly
     ? []
     : ['fir_tree_01_twig_diff', 'fir_tree_01_twig_alpha', 'fir_tree_01_bark_diff']) {
     job(textures.loadAsync(url(name + '.jpg')), (map) => {
@@ -105,13 +116,14 @@ export async function loadAssets(progress, includeSurvey = true, { lobbyOnly = f
       maps[name] = map
     })
   }
-  job(new HDRLoader().loadAsync(url('sky.hdr')), (sky) => {
-    sky.mapping = T.EquirectangularReflectionMapping
-    maps.sky = sky
-  })
-  if (!lobbyOnly)
+  if (!maps.sky)
+    job(new HDRLoader().loadAsync(url('sky.hdr')), (sky) => {
+      sky.mapping = T.EquirectangularReflectionMapping
+      maps.sky = sky
+    })
+  if (!lobbyOnly && !interiorOnly)
     job(new T.FileLoader().setResponseType('arraybuffer').loadAsync(url('valley-lod.bin')), readLevels)
-  if (includeSurvey && !lobbyOnly)
+  if (includeSurvey && !lobbyOnly && !interiorOnly)
     job(new T.ImageLoader().loadAsync(url('watershed.jpg')), (image) => {
       maps.aerial = image
     })
@@ -300,10 +312,10 @@ export function batch(root, instance = false, cell = 0) {
     root.add(obj)
   }
 }
-export function engine(canvas) {
+export function engine(canvas, initialQuality = HIGH_QUALITY) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
   const scene = new T.Scene(),
-    cam = new T.PerspectiveCamera(67, 1, 0.055, 830)
+    cam = new T.PerspectiveCamera(68, 1, 0.055, 830)
   const arms = new T.Scene(),
     eye = new T.PerspectiveCamera(57, 1, 0.009, 3)
   // Microdetail contributes to the full-resolution camera. The smaller
@@ -348,7 +360,6 @@ export function engine(canvas) {
   sun.castShadow = true
   Object.assign(sun.shadow.camera, { left: -79, right: 79, top: 77, bottom: -77, near: 0.5, far: 237 })
   sun.shadow.camera.updateProjectionMatrix()
-  sun.shadow.mapSize.setScalar(Math.min(renderer.capabilities.maxTextureSize, 4096))
   sun.shadow.normalBias = 0.023
   sun.shadow.bias = -0.000105
   sun.shadow.radius = 1.6
@@ -360,13 +371,15 @@ export function engine(canvas) {
   const rt = new T.WebGLRenderTarget(1, 1, {
     type: renderer.extensions.has('EXT_color_buffer_float') ? T.HalfFloatType : T.UnsignedByteType,
     depthTexture: new T.DepthTexture(1, 1, T.UnsignedIntType),
-    samples: Math.min(4, renderer.capabilities.maxSamples),
   })
   const post = new T.Scene(),
     ortho = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1)
   const lightSpill = daylight(renderer, rt)
   const handMotion = gestureShutter(eye)
+  const rooms = roomLight()
+  scene.userData.rooms = rooms
   const uniforms = {
+    ...rooms.uniforms,
     ...lightSpill.uniforms,
     ...handMotion.uniforms,
     outdoor: { value: 1 },
@@ -411,6 +424,7 @@ export function engine(canvas) {
       if(d<.032001) return -.009/(1.-d*(.997/.032));
       return planes.x/(1.-d*(1.-planes.x/planes.y));
     }
+    ${indoorShader}
     vec3 airLight(float distanceZ,float outdoorAmount){
       vec3 local=vec3((2.*t-1.)*projectionScale,-1.)*distanceZ;
       vec3 world=eyePosition+eyeToWorld*local;
@@ -427,17 +441,18 @@ export function engine(canvas) {
       float d=z(t);
       float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
       float shade=0.;
+      #ifndef LOW_QUALITY
       if(d<0.){
         if(ao>.5){
           float bend=noise*3.14159;
           vec2 w=vec2(cos(bend),sin(bend));
-          for(int i=0;i<10;i++){
-            float r=(.65+float(i)*.83)*clamp(.72/-d,.5,2.8);
+          for(int i=0;i<7;i++){
+            float r=(.65+float(i)*1.245)*clamp(.72/-d,.5,2.8);
             vec2 q=pixel*w*r;
             vec2 dz=vec2(z(t+q),z(t-q))-d;
             float bias=.00055-d*.0015;
             vec2 side=smoothstep(vec2(.00025),vec2(bias),dz)*(1.-smoothstep(vec2(.006),vec2(.043),abs(dz)));
-            shade+=clamp(side.x+side.y-smoothstep(.00025,bias,-min(dz.x,dz.y)),0.,1.)*.61;
+            shade+=clamp(side.x+side.y-smoothstep(.00025,bias,-min(dz.x,dz.y)),0.,1.)*.87143;
             w=mat2(.362,.932,-.932,.362)*w;
           }
         }
@@ -468,17 +483,19 @@ export function engine(canvas) {
       } else if(d<65. && ao>.5){
         float angle=noise*3.14159;
         vec2 v=vec2(cos(angle),sin(angle));
-        for(int i=0;i<10;i++){
-          float s=1.147+min(58.,201./(d+.67))*(.075+.096*float(i));
+        for(int i=0;i<7;i++){
+          float s=1.147+min(58.,201./(d+.67))*(.075+.144*float(i));
           vec2 q=pixel*v*s;
           vec2 delta=d-vec2(z(t+q),z(t-q));
           float bias=.002*d+.004;
           vec2 w=smoothstep(vec2(bias),vec2(bias*4.),delta)*(1.-smoothstep(vec2(.05),vec2(.8),abs(delta)));
-          shade+=clamp(w.x+w.y-smoothstep(bias,4.*bias,-min(delta.x,delta.y)),0.,1.);
+          shade+=clamp(w.x+w.y-smoothstep(bias,4.*bias,-min(delta.x,delta.y)),0.,1.)*1.42857;
           v=mat2(.362,.932,-.932,.362)*v;
         }
       }
+      #endif
       if(focus>0.&&studio<.5){
+        #ifndef LOW_QUALITY
         // Keep the current operator in focus. Resolve only background pixels to avoid edge halos.
         float coc=smoothstep(.32,3.8,d-focus);
         if(coc>.01){
@@ -494,6 +511,7 @@ export function engine(canvas) {
           }
           c=soft/weight;
         }
+        #endif
         c*=vec3(.98,1.025,1.055);
       }
       if(studio>.5){
@@ -503,12 +521,14 @@ export function engine(canvas) {
         if(!paper){
           // Clamp the local contrast pass in linear space so a bright
           // reflection never leaves a white fringe on a dark neighbour.
+          #ifndef LOW_QUALITY
           vec3 mean=.25*(texture2D(img,t+vec2(pixel.x,0.)).rgb+
                          texture2D(img,t-vec2(pixel.x,0.)).rgb+
                          texture2D(img,t+vec2(0.,pixel.y)).rgb+
                          texture2D(img,t-vec2(0.,pixel.y)).rgb);
           vec3 limit=.16*c+.002;
           c+=clamp((c-mean)*.46,-limit,limit);
+          #endif
           c=max(vec3(0.),c*vec3(1.13,1.18,1.205)*(1.-.069*shade));
           c=(c*(2.27*c+.078))/(c*(2.258*c+.509)+.184);
           c*=.86+.16*smoothstep(.018,.21,c.g);
@@ -524,13 +544,19 @@ export function engine(canvas) {
         c=(c*(2.10*c+.09))/(c*(2.18*c+.52)+.18);
         c=mix(vec3(dot(c,vec3(.25,.65,.1))),c,1.01);
         c*=vec3(1.015,1.0,.97);
-        c+=vec3(-.014,.004,.016)*(1.-smoothstep(0.,.38,c.g));
+        // Preserve the low red channel of dark metal. Clipping it to
+        // zero hid finish and bevel detail on the near end of the receiver.
+        vec3 tint=focus>0.?vec3(-.014,.004,.016):vec3(.003,.004,.007);
+        c+=tint*(1.-smoothstep(0.,.38,c.g));
         c*=1.-.55*dot(t-.5,t-.5);
       }else{
         vec3 mist=vec3(0.);
+        #ifndef LOW_QUALITY
         if(ao>.5)mist=texture2D(halo,t).rgb*.082+texture2D(haze,t).rgb*.063;
+        #endif
         float k=clamp(outdoor,0.,1.);
         if(d<min(351.,planes.y*.99)&&k>.01)c*=airLight(d,k);
+        if(d<min(118.,planes.y*.99))c=roomResponse(c,eyeToWorld*(vec3((2.*t-1.)*projectionScale,-1.)*d));
         c*=exposure*(1.+.128*k)*(1.-.055*shade);
         c+=mist*(.62+.38*k);
         c= (c*(2.171*c+.091))/(c*(2.21*c+.529)+.183);
@@ -550,28 +576,69 @@ export function engine(canvas) {
       }),
     ),
   )
-  let quality = 1
-  function resize(level = quality) {
-    quality = level
-    const w = innerWidth,
-      h = innerHeight
-    const ratio = Math.min(devicePixelRatio, 1.65, Math.sqrt(3200000 / (w * h))) * level
-    renderer.setPixelRatio(ratio)
-    renderer.setSize(w, h, false)
-    const size = renderer.getDrawingBufferSize(new T.Vector2())
+  const size = new T.Vector2()
+  const composite = post.children[0].material
+  const stageLights = new WeakMap()
+  let low, scale = 1
+  const resolution = adaptiveResolution()
+  function trackFrame(dt) {
+    if (low) return
+    const next = resolution.sample(dt)
+    if (next && next !== scale) resize(next)
+  }
+  function dynamicShadow(light, enabled) {
+    if (light.castShadow === enabled) return
+    light.castShadow = enabled
+    if (!enabled) {
+      light.shadow.map?.dispose()
+      light.shadow.map = null
+    }
+  }
+  function resize(level = scale) {
+    scale = level
+    const w = Math.max(1, innerWidth),
+      h = Math.max(1, innerHeight)
+    const { maxSamples, maxTextureSize } = renderer.capabilities
+    const budget = renderBudget(low ? LOW_QUALITY : HIGH_QUALITY, w, h, devicePixelRatio, maxSamples, maxTextureSize)
+    renderer.setDrawingBufferSize(w, h, Math.max(1 / Math.min(w, h), budget.ratio * scale))
+    renderer.getDrawingBufferSize(size)
+    // Sample count can change even at identical pixel dimensions, e.g. on
+    // a small phone. Three only reallocates on setSize if dimensions differ.
+    if (rt.samples !== budget.samples) {
+      rt.dispose()
+      rt.samples = budget.samples
+    }
     rt.setSize(size.x, size.y)
-    lightSpill.resize(size.x, size.y)
+    lightSpill.resize(low ? 1 : size.x, low ? 1 : size.y)
+    if (sun.shadow.mapSize.x !== budget.shadowSize) {
+      sun.shadow.mapSize.setScalar(budget.shadowSize)
+      sun.shadow.map?.setSize(budget.shadowSize, budget.shadowSize)
+      sun.shadow.needsUpdate = true
+    }
     uniforms.pixel.value.set(1 / size.x, 1 / size.y)
-    uniforms.ao.value = level < 0.75 ? 0 : 1
+    uniforms.ao.value = low || level < 0.75 ? 0 : 1
     cam.aspect = eye.aspect = w / h
     cam.updateProjectionMatrix()
     eye.fov = w / h < 1.25 ? 70 : 57
     eye.updateProjectionMatrix()
   }
-  resize()
+  function setQuality(quality) {
+    if (low === (quality === LOW_QUALITY)) return
+    low = scene.userData.lowQuality = quality === LOW_QUALITY
+    composite.defines = low ? { LOW_QUALITY: 1 } : {}
+    composite.needsUpdate = true
+    // Preserve cached building and terrain shadows, drop per-frame rig passes.
+    sun.shadow.radius = low ? 0.6 : 1.6
+    sun.shadow.needsUpdate = true
+    dynamicShadow(fill, !low)
+    handMotion.reset()
+    resolution.reset()
+    resize(1)
+  }
+  setQuality(initialQuality)
   window.addEventListener('resize', () => resize())
   async function warmLandscape() {
-    // Compile for the linear multisampled target actually used in a raid.
+    // Compile for the linear target actually used in a raid.
     // The default spawn cannot see the waterfall, pier or valley vegetation.
     const previous = renderer.getRenderTarget()
     renderer.setRenderTarget(rt)
@@ -603,6 +670,9 @@ export function engine(canvas) {
     uniforms.studio.value = Number(!!stage?.scene?.userData?.studio)
     if (stage) {
       handMotion.reset()
+      if (!stageLights.has(stage.scene))
+        stageLights.set(stage.scene, stage.scene.children.filter((o) => o.isLight && o.castShadow))
+      for (const light of stageLights.get(stage.scene)) dynamicShadow(light, !low)
       renderer.render(stage.scene, stage.camera)
     } else {
       renderer.render(scene, cam)
@@ -610,11 +680,28 @@ export function engine(canvas) {
       const inverse = cam.projectionMatrixInverse.elements
       uniforms.projectionScale.value.set(inverse[0], inverse[5])
       renderer.render(arms, eye)
-      handMotion.present()
+      if (!low) handMotion.present()
       if (uniforms.ao.value > 0.5) lightSpill.render()
     }
     renderer.setRenderTarget(null)
     renderer.render(post, ortho)
   }
-  return { renderer, scene, cam, arms, eye, fill, draw, resize, uniforms, handMotion, sun, ambient, warmLandscape }
+  return {
+    renderer,
+    scene,
+    cam,
+    arms,
+    eye,
+    fill,
+    draw,
+    trackFrame,
+    resize,
+    setQuality,
+    get lowQuality() { return low },
+    uniforms,
+    handMotion,
+    sun,
+    ambient,
+    warmLandscape,
+  }
 }

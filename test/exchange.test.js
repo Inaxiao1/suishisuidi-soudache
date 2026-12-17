@@ -30,9 +30,9 @@ const empty = { sold: 0, returned: 0, mailed: 0, credits: 0 }
 
 test('离线行情由行动期数决定，分档成交、消耗库存，刷新不能恢复报价或重复下单', () => {
   const q = profile()
-  assert.equal(tradeItems.length, 121)
-  assert.equal(new Set(tradeItems).size, 121)
-  assert.equal(tradeItems.filter((id) => id.startsWith('mod')).length, 104)
+  assert.equal(tradeItems.length, 170)
+  assert.equal(new Set(tradeItems).size, 170)
+  assert.equal(tradeItems.filter((id) => id.startsWith('mod')).length, 153)
   for (const id of tradeItems) {
     const book = marketQuote(q, id)
     assert.deepEqual(book, marketQuote(reload(q), id))

@@ -1,13 +1,18 @@
+import { activeGear } from './simulation/weaponSlots.js'
+import { designOf } from './kitCatalog.js'
+import { createInspection } from './inspectionPose.js'
 import { inspectClip } from './portraitPose.js'
 import { zoomAlpha } from './opticView.js'
 import { createReloadPose } from './reloadPose.js'
 import { group, PI, clamp, V } from './render.js'
 import { createVX, EYE_LINE } from './vx.js'
 import { frontEffects } from './effects.js'
-import { hands } from './gloves.js'
+import { glovePanel } from './gloveFabric.js'
+import { hands, fieldHands } from './gloves.js'
 import { finishRig } from './finish.js'
 import { artMaterials, releaseModel } from './modelArt.js'
 import { lookKey } from './collectionArt.js'
+import { foregroundLens, framingFor, sightDepth } from './weaponFraming.js'
 import { selected } from './armory.js'
 
 function curve(t, a, b) {
@@ -17,44 +22,58 @@ function curve(t, a, b) {
 const hold = (t, a, b, c, d) => curve(t, a, b) - curve(t, c, d)
 
 export function createView(arms, eye) {
-  const rig = group(arms),
+  const display = group(arms),
+    rig = group(display),
     root = group(rig),
     m = artMaterials()
   const prism = { value: 1 }
-  const support = hands(rig, root, m)
-  let model, design, dot, lens, pose, paint
-  let visual, inspectModel
+  const panel = glovePanel()
+  const support = hands(rig, root, m, panel)
+  const updateHands = fieldHands(display, m, panel)
+  let model, design, dot, lens, pose, paint, line, cycle
+  let visual, inspectModel, framing
   function useArt(next, gear) {
     visual = lookKey(gear)
     if (model) releaseModel(model)
     design = next
+    framing = framingFor(next, gear?.optic)
     model = group(root)
     const created = createVX(model, m, next, gear, true)
+    effects.register(model, gear)
     support.fit(created.portrait)
     dot = created.dot
+    line = created.line
+    cycle = created.cycle
     lens = created.lens
-    pose = createReloadPose(root, created.cartridge, support, model)
+    pose = createReloadPose(root, created.cartridge, support, model, eye)
     paint = finishRig(model, prism)
-    inspectModel = inspectClip(model, eye)
+    inspectModel = createInspection(eye, inspectClip(model, eye), created.cartridge)
   }
   const released = new V(),
     magGrip = new V()
   const effects = frontEffects(rig, root, m)
-  const setLivery = finishRig(rig, prism)
+  const setLivery = finishRig(display, prism)
   root.rotation.order = 'YXZ'
   support.hand.rotation.order = 'YXZ'
   return {
     root,
     hand: support.hand,
     effects,
-    update(p) {
-      const style = selected(p)
-      if (style !== design || visual !== lookKey(p.gear)) useArt(style, p.gear)
+    update(p, time = 0) {
+      const pistol = p.slot === 2
+      const gear = pistol ? undefined : activeGear(p)
+      const style =
+        (pistol ? designOf('sidearm', p.gear?.sidearm) : designOf('weapon', gear?.weapon)) ??
+        selected(p, pistol ? 'sidearm' : 'primary')
+      if (style !== design || visual !== lookKey(gear)) useArt(style, gear)
       prism.value = Number(p.finish === 'prism')
       setLivery(p.livery)
       paint(p.livery)
-      rig.visible = !p.slot && zoomAlpha(p) < 0.7
-      if (p.slot) return
+      const tuck = p.climbTime ? hold(p.climbTime, 0, 0.14, 0.74, 1) : 0
+      updateHands(p, time, tuck)
+      rig.position.y = 0
+      rig.visible = p.slot !== 1 && zoomAlpha(p) < 0.7 && tuck < 1
+      if (p.slot === 1 || tuck >= 1) return foregroundLens(eye, 1, 0)
       const a = p.aim,
         s = p.sprint * (1 - a) * (1 - a),
         b = p.bob,
@@ -62,20 +81,29 @@ export function createView(arms, eye) {
         rest = 1 - a
       const reload = p.reload ? 1 - p.reload : 0,
         empty = p.reloadEmpty ?? false
-      const inspect = p.inspectWeight || 0,
-        side = p.inspectTurn || 0
+      const inspect = p.inspectWeight || 0
       const maneuver = (p.reloadBlend ?? 1) * hold(reload, 0, empty ? 0.043 : 0.062, empty ? 0.879 : 0.922, 1)
       const low = Math.sin(PI * p.switching) + Math.sin(PI * p.heal)
-      const kick = p.kick,
+      const kick = p.travel ?? p.kick,
         twist = p.twist || 0,
-        lift = p.lift || 0
+        lift = p.settle ?? p.lift ?? 0
       const motion = rest * (1 - Math.max(maneuver, inspect))
       const drift = p.drift || 0,
         breath = p.breath || 0
       const run = Math.cos(step) * s * b
       const arc = 4 * a * rest
+      // Interpolate a single rigid hold. Both animations already blend to
+      // their own absolute camera-space tracks, including when interrupted.
+      const [x, y, depth, pitch, yaw, ratio] = framing
+      const raised = (1 - s) * (1 - curve(tuck, 0, 0.24)) * (1 - Math.min(1, low))
+      const held = rest * raised
+      const lowered = rest - held
+      const aimDepth = pistol ? 0.421 : line ? sightDepth(design) : 0.369
+      const sight = line || EYE_LINE
+      foregroundLens(eye, ratio, raised * (1 - inspect) * (1 - maneuver))
       root.position.set(
-        0.141 * rest +
+        x * held +
+          0.141 * lowered +
           0.01 * arc +
           motion *
             ((0.012 + 0.01 * s) * Math.cos(step) * b +
@@ -84,8 +112,9 @@ export function createView(arms, eye) {
               0.013 * p.strafe +
               0.0045 * drift) +
           twist * (0.004 - 0.003 * a),
-        -EYE_LINE -
-          0.072 * rest -
+        y * held -
+          (pistol ? 0.141 : 0.158) * lowered -
+          sight * a -
           0.012 * arc +
           motion *
             (0.005 * breath -
@@ -94,29 +123,37 @@ export function createView(arms, eye) {
               p.swayY +
               p.land * 0.026) +
           kick * (0.006 - 0.005 * a),
-        -0.571 +
-          0.202 * a +
+        -depth * held -
+          (pistol ? 0.525 : 0.461) * lowered -
+          aimDepth * a +
           motion * (0.014 * b * Math.cos(step) + 0.047 * s) +
           kick * (0.037 - 0.023 * a) +
           lift * 0.007,
       )
       const tiltZ = 0.013 * drift * motion + 0.05 * run - 0.035 * p.strafe * motion
       root.rotation.set(
-        0.068 * rest +
+        pitch * held +
+          0.068 * lowered +
           motion * (p.swayY + 0.23 * s + (0.014 + 0.015 * s) * b * Math.cos(2 * step) - p.land * 0.045) +
-          0.055 * kick * (1 - 0.81 * a) +
-          lift * 0.019,
-        0.125 * rest + motion * (0.93 * s + p.swayX + 0.033 * run - 0.019 * p.strafe) + twist * 0.012,
-        -0.036 * rest + tiltZ - 0.49 * s - 0.071 * arc + twist * 0.046,
+          0.055 * kick * (1 - 0.89 * a) +
+          lift * (0.019 - 0.012 * a),
+        yaw * held +
+          0.125 * lowered +
+          motion * (0.93 * s + p.swayX + 0.033 * run - 0.019 * p.strafe) +
+          twist * (0.012 - 0.008 * a),
+        -0.036 * rest + tiltZ - 0.49 * s - 0.071 * arc + twist * (0.046 - 0.029 * a),
       )
-      if (inspect) inspectModel(root, inspect, side, p.inspectAge)
+      if (inspect) inspectModel(root, p, inspect)
       pose(p, maneuver, inspect, low)
+      cycle?.(p)
+      rig.position.y = -0.65 * tuck
       if (lens) lens.material.opacity = 0.072 + 0.13 * rest
-      dot.visible = a > 0.67
+      dot.visible = !line && a > 0.67
       if (dot.visible) {
         root.updateWorldMatrix(true, false)
         // The luminous mark follows the aiming ray while the housing moves around it.
-        const inv = root.matrixWorld.clone().invert()
+        dot.parent.updateWorldMatrix(true, false)
+        const inv = dot.parent.matrixWorld.clone().invert()
         const o = released.set(0, 0, 0).applyMatrix4(inv)
         const d = magGrip.set(0, 0, -1).transformDirection(inv)
         dot.position.copy(o).addScaledVector(d, (-0.002 - o.z) / d.z)

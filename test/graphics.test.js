@@ -1,0 +1,113 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { BoxGeometry, Group, InstancedMesh, Matrix4, MeshBasicMaterial, PerspectiveCamera } from 'three'
+import { HIGH_QUALITY, LOW_QUALITY, adaptiveResolution, renderBudget } from '../src/graphics.js'
+import { batchCells } from '../src/staticScene.js'
+import { cameraPreferences, preferences, saveCamera, savePreference } from '../src/online/preferences.js'
+
+test('画质预算保持原高画质参数，低画质最多渲染 720p，手机横竖屏保持一致', () => {
+  const budget = (w, h, dpr = 1, quality = LOW_QUALITY) => renderBudget(quality, w, h, dpr, 8, 8192)
+  assert.deepEqual(budget(1920, 1080, 1, HIGH_QUALITY), { low: false, ratio: 1, samples: 4, shadowSize: 4096 })
+  assert.deepEqual(budget(1920, 1080), { low: true, ratio: 2 / 3, samples: 0, shadowSize: 1024 })
+  for (const [w, h, dpr] of [[844, 390, 3], [1280, 720, 1], [2560, 1440, 2], [3440, 1440, 1]]) {
+    const { ratio } = budget(w, h, dpr)
+    assert.equal(ratio, budget(h, w, dpr).ratio)
+    assert.ok(Math.floor(w * ratio) * Math.floor(h * ratio) <= 1280 * 720)
+    assert.ok(ratio < budget(w, h, dpr, HIGH_QUALITY).ratio)
+  }
+  assert.equal(budget(844, 390, 3).ratio, 1)
+  assert.equal(budget(844, 390, 3, 0).ratio, 1.65)
+  assert.equal(renderBudget(HIGH_QUALITY, 844, 390, 1, 2, 2048).shadowSize, 2048)
+})
+
+test('旧设置和非法画质回退到高画质，单枪精校和灵敏度修改保留画质，重置生效', (t) => {
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const values = new Map()
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (k) => values.get(k) ?? null,
+      setItem: (k, v) => values.set(k, v),
+      removeItem: (k) => values.delete(k),
+    },
+  })
+  t.after(() => {
+    if (old) Object.defineProperty(globalThis, 'localStorage', old)
+    else delete globalThis.localStorage
+  })
+  for (const quality of [undefined, 0, 20, '50', null]) {
+    values.set('spillway17.display.v1', JSON.stringify({ sens: 47, quality }))
+    assert.equal(preferences().quality, HIGH_QUALITY)
+  }
+  savePreference('quality', LOW_QUALITY)
+  assert.equal(preferences().sens, 47)
+  savePreference('volume', 40)
+  saveCamera(1, 'fov', 85)
+  assert.equal(cameraPreferences(1).quality, LOW_QUALITY)
+  assert.equal(savePreference().quality, HIGH_QUALITY)
+  assert.equal(cameraPreferences(1).fov, 85)
+})
+
+test('城市合批保留图层和视锥裁剪，更新离屏投影，静止时不重复上传矩阵', () => {
+  const shape = new BoxGeometry()
+  const material = new MeshBasicMaterial()
+  function cell(x, z) {
+    const o = new InstancedMesh(shape, material, 1)
+    o.setMatrixAt(0, new Matrix4().makeTranslation(x, 0, z))
+    o.computeBoundingSphere()
+    o.castShadow = true
+    return o
+  }
+  const a = cell(1, -10), b = cell(2, -10), c = cell(3, 10), trim = cell(4, -10)
+  trim.layers.set(1)
+  const camera = new PerspectiveCamera(75, 1, 0.1, 100)
+  const target = new Group()
+  const submit = batchCells([a, b, c, trim], target)
+  const [mesh, extra] = target.children
+  const positions = () => Array.from({ length: mesh.count }, (_, i) => mesh.instanceMatrix.array[16 * i + 12])
+  submit(camera)
+  assert.equal(target.children.length, 2)
+  assert.equal(extra.layers.mask, trim.layers.mask)
+  assert.deepEqual(positions(), [1, 2])
+  const version = mesh.instanceMatrix.version
+  submit(camera)
+  assert.equal(mesh.instanceMatrix.version, version)
+  a.visible = false
+  submit(camera, { intersectsSphere: () => true })
+  assert.deepEqual(positions(), [2, 3])
+  camera.rotation.y = Math.PI
+  camera.updateMatrixWorld()
+  submit(camera)
+  assert.deepEqual(positions(), [3])
+  assert.equal(extra.visible, false)
+  c.visible = false
+  submit(camera)
+  assert.equal(mesh.visible, false)
+  assert.equal(mesh.count, 0)
+})
+
+test('高画质忽略单帧尖峰与后台间隔，持续掉帧才降档，稳定后逐级恢复', () => {
+  const scale = adaptiveResolution()
+  const changes = []
+  function play(count, dt) {
+    for (let i = 0; i < count; i++) {
+      const next = scale.sample(dt)
+      if (next) changes.push(next)
+    }
+  }
+  play(30, 1 / 60)
+  play(1, 0.12)
+  play(90, 1 / 60)
+  play(2, 2)
+  assert.deepEqual(changes, [])
+  play(450, 1 / 30)
+  assert.deepEqual(changes, [0.91, 0.82, 0.76])
+  play(8 * 60, 1 / 60)
+  assert.equal(changes.length, 3)
+  play(36 * 60, 1 / 60)
+  assert.deepEqual(changes.slice(3), [0.82, 0.91, 1])
+  play(60, 1 / 30)
+  scale.reset()
+  play(60, 1 / 30)
+  assert.deepEqual(changes.slice(-2), [0.91, 0.91])
+})

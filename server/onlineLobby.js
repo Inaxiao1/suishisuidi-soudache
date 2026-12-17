@@ -1,3 +1,4 @@
+import { inventoryChange } from './inventoryChanges.js'
 import { writeTemplate, validOrderLife } from '../src/planLibrary.js'
 import { createMatchmaker } from './matchmaking.js'
 import { randomInt, randomUUID } from 'node:crypto'
@@ -18,6 +19,11 @@ function fail(message, status = 409) {
 
 function edit(profile, revision, op, data) {
   if (data.revision !== revision) fail('仓库已更新，请刷新后重新确认')
+  if (op === 'inventory') {
+    const reason = inventoryChange(profile, data)
+    if (reason) fail(reason)
+    return
+  }
   if (op === 'template') {
     if (!writeTemplate(profile, data)) fail('方案或名称无效，请检查后重试')
     return
@@ -32,7 +38,7 @@ function edit(profile, revision, op, data) {
     return
   }
   if (op === 'kit') {
-    const plan = typeof data.code === 'string' && data.code.length <= 32 && decodeKit(data.code)
+    const plan = decodeKit(data.code)
     if (plan && data.copies !== undefined && !resolveCopies(profile, plan, data.copies))
       fail('所选库存已变化或已锁定，请重新确认')
     if (plan && data.moves !== undefined) plan.moves = data.moves
@@ -81,6 +87,12 @@ export function openLobby({
   function release(r, match, notice = '') {
     if (r.match !== match) return
     r.match = null
+    // A finished solo action has no party to reunite. Keep real parties and
+    // preserve the recovery notice if loading timed out.
+    if (r.mode === 'squad' && r.capacity === 1 && !notice) {
+      if (byUser.get(r.host) === r) remove(r, r.host)
+      return
+    }
     r.notice = notice
     r.stamp = randomUUID()
     for (const m of r.members.values()) {
@@ -167,6 +179,17 @@ export function openLobby({
       }
     }
   }
+  function begin(r, id, op) {
+    if (r.host !== id) fail('仅房主可以开始行动', 403)
+    if (op === 'queue') {
+      if (r.mode !== 'squad' || r.members.size !== r.capacity) fail('请组成满员小队后开始匹配')
+      if (!prepared(r)) fail('请等待全员准备完成')
+      if (maxPlayers < 2 * r.capacity) fail('当前服务器不支持该队伍人数')
+      r.stamp = randomUUID()
+      r.notice = ''
+      queue.enqueue(r)
+    } else deploy([r])
+  }
   function deploy(parties) {
     const first = parties[0]
     const accounts = parties.flatMap((r) => [...r.members.keys()])
@@ -176,6 +199,7 @@ export function openLobby({
       first.mode === 'squad'
         ? parties.map((r, i) => ({
             id: 's' + (i + 1),
+            entry: r.entry,
             members: [...r.members.values()].map(({ name }) => ({ name })),
           }))
         : undefined
@@ -185,7 +209,9 @@ export function openLobby({
         count: accounts.length,
         accounts,
         store,
+        practice: first.mode === 'custom',
         spread: first.spread,
+        entry: squads ? null : first.entry,
         patrols: first.patrols,
         graceTicks: 45 * TICK_HZ,
         squads,
@@ -208,6 +234,7 @@ export function openLobby({
         deadline: now() + loadMs,
       }
       match.gateway = attachGateway(room, tickets, {
+        persistent: first.mode !== 'custom',
         onStarted() {
           match.phase = 'playing'
         },
@@ -262,6 +289,7 @@ export function openLobby({
         mode: r.mode,
         capacity: r.capacity,
         spread: r.spread,
+        entry: r.entry,
         patrols: r.patrols,
         phase: match?.phase ?? (listing ? 'queued' : 'lobby'),
         queue: listing,
@@ -282,6 +310,11 @@ export function openLobby({
       fail('该行动已结束或席位不可用，请返回大厅', 403)
     return { r, match, ...match.seats.get(user.id) }
   }
+  function entryOf(value) {
+    if (value === null) return null
+    if (!Number.isInteger(value) || !world.map.entries[value]) fail('出生点无效', 400)
+    return value
+  }
   function action(user, op, data = {}) {
     if (!user?.id) fail('请先登录', 401)
     if (!data || typeof data !== 'object' || Array.isArray(data)) fail('操作无效', 400)
@@ -301,7 +334,7 @@ export function openLobby({
     }
     if (op === 'seat') {
       const { r, match, seat, ticket } = assigned(user, data.matchId)
-      return { seat, ticket, matchId: match.id, code: r.code, count: match.seats.size, user }
+      return { seat, ticket, practice: r.mode === 'custom', matchId: match.id, code: r.code, count: match.seats.size, user }
     }
     if (data.stamp !== undefined && r?.stamp !== data.stamp) fail('房间成员或状态已变化，请重新确认')
     if (op === 'leave') {
@@ -312,7 +345,10 @@ export function openLobby({
       remove(r, id)
       return view(user, null)
     }
-    if (r?.match) fail('当前对局尚未结束')
+    // A persisted individual result releases that account's profile lease.
+    // Keep the party together, but never grant room controls for a live match.
+    const waitingForParty = settled(r?.match, id)
+    if (r?.match && !waitingForParty) fail('当前对局尚未结束')
     if (op === 'dequeue') {
       if (!r || !queue.pending(r)) fail('当前未在匹配')
       cancel(r, '已取消匹配')
@@ -320,19 +356,20 @@ export function openLobby({
     }
     if (r && queue.pending(r)) fail('请先取消匹配')
     if (op === 'trade') {
-      if (member?.ready) fail('取消准备后才可交易')
+      if (member?.ready && !waitingForParty) fail('取消准备后才可交易')
       const record = profiles.trade(id, data)
       return { ...view(user, r, record), market: profiles.quotes(id, record.receipt) }
     }
     if (
       op === 'kit' ||
+      op === 'inventory' ||
       op === 'sell' ||
       op === 'claim' ||
       op === 'detach' ||
       op === 'workshop' ||
       op === 'template'
     ) {
-      if (member?.ready) fail('取消准备后才可更改装备或物资')
+      if (member?.ready && !waitingForParty) fail('取消准备后才可更改装备或物资')
       const change = (p, revision) => edit(p, revision, op, data)
       const record =
         op === 'kit' || op === 'workshop'
@@ -340,6 +377,7 @@ export function openLobby({
           : profiles.visit(id, change)
       return view(user, r, record)
     }
+    if (r?.match) fail('当前对局尚未结束')
     if (op === 'create' || op === 'join') {
       if (r) fail('请先离开当前房间')
       if (op === 'create') {
@@ -361,7 +399,7 @@ export function openLobby({
         let code
         do code = invite()
         while (rooms.has(code))
-        r = { code, mode, capacity, spread, patrols, host: id, members: new Map(), match: null, notice: '' }
+        r = { code, mode, capacity, spread, patrols, entry: entryOf(data.entry ?? null), host: id, members: new Map(), match: null, notice: '' }
       } else {
         const code = typeof data.code === 'string' ? data.code.trim().toUpperCase() : ''
         r = rooms.get(code)
@@ -370,25 +408,44 @@ export function openLobby({
         if (r.members.size >= r.capacity) fail('房间已满')
       }
       const record = profiles.visit(id)
+      const launch = op === 'create' ? data.launch : undefined
+      if (launch !== undefined) {
+        if (r.mode !== 'squad' || r.capacity !== 1 || !['queue', 'start'].includes(launch))
+          fail('请选择单人行动方式', 400)
+        if (data.revision !== record.revision) fail('配装已变化，请重新确认')
+      }
       rooms.set(r.code, r)
       add(r, user)
+      if (launch !== undefined) {
+        // Only the explicitly confirmed profile may enter. Never leave a
+        // readied one-person room behind if admission fails.
+        r.members.get(id).ready = true
+        try {
+          begin(r, id, launch)
+        } catch (error) {
+          remove(r, id)
+          throw error
+        }
+        return view(user, r)
+      }
       return view(user, r, record)
     }
     if (!r) fail('请先加入房间')
-    if (op === 'ready') {
+    if (op === 'entry') {
+      if (r.host !== id) fail('仅队长可以更改出生点', 403)
+      if (r.match) fail('行动中无法更改出生点')
+      const entry = entryOf(data.entry)
+      if (entry !== r.entry) {
+        r.entry = entry
+        r.stamp = randomUUID()
+      }
+    } else if (op === 'ready') {
       if (typeof data.ready !== 'boolean') fail('准备状态无效', 400)
+      if (data.ready && profiles.visit(id).revision !== data.revision) fail('配装已变化，请重新确认')
       member.ready = data.ready
       r.notice = ''
     } else if (op === 'start' || op === 'queue') {
-      if (r.host !== id) fail('仅房主可以开始行动', 403)
-      if (op === 'queue') {
-        if (r.mode !== 'squad' || r.members.size !== r.capacity) fail('请组成满员小队后开始匹配')
-        if (!prepared(r)) fail('请等待全员准备完成')
-        if (maxPlayers < 2 * r.capacity) fail('当前服务器不支持该队伍人数')
-        r.stamp = randomUUID()
-        r.notice = ''
-        queue.enqueue(r)
-      } else deploy([r])
+      begin(r, id, op)
     } else fail('未知大厅操作', 400)
     return view(user, r)
   }

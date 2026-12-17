@@ -1,7 +1,7 @@
 import { Group, MathUtils } from 'three'
 import { characterOf } from '../content/characters.js'
 import { displayScale } from '../grasp.js'
-import { designOf } from '../kitCatalog.js'
+import { designOf, asWeapon } from '../kitCatalog.js'
 import { centerModel, exhibition, releaseModel } from '../modelArt.js'
 import { operator } from '../operator.js'
 import { lookKey } from '../collectionArt.js'
@@ -16,7 +16,7 @@ function teammate(scene, materials, model, side) {
   const { pivot, prop } = actor
   pivot.position.set(side < 0 ? -0.79 : 0.84, 0.006, side < 0 ? -0.83 : -1.13)
   const settings = { levels: [0], hasAid: false, hasPlate: false, carry: null }
-  let primary, secondary, visual
+  let primary, pistol, secondary, visual, secondaryLook
   function dress(gear) {
     actor.dressGear(gear)
     const held = designOf('weapon', gear?.weapon)
@@ -29,11 +29,19 @@ function teammate(scene, materials, model, side) {
     }
     prop.visible = !!held
     const sidearm = designOf('sidearm', gear?.sidearm)
-    if ((secondary?.style ?? null) !== sidearm) {
-      if (secondary) releaseModel(secondary.root)
-      secondary = sidearm ? centerModel(exhibition(sidearm)) : null
-      settings.carry = secondary ? { sidearm: secondary.root } : null
+    if ((pistol?.style ?? null) !== sidearm) {
+      if (pistol) releaseModel(pistol.root)
+      pistol = sidearm ? centerModel(exhibition(sidearm)) : null
     }
+    const carried = designOf('secondary', gear?.secondary)
+    const assembly = carried && asWeapon(gear, 'secondary')
+    const key = assembly && lookKey(assembly)
+    if ((secondary?.style ?? null) !== carried || secondaryLook !== key) {
+      if (secondary) releaseModel(secondary.root)
+      secondaryLook = key
+      secondary = carried ? centerModel(exhibition(carried, false, assembly)) : null
+    }
+    settings.carry = { sidearm: pistol?.root, secondary: secondary?.root }
   }
   function update(time, yaw) {
     pivot.visible = true

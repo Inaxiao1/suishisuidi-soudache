@@ -1,4 +1,8 @@
+import { rifleReload } from './rifleReload.js'
+import { magazineMotion } from './inspectionPose.js'
+import { reloadContact } from './reloadContact.js'
 import { Vector3, Quaternion, Euler } from 'three'
+import { clearGuard } from './forePose.js'
 import { ramp, track } from './reload.js'
 
 export function applyShoulder(root, shoulder) {
@@ -64,14 +68,16 @@ const B = [
 const outA = [
   [0.71, 0, 0, 0, 0.015, 0, 0],
   [0.794, 0, -0.019, 0.001, 0.008, 0, 0],
-  [0.922, 0.003, -0.153, 0.034, 0.113, 0.051, 0.037],
+  [0.922, 0.067, -0.186, 0.022, 0.113, 0.051, 0.037],
+  [1.05, 0.126, -0.478, 0.061, 0.354, 0.181, 0.119],
+  [1.23, 0.196, -1.19, 0.169, 0.788, 0.336, 0.255],
 ]
 const inA = [
   [0.384, -0.248, -0.449, 0.074, -0.44, 0.062, -0.552],
-  [0.562, -0.09, -0.211, 0.06, -0.286, 0.021, -0.315],
-  [0.67, -0.071, -0.065, 0.043, -0.124, 0.043, -0.344],
-  [0.749, -0.063, -0.043, 0.035, -0.164, 0.059, -0.335],
-  [0.903, -0.103, -0.196, -0.02, -0.202, 0.23, -0.431],
+  [0.562, -0.15, -0.211, 0.06, -0.286, 0.021, -0.315],
+  [0.67, -0.137, -0.065, 0.043, -0.124, 0.043, -0.344],
+  [0.749, -0.125, -0.043, 0.035, -0.164, 0.059, -0.335],
+  [0.903, -0.121, -0.196, -0.02, -0.202, 0.23, -0.431],
   [1.016, -0.037, -0.133, -0.014, -0.137, 0.14, -0.102],
   [1.109, -0.004, -0.058, -0.004, -0.032, 0.026, -0.014],
   [1.163, 0, -0.045, 0, 0.015, 0, 0],
@@ -87,12 +93,25 @@ const inB = [
   [1.347, 0, 0, 0, 0.015, 0, 0],
 ]
 const hold = (t, a, b, c, d) => ramp(t, a, b) - ramp(t, c, d)
-const home = new Vector3(0, -0.075, -0.1)
-const grip = new Vector3(0, 0.001, -0.266)
-export function createReloadPose(root, prop, support, parent = root) {
+export function createReloadPose(root, prop, support, parent = root, camera) {
+  const pistol = prop.userData.pistol
+  const home = prop.userData.viewScale ? prop.position.clone() :
+    pistol ? new Vector3(0, -0.08, pistol) : new Vector3(0, -0.075, -0.1)
+  const contact = reloadContact(prop, support)
+  const { grasp, examine } = magazineMotion(root, prop, support, contact, camera)
+  const grip = pistol
+    ? new Vector3(-0.011, -0.068, pistol - 0.015)
+    : new Vector3(0, 0.001, Math.min(-0.266, home.z + (contact?.front ?? 0) - 0.086))
+  if (prop.userData.grip) grip.fromArray(prop.userData.grip)
   const old = prop.clone()
+  const rounds = prop.getObjectByName('MagazineRounds')
+  const rifle = prop.userData.rifle && contact && !prop.userData.exchangeOnly
+    ? rifleReload(root, prop, home, contact, support, camera)
+    : null
   const local = new Quaternion(),
-    resting = new Quaternion().setFromEuler(new Euler(-0.057, 0.006, -0.055, 'YXZ')),
+    resting = new Quaternion().setFromEuler(pistol
+      ? new Euler(1.24, 0.89, -0.08, 'YXZ')
+      : prop.userData.grip ? new Euler(prop.userData.tilt, 0, prop.userData.cant ?? 0) : new Euler(-0.057, 0.006, -0.055, 'YXZ')),
     loose = new Quaternion().setFromEuler(new Euler(0.43, -0.2, -0.29, 'YXZ')),
     fan = new Quaternion().setFromEuler(new Euler(1.175, 0.76, 0.75, 'ZYX'))
   const at = new Vector3()
@@ -111,15 +130,18 @@ export function createReloadPose(root, prop, support, parent = root) {
     const hand = support.hand
     prop.visible = true
     old.visible = false
+    if (rounds) rounds.visible = p.ammo > 0 && inspect > 0 && p.inspectAge > .375 &&
+      p.inspectAge < (p.inspectKind === 'ak' ? 2.74 : 2.21) && !p.reload
     prop.position.copy(home)
     prop.rotation.set(0.015, 0, 0)
     hand.position.copy(grip)
-    hand.rotation.set(-0.057, 0.006, -0.055)
+    hand.quaternion.copy(resting)
     let open = 0,
       carry = 0,
       spread = 0
     const shoulder = p.shoulder
-    if (p.reload) {
+    if (p.reload && rifle) rifle.body(t, weight, p)
+    else if (p.reload) {
       const [x, y, z, pitch, yaw, roll] = track(dry ? B : A, t, values)
       const kick = p.jolt || 0,
         side = p.nudge || 0
@@ -127,6 +149,14 @@ export function createReloadPose(root, prop, support, parent = root) {
       root.rotation.x += (pitch - root.rotation.x + 0.032 * kick) * weight
       root.rotation.y += (yaw - root.rotation.y + 0.014 * side) * weight
       root.rotation.z += (roll - root.rotation.z - 0.026 * side) * weight
+    }
+    if (!rifle && p.reload && contact?.wrapFront) {
+      const ease = hold(t, 0.07, 0.29, 1.52, 1.88) * weight
+      root.rotation.z += (dry ? 1.58 : 1.505) * ease
+      root.rotation.x -= 0.047 * ease
+      root.rotation.y += 0.18 * ease
+      root.position.x -= 0.095 * ease
+      root.position.y += 0.072 * ease
     }
     // Apply the torso once, before solving any camera-space wrist targets.
     applyShoulder(root, shoulder)
@@ -141,57 +171,45 @@ export function createReloadPose(root, prop, support, parent = root) {
           .add(offset.set(0.4 * u * u, -0.59 * u - 4.83 * u * u, 0.075 * u + 1.61 * u * u))
         old.rotation.set(0.015 + u * u * 9, u * u * 7, -u * u * 6)
         prop.visible = t > 0.79
-        place(prop, inB, t)
-      } else {
+        if (!rifle) place(prop, inB, t)
+      } else if (!rifle) {
         prop.visible = t > 0.384
         place(prop, inA, t)
-        old.visible = t < 1.6
-        if (old.visible) {
-          place(old, outA, t)
-          const follow = ramp(t, 0.732, 0.894)
-          old.position.lerp(
-            offset.set(0.061, -0.043, 0.009).applyQuaternion(prop.quaternion).add(prop.position),
-            follow,
-          )
-          old.rotation.y += (prop.rotation.y - old.rotation.y) * follow
-          old.rotation.x += (prop.rotation.x + 0.131 - old.rotation.x) * follow
-          old.rotation.z += (prop.rotation.z - 0.084 - old.rotation.z) * follow
-          const sink = ramp(t, 1.324, 1.578)
-          old.position.y -= 0.552 * sink
-          old.position.z += 0.14 * sink
-          old.rotation.x += 0.44 * sink
-        }
+        old.visible = t < 1.23
+        if (old.visible) place(old, outA, t)
+      }
+      if (rifle) {
+        rifle.exchange(t, dry, shoulder, grasp)
+        return
       }
       const leave = ramp(t, 0.008, dry ? 0.16 : 0.194)
       const away = dry ? hold(t, 0.132, 0.423, 0.81, 1.025) : hold(t, 0.063, 0.294, 0.39, 0.573)
-      const take = dry ? ramp(t, 0.492, 0.622) : ramp(t, 0.237, 0.305)
       const back = dry ? ramp(t, 1.612, 1.993) : ramp(t, 1.668, 1.99)
-      const palm = dry ? hold(t, 1.61, 1.775, 1.796, 1.981) : 0
-      const sweep = dry ? 0 : hold(t, 1.318, 1.571, 1.73, 1.979)
+      const palm = dry ? hold(t, 1.61, 1.775, 1.796, 1.927) : 0
       carry = leave * (1 - back)
       target.copy(home).add(offset.set(-0.025, -0.087, 0.012))
-      if (take > 0) {
-        offset.set(-0.004, -0.12, -0.009).applyQuaternion(prop.quaternion).add(prop.position)
-        target.lerp(offset, take)
-      }
-      if (!dry) target.lerp(offset.set(0.05, -0.704, 0.137), sweep)
       if (dry) {
-        const accent = hold(t, 1.392, 1.587, 1.657, 1.815)
-        target.lerp(offset.set(-0.034, -0.103, -0.093), accent)
+        target.lerp(offset.set(-0.188, -0.29, -0.117), ramp(t, 1.32, 1.62))
+      } else {
+        target.lerp(offset.set(-0.136, -0.608, 0.137), ramp(t, 1.27, 1.59))
       }
-      const down = dry ? hold(t, 0.162, 0.441, 0.62, 0.815) : hold(t, 0.032, 0.286, 0.31, 0.396)
+      const down = dry ? hold(t, 0.162, 0.441, 0.62, 0.815) : hold(t, 0.032, 0.286, 0.51, 0.77)
       target.lerp(offset.set(-0.174, -0.577, 0.048), down)
       hand.position.lerp(target, carry)
       const arc = Math.sin(PI * leave) + Math.sin(PI * back)
       hand.position.x -= 0.095 * arc
+      if (contact) {
+        hand.position.x -= (dry ? 0.16 - 0.08 * ramp(t, 0.39, 0.6) : 0.077) * carry * (1 - down)
+        hand.position.z -= 0.072 * arc
+      }
       hand.position.y -= 0.044 * arc
 
-      const turn = dry ? ramp(t, 0.492, 0.801) : ramp(t, 0.217, 0.382)
       hand.rotation.set(
-        -0.057 + (1.384 + turn * prop.rotation.x) * carry - 0.48 * away - 0.904 * palm,
-        0.006 + turn * prop.rotation.y * carry - 0.195 * arc + 0.326 * palm,
-        -0.055 + turn * prop.rotation.z * carry - 0.157 * arc + 0.65 * palm,
+        -0.057 + 1.384 * carry - 0.48 * away - 0.904 * palm,
+        0.006 + 0.195 * arc + 0.326 * palm,
+        -0.055 + 0.157 * arc + 0.65 * palm,
       )
+      if (prop.userData.grip || pistol) hand.quaternion.slerp(resting, 1 - carry)
       if (palm > 0) {
         local.copy(root.quaternion).invert()
         at.set(-0.234 + 0.083 * ramp(t, 1.744, 1.94), -0.079 + 0.045 * ramp(t, 1.55, 1.76), -0.564)
@@ -203,6 +221,7 @@ export function createReloadPose(root, prop, support, parent = root) {
         (dry ? 0.74 : 1) * Math.sin(PI * leave),
         Math.sin(PI * back) * (dry ? 0.61 : 0.89),
         palm * 0.74,
+        dry ? 0.59 * hold(t, 0.08, 0.155, 0.29, 0.48) : 0,
       )
       spread = palm
     }
@@ -216,13 +235,27 @@ export function createReloadPose(root, prop, support, parent = root) {
     }
     if (prop.userData.exchangeOnly) {
       // Continuous costume silhouettes use the animation only in transit.
-      const appear = ramp(t, dry ? 0.15 : 0.54, dry ? 0.25 : 0.69)
-      const leave = 1 - ramp(t, dry ? 1.2 : 1.1, dry ? 1.35 : 1.23)
-      old.visible = old.visible && appear > 0
-      prop.visible = Boolean(p.reload) && prop.visible && leave > 0
-      old.scale.setScalar(appear)
-      prop.scale.setScalar(leave)
+      old.visible &&= t > (dry ? 0.15 : 0.71)
+      prop.visible &&= Boolean(p.reload) && t < (dry ? 1.347 : 1.228)
     }
+    if (contact && inspect && p.inspectKind && p.inspectKind !== 'survey' && !p.reload) {
+      examine(p, inspect)
+      return
+    }
+    if(p.mechanism && !inspect && !p.reload) {
+      const since=p.viewTime-p.lastShot
+      const bolt=p.mechanism==='bolt'
+      const draw=bolt ? hold(since,.39,.54,.73,.87) : hold(since,.34,.44,.51,.61)
+      const lift=bolt ? hold(since,.19,.41,.88,1.1) : 0
+      root.position.z+=draw*.029
+      root.rotation.z-=draw*.046
+      root.rotation.x+=draw*.027
+      if(bolt) support.rightPose?.('action',draw,lift,1)
+      else {
+        hand.position.z+=draw*.059
+        support.rightPose?.(null,0,0,1)
+      }
+    } else support.rightPose?.(null,0,0,1)
     if (inspect > 0) {
       // Fingers let go first, then the palm moves outside the silhouette.
       // The elbow leads the return. Wrist rotation stays in camera space,
@@ -245,7 +278,39 @@ export function createReloadPose(root, prop, support, parent = root) {
       open = Math.max(open, 0.76 * bow + 0.21 * free)
       spread = Math.max(spread, bow * 0.31)
     }
-    support.flex(open, carry, spread)
-    support.move(Math.min(1, weight + inspect), shoulder)
+    let lock = 0
+    if (contact && p.reload) {
+      const grab = dry ? ramp(t, 0.57, 0.785) : ramp(t, 0.21, 0.372)
+      const letGo = dry ? 1.37 : 1.26
+      const lifted = ramp(t, letGo + 0.04, letGo + 0.172)
+      const free = dry ? ramp(t, 1.49, 1.66) : ramp(t, 1.38, 1.57)
+      // On an interrupted clip the whole assembly lowers together.
+      lock = grab * (1 - free)
+      // Slide off the edge before rotating the wrist.
+      target.copy(contact.edge).addScaledVector(contact.along, -0.131 * lifted)
+      // Compensate for the different vertical travel on curved boxes.
+      if (contact.wrapFront) {
+        target.y -= (0.16 + 0.18 * contact.along.y) * lifted * (2 - lifted)
+        target.z -= 0.046 * lifted
+      } else target.y -= Math.max(0, 0.094 - 0.16 * contact.along.y) * lifted * (2 - lifted)
+      target.x -= 0.026 * ramp(lifted, 0.62, 1)
+      target.applyQuaternion(prop.quaternion).add(prop.position)
+      open = Math.max(
+        open,
+        ramp(t, letGo, letGo + 0.048) * (1 - ramp(t, dry ? 1.56 : 1.51, dry ? 1.78 : 1.71)) * 0.77,
+      )
+      hand.position.lerp(target, lock)
+      // Keep the open fingers below the front corner on the way back.
+      if (contact.wrapFront && free) {
+        const arc = Math.sin(PI * free)
+        hand.position.y -= 0.086 * arc
+        hand.position.z -= 0.13 * arc
+      }
+      hand.quaternion.slerp(local.copy(prop.quaternion).multiply(contact.rotation), lock)
+    }
+    if (p.reload && prop.userData.grip) clearGuard(hand, prop.userData, carry, 1 - lock)
+    if (lock) support.flex(open, carry, spread, lock, contact)
+    else support.flex(open, carry, spread)
+    support.move(shoulder, lock, contact?.wrapFront)
   }
 }

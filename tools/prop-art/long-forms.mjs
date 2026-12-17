@@ -1,3 +1,4 @@
+import { carbine } from './carbine.mjs'
 import { umber } from './umber.mjs'
 import { ink as I } from './relief.mjs'
 import { flutes, smallCrests, shadows, disc, pad, punch, drawBand, vanishing, arc, facets } from './decor.mjs'
@@ -295,21 +296,11 @@ function sail(p) {
   disc(p, 128 + n, 38, 30, 5)
   for (const x of [167 + n, 209 + n, 250 + n]) p.bead(I.shade, x, -5, 5, 16, 14, 1)
 }
-function underlay(p, x, y, variant = 0) {
+function underlay(p, x, y, variant) {
   p.ribbon(() => {
     const theme = variant === 2 ? I.tint : variant === 3 ? I.dark : I.steel
     // Eased bands follow a common set of low-order paths.
     const paths = {
-      0: [
-        [0, 0],
-        [86, 0],
-        [89, 67],
-        [108, 115],
-        [135, 159],
-        [58, 191],
-        [32, 151],
-        [13, 102],
-      ],
       2: [
         [0, 0],
         [85, 0],
@@ -350,25 +341,14 @@ function underlay(p, x, y, variant = 0) {
               [l + 19, (variant === 3 ? 98 : 154) - 9 * t],
               [l + 9, (variant === 3 ? 99 : 155) - 9 * t],
             ]
-          : variant === 4
-            ? [
-                [l, 12],
-                [l + 10, 11],
-                [l + 16, 58],
-                [l + 43, 143 - 27 * t],
-                [l + 34, 146 - 27 * t],
-                [l + 7, 60],
-              ]
-            : [
-                [l, 18],
-                [l + 10, 17],
-                [l + 16, 76 - 11 * t],
-                [l + 30, 121 - 19 * t],
-                [l + 54, 172 - 22 * t],
-                [l + 44, 176 - 22 * t],
-                [l + 20, 125 - 19 * t],
-                [l + 6, 78 - 11 * t],
-              ]
+          : [
+              [l, 12],
+              [l + 10, 11],
+              [l + 16, 58],
+              [l + 43, 143 - 27 * t],
+              [l + 34, 146 - 27 * t],
+              [l + 7, 60],
+            ]
       p.relief(
         I.dark,
         path.map((v) => ab(v)),
@@ -414,10 +394,10 @@ function spine(p, l, r, c = I.steel) {
   shadows(p, l + 81, -8, 97, 21, 32, -1)
   for (const x of [l + 20, r - 14]) punch(p, x, 15, 30, 4.1)
 }
-function ribbed(p, x, r, variant) {
-  const n = variant === 2 ? 12 : 13
+function ribbed(p, x, r) {
+  const n = 12
   const d = r - x
-  const color = variant === 0 ? I.tint : I.base
+  const color = I.base
   p.loft(
     color,
     [
@@ -431,45 +411,36 @@ function ribbed(p, x, r, variant) {
     24,
     0.65,
   )
-  if (variant === 0) {
-    for (let i = 0; i < n; i++) {
-      const f = i / n
-      p.bead(color, x + 11 + f * (d - 21), 1, 9, 37 - 4 * f, 24, 1.8, 0.945)
-    }
-  } else {
-    p.panel(
-      color,
-      [
-        [x + 9, -28],
-        [x + 31, -37],
-        [r - 20, -35],
-        [r, -27],
-        [r, 22],
-        [r - 14, 32],
-        [x + 22, 37],
-        [x + 8, 27],
-      ],
-      64,
-      1.9,
-      5,
-    )
-    p.inset(I.shade, x + 14, -2, d - 31, 7, 32, 2)
-    flutes(p, x + 21, -24, n, (d - 31) / n, ((d - 49) / n) * 0.78, 13, 32, -4)
-    flutes(p, x + 25, 13, n - 1, (d - 31) / n, ((d - 49) / n) * 0.76, 10, 32, -4)
-    p.box(I.dark, x + 14, -43, d - 27, 9, 45, 1.4, 1.1)
-    facets(p, x + 15, -47, Math.floor((d - 38) / 12), 12, 5, 9, 40, I.tint)
-  }
+  p.panel(
+    color,
+    [
+      [x + 9, -28],
+      [x + 31, -37],
+      [r - 20, -35],
+      [r, -27],
+      [r, 22],
+      [r - 14, 32],
+      [x + 22, 37],
+      [x + 8, 27],
+    ],
+    64,
+    1.9,
+    5,
+  )
+  p.inset(I.shade, x + 14, -2, d - 31, 7, 32, 2)
+  flutes(p, x + 21, -24, n, (d - 31) / n, ((d - 49) / n) * 0.78, 13, 32, -4)
+  flutes(p, x + 25, 13, n - 1, (d - 31) / n, ((d - 49) / n) * 0.76, 10, 32, -4)
+  p.box(I.dark, x + 14, -43, d - 27, 9, 45, 1.4, 1.1)
+  facets(p, x + 15, -47, Math.floor((d - 38) / 12), 12, 5, 9, 40, I.tint)
   p.bead(I.shade, x - 6, 0, 13, 40, 24, 1.3, 0.93)
   p.bead(I.dark, r - 5, 0, 10, 31, 16, 2)
 }
-function angular(p, form) {
-  const p0 = form === 0,
-    p2 = form === 2
-  const left = p0 ? 288 : 273
-  const end = p0 ? 572 : 566
-  const r = p0 ? 793 : 868
+function angular(p) {
+  const left = 273,
+    end = 566,
+    r = 868
   sail(p)
-  const theme = p0 ? I.steel : I.base
+  const theme = I.base
   spine(p, left, end, theme)
   p.panel(
     theme,
@@ -489,7 +460,7 @@ function angular(p, form) {
     3,
   )
   p.relief(
-    p2 ? I.tint : I.dark,
+    I.tint,
     [
       [left + 26, 27],
       [left + 85, 26],
@@ -518,39 +489,16 @@ function angular(p, form) {
   p.dot(left + 53, 41, 32.6, 5)
   p.dot(end - 111, 33, 31, 5)
   p.dot(end - 15, 32, 31, 4.4)
-  kite(p, left + 24, 63, 1, p2 ? I.tint : I.black, p2 ? 0.03 : 0)
+  kite(p, left + 24, 63, 1, I.tint, 0.03)
   arc(p, left + 85, 54, end - left - 186, 48, 5.6, 21, -4)
-  underlay(p, end - 97, 68, p0 ? 0 : 2)
-  ribbed(p, end, r, p0 ? 0 : 2)
-  drawBand(p, left + 12, end - 12, -51, 28, p0 ? 20 : 18)
+  underlay(p, end - 97, 68, 2)
+  ribbed(p, end, r)
+  drawBand(p, left + 12, end - 12, -51, 28, 18)
   smallCrests(p, left + 30, -50, 39, 21)
-  if (p0) {
-    p.panel(
-      I.dark,
-      [
-        [785, 5],
-        [798, -29],
-        [824, -75],
-        [840, -75],
-        [841, -24],
-        [850, 15],
-        [828, 15],
-        [822, -31],
-        [804, 1],
-      ],
-      23,
-      1.47,
-      2,
-    )
-    p.bead(I.dark, 805, 0, 167, 10, 18, 1)
-    p.bead(I.steel, 835, 0, 21, 18, 16, 1.38)
-    p.bead(I.dark, 867, 0, 24, 12, 16, 1.45)
-  } else {
-    smallCrests(p, r - 26, -43, 30, 27, 28)
-    p.bead(I.black, r + 4, -1, 33, 18, 16, 1.1)
-  }
-  vanishing(p, p0 ? 851 : 882, 1000, 0, p0 ? 10.5 : 13.4, p2 ? 1 : 0)
+  smallCrests(p, r - 26, -43, 30, 27, 28)
+  p.bead(I.black, r + 4, -1, 33, 18, 16, 1.1)
+  vanishing(p, 882, 1000, 0, 13.4, 1)
   p.label(end - 53, 70, 46, 14)
 }
-export const mainForms = { 0: (p) => angular(p, 0), 1: umber, 2: (p) => angular(p, 2) }
+export const mainForms = { 0: carbine, 1: umber, 2: angular }
 export { underlay, sail, spine }

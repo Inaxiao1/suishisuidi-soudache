@@ -38,7 +38,7 @@ test('按游戏目录统一核对名称来源、简称和搜索别名，所有�
   assert.equal(search('红点').length, 5)
   assert.equal(search('侧置 红点').length, 3)
 })
-test('二十四款装备的预览、实际容量、加成、属性缓存和不适配项隔离', () => {
+test('全部长枪的预览、实际容量、加成、属性缓存和不适配项隔离', () => {
   const profiles = new Set(),
     changes = new Set()
   for (let i = 1; i <= levels.weapon; i++) {
@@ -60,7 +60,7 @@ test('二十四款装备的预览、实际容量、加成、属性缓存和不�
       assert.deepEqual(gameStats(gear), base)
     }
   }
-  assert.equal(profiles.size, 24)
+  assert.equal(profiles.size, levels.weapon)
   assert.equal(changes.size, 58)
 })
 test('平衡表变化会刷新内容版本，缺失对应条目时构建失败', () => {

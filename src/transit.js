@@ -10,21 +10,25 @@ export function indexTerrain(boxes, features) {
         if (!bins.has(k)) bins.set(k, [])
         bins.get(k).push(b)
       }
-  boxes.local = (x, z) => bins.get(key(Math.floor(x / 8), Math.floor(z / 8))) ?? []
+  const empty = []
+  boxes.local = (x, z) => bins.get(key(Math.floor(x / 8), Math.floor(z / 8))) ?? empty
   boxes.range = (x, z, dx, dz, len) => {
     const n = Math.max(1, Math.ceil((Math.max(Math.abs(dx), Math.abs(dz)) * len) / 1.5))
-    const parts = [],
-      seen = new Set()
+    // A straight segment cannot re-enter a cell. Most short visibility
+    // checks stay in one bin, so they need no Set, flatten or array copy.
+    let last, result
     for (let i = 0; i <= n; i++) {
       const px = x + (dx * len * i) / n,
         pz = z + (dz * len * i) / n
       const group = boxes.local(px, pz)
-      if (!seen.has(group)) {
-        seen.add(group)
-        parts.push(group)
+      if (group === last || !group.length) continue
+      if (last) {
+        result ??= last.slice()
+        for (const box of group) result.push(box)
       }
+      last = group
     }
-    return parts.flat()
+    return result ?? last ?? empty
   }
   boxes.terrain = features
   return boxes
@@ -91,7 +95,7 @@ export function transit(boxes) {
     }
   }
   const nearest = ({ x, z, y = 0 }, k = null) => {
-    if (k === null && boxes.terrain.valley && elevation(x, z) > 0.001) k = 0
+    if (k === null && y >= -1 && boxes.terrain.valley && elevation(x, z) > 0.001) k = 0
     if (k === null) k = heights.reduce((a, h, i) => (Math.abs(h - y) < Math.abs(heights[a] - y) ? i : a), 0)
     let best = -1,
       d = Infinity
@@ -246,7 +250,8 @@ export function transit(boxes) {
       const h = Math.max(dx, dz) + (Math.SQRT2 - 1) * Math.min(dx, dz)
       push(j, g + h + 0.000001 * h)
     }
-    while (heap.length) {
+    // The heap is preallocated. Only size tracks the remaining frontier.
+    while (size) {
       const n = pop()
       if (stamp[n] === -pass) continue
       stamp[n] = -pass

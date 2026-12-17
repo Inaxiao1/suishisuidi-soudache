@@ -1,0 +1,646 @@
+/* The catalogue and its editor share the workbench camera but have distinct controls. */
+#ops.sw-lobby[data-sw='bench'] {
+  display: block;
+  overflow: clip;
+  font:
+    500 clamp(11px, min(1.12vw, 2.4vh), 32px) / 1.32 'PingFang SC',
+    'Microsoft YaHei',
+    sans-serif;
+  --hair: 1px solid #becace47;
+  --mint: var(--ui-accent);
+  --dim: #a7b2b6;
+  --rail: 6.35vw;
+  --top: 9.4%;
+  --bottom: 4.4%;
+  color: #e1e7e9;
+  background:
+    linear-gradient(110deg, #08141c80 15%, transparent 65%),
+    radial-gradient(ellipse at 70% 45%, transparent 25%, #01060aa3 90%);
+}
+.bc-page,
+.bc-orbit,
+.bc-world,
+.bc-discard {
+  position: absolute;
+  inset: 0;
+}
+.bc-page {
+  isolation: isolate;
+  overflow: clip;
+  letter-spacing: 0.015em;
+}
+.bc-world {
+  pointer-events: none;
+  left: 3.5vw;
+  width: 96vw;
+  top: 2%;
+  height: 97%;
+  z-index: -2;
+}
+.bc-orbit {
+  z-index: -1;
+  touch-action: none;
+  cursor: grab;
+}
+.bc-orbit.turning {
+  cursor: grabbing;
+}
+#ops .bc-page button,
+#ops .bc-discard button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  min-width: 0;
+  cursor: pointer;
+  color: inherit;
+  border: var(--hair);
+  background: #080e12a1;
+  font: inherit;
+  letter-spacing: inherit;
+}
+#ops .bc-page button:hover:not(:disabled),
+#ops .bc-discard button:hover {
+  color: white;
+  border-color: #eaffffd1;
+  background-color: #223339b8;
+}
+#ops .bc-page button:focus-visible {
+  outline: 1px solid var(--mint);
+  outline-offset: -2px;
+}
+#ops .bc-page button:disabled {
+  opacity: 0.54;
+  cursor: default;
+}
+.bc-page > header,
+.bc-page > footer {
+  position: absolute;
+  left: var(--rail);
+  right: var(--rail);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.bc-page > header {
+  top: 1.95%;
+  height: 5.2%;
+}
+.bc-page > header > * {
+  display: flex;
+  align-items: center;
+  gap: 0.36em;
+}
+#ops .bc-page > header button {
+  border: 0;
+  background: none;
+  font-size: 1.55em;
+  font-weight: 750;
+}
+.bc-page header button i {
+  width: 0.96em;
+  height: 0.98em;
+  background: currentColor;
+  clip-path: polygon(0 50%, 100% 0, 100% 24%, 43% 50%, 75% 66%, 75% 38%, 96% 27%, 96% 100%);
+}
+.bc-page > header span {
+  font-size: 1.18em;
+  color: var(--ui-funds);
+}
+.bc-page > footer {
+  bottom: 0.9%;
+  font-size: 0.78em;
+  color: #a3b2bb;
+}
+.bc-groups,
+.bc-list,
+.bc-details {
+  position: absolute;
+  top: var(--top);
+  bottom: var(--bottom);
+}
+.bc-scroll {
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #89929670 #17232a86;
+  overscroll-behavior: contain;
+}
+.bc-groups {
+  left: var(--rail);
+  width: 5.9%;
+  scrollbar-width: none;
+}
+#ops .bc-groups button {
+  width: 100%;
+  height: calc((100% - 9.1vh) / 8);
+  min-height: 3.95em;
+  flex-direction: column;
+  gap: 0.38em;
+  color: #a2abae;
+  font-size: 0.91em;
+  font-weight: 650;
+  margin-bottom: 1.3vh;
+}
+#ops .bc-groups button[aria-pressed='true'] {
+  background: var(--ui-selected);
+  color: white;
+  box-shadow: inset 0 -0.22em var(--ui-accent);
+  border-color: #3e8caf7d;
+}
+.bc-groups img,
+.bc-groups .kt-art {
+  display: block;
+  width: 78%;
+  height: 44%;
+  object-fit: contain;
+  opacity: 0.79;
+  filter: brightness(0) invert(1);
+}
+.bc-groups span {
+  max-width: 98%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bc-all {
+  width: 1.3em;
+  height: 1.3em;
+  background: currentColor;
+  clip-path: polygon(
+    0 0,
+    44% 0,
+    44% 44%,
+    0 44%,
+    0 0,
+    56% 0,
+    56% 44%,
+    100% 44%,
+    100% 0,
+    56% 0,
+    0 0,
+    0 56%,
+    44% 56%,
+    44% 100%,
+    0 100%,
+    0 56%,
+    56% 56%,
+    100% 56%,
+    100% 100%,
+    56% 100%,
+    56% 56%,
+    0 56%
+  );
+}
+.bc-list {
+  left: 13.45%;
+  width: 16.65%;
+  padding-right: 0.72vw;
+}
+#ops .bc-list h3 {
+  font-size: 1.05em;
+  line-height: 1.2;
+  font-weight: 700;
+  margin: 0 0 0.6vh;
+  color: #e0e5e7;
+}
+#ops .bc-list button {
+  display: block;
+  position: relative;
+  width: 100%;
+  height: 18.7%;
+  min-height: 5.7em;
+  margin: 0 0 1.52vh;
+  text-align: left;
+  overflow: hidden;
+  background: linear-gradient(#1d2c335c, #0c1115b0);
+  border: 1px solid transparent;
+  border-bottom-color: #d0e0e125;
+}
+#ops .bc-list button[aria-pressed='true'] {
+  background: var(--ui-selected);
+  box-shadow: inset 0 0 0 max(1.6px, 0.13vw) var(--ui-accent);
+  color: #fff;
+}
+.bc-list button:before,
+.bc-list button:after {
+  content: '';
+  position: absolute;
+  width: 0.27em;
+  height: 1px;
+  bottom: 0;
+  background: #dae5e788;
+}
+.bc-list button:after {
+  right: 0;
+}
+.bc-list button > span {
+  position: absolute;
+  top: 0.22em;
+  left: 0.37em;
+  max-width: 94%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  z-index: 1;
+  text-shadow: 0 1px 4px #000;
+}
+.bc-list img,
+.bc-list .kt-art {
+  width: 94%;
+  height: 70%;
+  position: absolute;
+  left: 3%;
+  top: 17%;
+  object-fit: contain;
+  filter: brightness(1.3) drop-shadow(0 0.2em 0.15em #0005);
+}
+#ops .bc-list small {
+  position: absolute;
+  bottom: 0.28em;
+  right: 0.55em;
+  font-size: 0.73em;
+  color: #bad5cc;
+  text-shadow: 0 1px 2px black;
+}
+.bc-details {
+  display: flex;
+  flex-direction: column;
+  left: 30.5%;
+  width: 20.25%;
+  background: linear-gradient(112deg, #243035f2, #22292dee);
+  border: var(--hair);
+  padding: 1.22em 0.8em 0.55em;
+}
+#ops .bc-details h2 {
+  font-size: 1.3em;
+  line-height: 1.23;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  padding-bottom: 0.85em;
+  border-bottom: var(--hair);
+}
+.bc-details .bc-scroll {
+  min-height: 0;
+  padding: 0.55em 0.43em 0 0;
+}
+#ops .bc-details .ga-summary {
+  font-size: 0.94em;
+}
+#ops .bc-details .ga-summary button {
+  background: none;
+  border: none;
+}
+#ops .bc-details .ga-summary .ga-bottom button {
+  justify-content: center;
+  border: var(--hair);
+  margin: 0.4em 0;
+  min-height: 1.9em;
+}
+#ops .bc-details .ga-secondary {
+  min-height: 1.88em;
+}
+#ops .bc-details .ga-options {
+  min-height: 2.38em;
+}
+#ops .bc-details .ga-summary .ga-line {
+  min-height: 2em;
+}
+#ops .bc-details .ga-summary .ga-line:hover {
+  background: #a1d5e012;
+}
+#ops .bc-details h4 {
+  font-size: 1em;
+  font-weight: 500;
+  color: #c3cacc;
+  padding-top: 0.7em;
+  border-top: var(--hair);
+  margin: 0.5em 0;
+}
+.bc-parts {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.14em;
+}
+#ops .bc-parts button {
+  position: relative;
+  aspect-ratio: 1;
+  overflow: hidden;
+  background: #10161ac9;
+}
+.bc-parts .kt-art {
+  width: 92%;
+  height: 82%;
+  filter: grayscale(1);
+  opacity: 0.41;
+}
+.bc-parts .installed .kt-art {
+  opacity: 1;
+  filter: none;
+}
+.bc-parts span {
+  position: absolute;
+  bottom: 0.18em;
+  text-shadow: 0 1px 3px #000;
+  font-size: 0.57em;
+  color: #bec7cc;
+}
+.bc-facts {
+  border-top: var(--hair);
+  margin-top: 0.8em;
+  padding-top: 0.5em;
+}
+#ops .bc-details p {
+  font-size: 0.92em;
+  line-height: 1.85;
+  color: #b6c0c4;
+}
+.bc-facts b {
+  float: right;
+  color: #dbe4e8;
+  font-weight: 500;
+}
+
+.bc-plans,
+.bc-go {
+  position: absolute;
+  right: var(--rail);
+  width: 17.4%;
+}
+.bc-plans {
+  top: var(--top);
+  display: grid;
+  gap: 2vh;
+  z-index: 2;
+}
+#ops .bc-plans button {
+  width: 100%;
+  min-height: 6.3vh;
+  font-size: 1.07em;
+  font-weight: 650;
+}
+#ops .bc-plans > button:first-child {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 0.55em;
+  font-weight: 400;
+  color: #bdc6c8;
+}
+.bc-plans i {
+  font-size: 1.4em;
+  font-style: normal;
+}
+.bc-menu {
+  position: absolute;
+  top: 7vh;
+  width: 100%;
+  background: #111b20f7;
+  box-shadow: 0 0.6em 2em #0009;
+}
+.bc-menu small {
+  display: block;
+  padding: 0.8em;
+}
+#ops .bc-page .bc-go {
+  bottom: var(--bottom);
+  height: 8%;
+  min-height: 2.5em;
+  border-color: #3697c390;
+  color: var(--mint);
+  font-size: 1.26em;
+  font-weight: 700;
+  border-bottom: 2px solid var(--ui-accent);
+  background: linear-gradient(100deg, #0a181cbc, #0b2034ce);
+  clip-path: polygon(0 0, 100% 0, 100% 89%, 97% 100%, 0 100%);
+}
+#ops .bc-page .bc-go:hover {
+  color: #fff;
+  background: #125776bb;
+}
+#ops .bc-page .ft-catalog-tools {
+  position: absolute;
+  display: flex;
+  left: 53%;
+  right: auto;
+  bottom: var(--bottom);
+  top: auto;
+  gap: 0.5em;
+  align-items: center;
+}
+#ops .bc-page .ft-catalog-tools button {
+  height: 2.8em;
+  gap: 0.32em;
+  padding: 0 0.85em;
+  font-size: 0.84em;
+  white-space: nowrap;
+  color: #cad5d9;
+}
+.bc-page .ft-catalog-tools svg {
+  width: 1.18em;
+  height: 1.18em;
+}
+.bc-import,
+.bc-discard section {
+  width: min(29em, 88vw);
+  padding: 1.5em;
+  border: var(--hair);
+  background: #101d24;
+  color: white;
+  box-shadow: 0 0.8em 3em #0009;
+}
+.bc-import::backdrop,
+.bc-discard {
+  background: #02080ec4;
+  backdrop-filter: blur(5px);
+}
+.bc-discard {
+  display: grid;
+  place-items: center;
+  z-index: 10;
+}
+#ops .bc-discard button {
+  display: inline-flex;
+  margin: 1em 0.45em 0 0;
+  padding: 0.6em 1em;
+}
+#ops .bc-import input {
+  border: 1px solid #72badb82;
+  background: #040d11;
+  color: white;
+  width: 100%;
+  font: inherit;
+  padding: 0.68em;
+}
+#ops .bc-import p {
+  margin: 0.8em 0;
+}
+#ops .bc-import .bc-message {
+  color: #91c4db;
+}
+#ops .bc-import button {
+  padding: 0.64em 1em;
+}
+.bc-import footer {
+  display: flex;
+  gap: 0.5em;
+  justify-content: flex-end;
+  margin-top: 1em;
+}
+#ops .bc-import footer button:last-child,
+#ops .bc-discard button:last-child {
+  color: var(--ui-accent);
+  border-color: currentColor;
+}
+@media (max-aspect-ratio: 1.65) {
+  #ops.sw-lobby[data-sw='bench'] {
+    --rail: 2.8vw;
+    font-size: clamp(11px, 1.26vw, 24px);
+  }
+  .bc-groups {
+    width: 7.2%;
+  }
+  .bc-list {
+    left: 11.4%;
+    width: 17.8%;
+  }
+  .bc-details {
+    left: 29.8%;
+    width: 22.2%;
+  }
+  .bc-plans,
+  .bc-go {
+    width: 18.8%;
+  }
+  #ops .bc-page .ft-catalog-tools button {
+    padding: 0 0.5em;
+  }
+}
+@media (max-width: 920px) and (orientation: landscape) {
+  #ops.sw-lobby[data-sw='bench'] {
+    --rail: 2vw;
+    --top: 10%;
+    --bottom: 6%;
+  }
+  .bc-list {
+    left: 11%;
+    width: 18%;
+  }
+  .bc-groups {
+    width: 8%;
+  }
+  .bc-details {
+    left: 29%;
+    width: 24%;
+    padding: 0.75em 0.4em 0;
+  }
+  #ops .bc-list button {
+    min-height: 6.8em;
+  }
+  .bc-plans,
+  .bc-go {
+    width: 17.5%;
+  }
+  #ops .bc-page .ft-catalog-tools {
+    left: 54%;
+    gap: 0.25em;
+  }
+  #ops .bc-page .ft-catalog-tools button {
+    padding: 0 0.35em;
+    font-size: 0.8em;
+  }
+}
+@media (max-aspect-ratio: 1.08) {
+  #ops.sw-lobby[data-sw='bench'] {
+    --rail: 3vw;
+    --bottom: 4%;
+    font-size: clamp(11px, 2.66vw, 17px);
+  }
+  .bc-page > header {
+    top: 0.8%;
+    height: 5%;
+  }
+  .bc-page > header button:before {
+    width: 33vw;
+  }
+  .bc-world {
+    width: 148vw;
+    height: 50%;
+    top: -1%;
+    left: -51.8%;
+  }
+  .bc-plans {
+    top: 6.65%;
+    width: 56%;
+    display: flex;
+    gap: 0.32em;
+  }
+  #ops .bc-plans > button {
+    font-size: 0.96em;
+    min-height: 3em;
+  }
+  .bc-menu {
+    top: 100%;
+  }
+  .bc-groups {
+    left: 3%;
+    width: 94%;
+    top: 37%;
+    height: 7%;
+    bottom: auto;
+    display: flex;
+    gap: 0.4em;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  #ops .bc-groups button {
+    height: 100%;
+    min-height: 0;
+    min-width: 5.4em;
+    margin: 0;
+    flex: 1;
+    gap: 0.25em;
+  }
+  .bc-list {
+    top: 45%;
+    left: 3%;
+    width: 41%;
+    bottom: 12%;
+  }
+  .bc-details {
+    top: 45%;
+    left: 45%;
+    width: 52%;
+    bottom: 12%;
+    padding: 0.6em;
+  }
+  #ops .bc-details h2 {
+    font-size: 1.16em;
+    padding-bottom: 0.4em;
+  }
+  #ops .bc-list button {
+    min-height: 7.65em;
+    margin-bottom: 0.6em;
+  }
+  #ops .bc-page .bc-go {
+    width: 34%;
+    height: 6.4%;
+  }
+  #ops .bc-page .ft-catalog-tools {
+    left: 3%;
+    right: 39%;
+    height: 6.4%;
+    gap: 0.35em;
+  }
+  #ops .bc-page .ft-catalog-tools button {
+    font-size: 0.96em;
+    flex: 1;
+    padding: 0.25em;
+    height: 100%;
+  }
+  .bc-page > footer {
+    font-size: 0.86em;
+  }
+  .bc-parts span {
+    font-size: 0.68em;
+  }
+}

@@ -50,7 +50,7 @@ export function peerDetail(g, model) {
 
 // Condense rigid clothing panels by bone and vertex colour. A distant replica
 // needs only the silhouette of the actual outfit, not its stitching or decals.
-export function outline(parts, parent, material) {
+export function outline(parts, parent, material, posedPositions) {
   const points = [],
     colors = [],
     index = []
@@ -63,11 +63,10 @@ export function outline(parts, parent, material) {
   for (const mesh of parts) {
     if (mesh.material.transparent) continue
     local.multiplyMatrices(inverse, mesh.matrixWorld)
-    const {
-      attributes: { position },
-      index: source,
-    } = mesh.geometry
-    const color = mesh.material.color
+    const position = posedPositions ?? mesh.geometry.attributes.position
+    const source = mesh.geometry.index
+    const color = mesh.material.color.clone()
+    if (parent.userData.handPose) color.multiplyScalar(0.19)
     const id = (i) => {
       v.fromBufferAttribute(position, source ? source.getX(i) : i).applyMatrix4(local)
       const key = Math.round(v.x * size) * 1048576 + Math.round(v.y * size) * 1024 + Math.round(v.z * size)

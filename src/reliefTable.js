@@ -98,8 +98,8 @@ export function reliefTable(parent, api) {
     for (const [x, z, name] of [
       [0, -243, '北 部 水 库'],
       [-232, -232, '西　溪'],
-      [291, -414, '04   /   EAST'],
-      [-396, -414, '01   /   WEST'],
+      [291, -414, '04   · EAST'],
+      [-396, -414, '01   · WEST'],
     ]) {
       c.fillStyle = '#233333'
       c.textAlign = 'center'

@@ -1,5 +1,6 @@
 // Surface treatment for the close-range meshes. Detail is stable in object space.
 import * as T from 'three'
+import { cuffFabric } from './gloveFabric.js'
 import { coatGallery } from './galleryFinish.js'
 import { canvasTex, randomSequence, mat } from './render.js'
 
@@ -129,8 +130,9 @@ export function finishes() {
     ochre: metal(0xd59030, 0.27, 0.55),
     canvas: textile(0x595949, 0.21),
     band: textile(0x242425),
-    glove: textile(0x645842),
-    pad: textile(0x827056),
+    cuff: cuffFabric(true),
+    glove: textile(0x14171a),
+    pad: textile(0x202326),
     stitch: mat(0xb4a27c),
     skin,
     rubber: metal(0x262522, 0.02, 0.88),

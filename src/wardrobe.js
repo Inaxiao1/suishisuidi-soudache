@@ -1,6 +1,7 @@
 import { displayScale } from './grasp.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import * as T from 'three'
+import { cuffFabric } from './gloveFabric.js'
 import {
   V,
   PI,
@@ -121,8 +122,8 @@ export function textiles() {
     bag: canvas(0x59605d, 0.29),
     vest: canvas(0x383b3b),
     edge: canvas(0x24292b),
-    glove: canvas(0x737063, 0.19),
-    palm: canvas(0x3f423e, 0.12),
+    glove: canvas(0x181b1f, 0.19),
+    palm: cuffFabric(),
     knuckle: mat(0x222321, 0.15, 0.65),
     stripe: canvas(0xc19058),
     buckle: mat(0x262a29, 0.24, 0.54),
@@ -248,7 +249,7 @@ export function rucksack(g, m, main) {
   }
   // ID patch stitched onto the upper pocket.
   box(g, 0, 0.079, -0.146, 0.172, 0.074, 0.008, edge, 0.003)
-  label(g, 0, 0.082, -0.151, 0.143, 0.033, 'S   /   1 7', '#dddfcd', null, PI)
+  label(g, 0, 0.082, -0.151, 0.143, 0.033, 'S   · 1 7', '#dddfcd', null, PI)
   if (main)
     for (let k of [-1, 1])
       stitch(
@@ -472,17 +473,17 @@ export function wristBridge(root, m, side) {
   // Y points from the wrist up the sleeve.
   // Contoured wrist gaiter with overlapping leather panels at the sleeve.
   const rings = [
-    [0.0001, -0.051],
-    [0.017, -0.047],
-    [0.032, -0.034],
-    [0.036, -0.025],
-    [0.035, -0.022],
-    [0.038, -0.019],
-    [0.0375, -0.016],
-    [0.04, -0.012],
-    [0.039, -0.008],
-    [0.041, -0.006],
-    [0.042, 0.003],
+    [0.0001, -0.034],
+    [0.024, -0.033],
+    [0.038, -0.029],
+    [0.043, -0.024],
+    [0.048, -0.021],
+    [0.051, -0.019],
+    [0.052, -0.016],
+    [0.052, -0.012],
+    [0.053, -0.008],
+    [0.053, -0.006],
+    [0.051, 0.003],
     [0.039, 0.02],
   ]
   const shell = new T.LatheGeometry(
@@ -492,26 +493,26 @@ export function wristBridge(root, m, side) {
   project(shell, 0.142)
   mesh(cuff, shell, m.palm)
   for (const y of [-0.018, -0.009]) {
-    const seam = mesh(cuff, new T.TorusGeometry(y < -0.01 ? 0.038 : 0.039, 0.00095, 7, 40), m.web, 0, y, 0)
+    const seam = mesh(cuff, new T.TorusGeometry(y < -0.01 ? 0.051 : 0.053, 0.00095, 7, 40), m.glove, 0, y, 0)
     seam.rotation.x = Math.PI / 2
   }
   for (let i = 0; i < 16; i++) {
     const a = (i * PI) / 8
     box(
       cuff,
-      0.039 * Math.sin(a),
+      0.052 * Math.sin(a),
       -0.014,
-      0.039 * Math.cos(a),
+      0.052 * Math.cos(a),
       0.004,
       0.0012,
       0.0012,
-      m.thread,
+      m.edge,
       0.0005,
     ).rotation.y = a
   }
   cyl(cuff, 0, 0.004, 0, 0.034, 0.046, m.palm, 'y', 24, 0.046)
   cyl(cuff, 0, 0.016, 0, 0.049, 0.044, m.edge, 'y', 24, 0.052)
-  for (const y of [0.006, 0.029]) cyl(cuff, 0, y, 0, 0.052, 0.005, m.web, 'y', 24)
+  for (const y of [0.006, 0.029]) cyl(cuff, 0, y, 0, 0.052, 0.005, m.glove, 'y', 24)
   for (let i = 0; i < 32; i++) {
     const angle = (i * PI) / 16
     box(

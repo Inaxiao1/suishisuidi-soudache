@@ -7,7 +7,7 @@ const formationRadius = 2.9
 
 // Shuffle a local copy so squads can start at any authored entrance.
 // Leave room for both formations outside the normal 120 m interest radius.
-export function squadEntrances(entries, count, seed) {
+export function squadEntrances(entries, count, seed, preferred = []) {
   if (entries.length < count) throw RangeError('小队入场点不足')
   const draw = stream(seed ^ 0x31dd8a27)
   const pool = entries.map((_, i) => i)
@@ -17,20 +17,35 @@ export function squadEntrances(entries, count, seed) {
     pool[i] = pool[j]
     pool[j] = tmp
   }
-  const selected = []
+  const selected = Array(count).fill(null)
   const spacing = 120 + 2 * formationRadius
-  while (selected.length < count) {
-    const index = pool.findIndex((i) => selected.every((j) => distance(entries[i], entries[j]) > spacing))
-    selected.push(pool.splice(Math.max(0, index), 1)[0])
+  const fits = (i) => selected.every((j) => j == null || distance(entries[i], entries[j]) > spacing)
+  // Reserve explicit choices first. A seeded draw breaks ties between squads
+  // without making the first party in the queue win every contested entry.
+  const priority = selected.map((_, i) => ({ i, draw: draw() })).sort((a, b) => a.draw - b.draw)
+  for (const { i } of priority) {
+    const entry = preferred[i]
+    if (entry == null) continue
+    if (!Number.isInteger(entry) || !entries[entry]) throw RangeError('出生点无效')
+    if (!fits(entry)) continue
+    selected[i] = entry
+    pool.splice(pool.indexOf(entry), 1)
+  }
+  for (let i = 0; i < count; i++) {
+    if (selected[i] != null) continue
+    const at = pool.findIndex(fits)
+    if (at < 0) throw RangeError('没有间距足够的出生点')
+    selected[i] = pool.splice(at, 1)[0]
   }
   return selected
 }
 
 // For a local pair, place two people on opposite sides of one accessible
 // socket. Squads share an entry and use the same collision checks per seat.
-export function planSpawns(world, count, { spread = false, squadEntries } = {}) {
+export function planSpawns(world, count, { spread = false, squadEntries, entry: start = null } = {}) {
   const { solids, map } = world
   if (!Number.isSafeInteger(count) || count < 1 || count > 48) throw RangeError('席位数量超出范围')
+  if (start != null && (!Number.isInteger(start) || !map.entries[start])) throw RangeError('出生点无效')
   const height = characters[defaultCharacter].height
   const seats = []
   const place = (entry, x, z, yaw, pitch = 0.04, socket) => {
@@ -47,6 +62,7 @@ export function planSpawns(world, count, { spread = false, squadEntries } = {}) 
     seats.push({ entry, spawn })
     return true
   }
+  if (start != null && !spread && count === 2 && !squadEntries) squadEntries = [start, start]
   if (!squadEntries && !spread && count === 2) {
     const box = map.containers.find((c) => c.id === 'yard.south-supply')
     if (box) {
@@ -56,7 +72,7 @@ export function planSpawns(world, count, { spread = false, squadEntries } = {}) 
     }
   }
   for (let i = 0; i < count; i++) {
-    const entry = squadEntries?.[i] ?? i % map.entries.length,
+    const entry = squadEntries?.[i] ?? ((start ?? 0) + i) % map.entries.length,
       p = map.entries[entry]
     // Prefer two clear spots just ahead of the leader, on opposite sides
     // of the entry's view direction. Fall back to the same safe ring search.

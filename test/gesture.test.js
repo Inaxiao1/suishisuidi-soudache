@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { Group, Vector3, PerspectiveCamera } from 'three'
 import { gestureShutter } from '../src/gestureShutter.js'
-import { advanceInspection, inspect, INSPECTION } from '../src/action.js'
+import { advanceInspection, inspect, INSPECTION, SWING_SECONDS } from '../src/action.js'
 import { createFrameClock, STEP } from '../src/simulation/timing.js'
 import { createGestureSampler, inspectionSound } from '../src/gesture.js'
 import { advanceReload, reloadLength, reloadMotion, contactResonance } from '../src/reload.js'
@@ -22,6 +22,34 @@ const values = (q) => [
   ...Object.values(q.shoulder || {}),
 ]
 const still = (q) => assert.ok(q.head.slice(0, 4).every((n) => n === 0))
+
+test('近战挥动在帧间连续采样，镜头强度可关闭，不改变玩家朝向和计时', () => {
+  const p = Object.assign(spawn(), { slot: 1, swing: 0.5 })
+  const saved = structuredClone(p)
+  const sample = createGestureSampler()
+  const q = sample(p, 0, STEP / 2, 0, 1)
+  close(q.swing, 0.5 - STEP / 2 / SWING_SECONDS)
+  assert.ok(Math.abs(q.head[2]) > 0.01)
+  still(sample(p, 0, STEP / 2, 0, 0))
+  assert.deepEqual(p, saved)
+  p.swing = STEP / 4 / SWING_SECONDS
+  const end = sample(p, 0, STEP / 2, 0, 1)
+  close(end.swing, 0)
+  still(end)
+})
+
+test('持刀跑动的镜头跟随步相，左右落脚交替，停步无残留', () => {
+  const p = Object.assign(spawn(), { slot: 1, bob: 1, sprint: 1, phase: 0 })
+  const sample = createGestureSampler()
+  const a = sample(p, 0, 0, 0, 1).head[2]
+  p.phase = Math.PI
+  const b = sample(p, 0, 0, 0, 1).head[2]
+  assert.ok(a * b < 0)
+  close(a + b, 0)
+  still(sample(p, 0, 0, 0, 0))
+  p.bob = 0
+  still(sample(p, 0, 0, 0, 1))
+})
 
 test('检视的停留段有呼吸、重心和步态，镜头可关闭，姿态不影响角色数据', () => {
   const p = spawn(),
@@ -275,4 +303,62 @@ test('前景运动模糊按上一显示帧分别追踪两只手，暂停、重�
   assert.ok(u.shutter.value > 0)
   shutter.reset()
   close(u.shutter.value, 0)
+})
+
+test('两把长枪按当前槽位选换弹音轨，步枪入匣的手部重拍在镜头回弹之前', () => {
+  const gear = { weapon: 2, secondary: 13 }
+  function metal(slot, dry, layout) {
+    const p = { slot, gear: layout, reload: 1, reloadTime: reloadLength(dry), reloadEmpty: dry }
+    const hits = []
+    for (let ms = 1; p.reload && ms < 2400; ms++) {
+      advanceReload(p, 0.001, (id) => {
+        if (typeof id === 'number') hits.push([id, ms])
+      })
+    }
+    assert.equal(p.reload, 0)
+    return hits
+  }
+  const rifle = metal(0, false, gear)
+  assert.deepEqual(rifle, [[0, 609], [1, 776], [2, 1029], [3, 1102], [4, 1232], [5, 1925]])
+  assert.deepEqual(metal(3, false, { weapon: 13, secondary: 2 }), rifle)
+  assert.equal(metal(3, false, gear)[0][1], 166)
+  assert.deepEqual(metal(0, true, gear), metal(3, true, gear))
+  const reloadTime = reloadLength(false)
+  function at(t, scale = 1) {
+    const p = { slot: 0, gear, reloadTime, reload: 1 - t / reloadTime }
+    return reloadMotion(p, scale, new Float64Array(6))
+  }
+  const seat = at(1.276)
+  const nod = at(1.309)
+  assert.ok(seat[4] < -1 && Math.abs(nod[4]) < Math.abs(seat[4]))
+  assert.ok(nod[0] < seat[0] - 0.01 && nod[0] < at(1.38)[0])
+  assert.ok(at(1.309, 0).slice(0, 4).every((n) => n === 0))
+  assert.equal(at(1.276, 0)[4], seat[4])
+  assert.ok(at(reloadTime).every((n) => n === 0))
+})
+
+test('步枪换弹的横摆与镜头跟随分开采样，晃动设置不改变手部路径', () => {
+  for (const reloadEmpty of [false, true]) {
+    const reloadTime = reloadLength(reloadEmpty)
+    const weapon = { gear: { weapon: 2 }, slot: 0, reloadEmpty, reloadTime }
+    const sample = (age, scale = 0.7) =>
+      reloadMotion({ ...weapon, reload: 1 - age / reloadTime }, scale, new Float64Array(6))
+    for (let i = 0; i < reloadTime * 120; i++) {
+      const t = i / 120
+      const off = sample(t, 0), on = sample(t, 1), normal = sample(t)
+      for (let j = 0; j < 4; j++) {
+        close(off[j], 0)
+        close(normal[j], on[j] * 0.7)
+      }
+      close(off[4], on[4])
+      close(off[5], on[5])
+      assert.ok(Math.abs(on[2]) < 0.055)
+    }
+    if (!reloadEmpty) {
+      const pull = sample(0.798), follow = sample(0.836), align = sample(1.093)
+      assert.ok(pull[5] > 0.5 && align[5] < -0.2)
+      assert.ok(follow[1] > pull[1] && follow[1] - align[1] > 0.045)
+      assert.ok(follow[2] < 0 && align[2] > 0)
+    }
+  }
 })

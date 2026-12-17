@@ -140,10 +140,10 @@ export function horizonTrees(root,row,positions,distances,weather,noise){
     root.add(cluster)
   }
   root.userData.distantTrees=total
-  return p=>{
+  return (p,compact)=>{
     for(const [cluster,close,distant,{center,radius}] of forest){
       const delta=(p.x-center.x)**2+(p.z-center.z)**2
-      cluster.geometry=delta<(79+radius)**2?close:distant
+      cluster.geometry=!compact&&delta<(79+radius)**2?close:distant
     }
   }
 }

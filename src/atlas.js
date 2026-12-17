@@ -1,3 +1,4 @@
+import { caseTitle, searchPoint } from './content/maps/furnishing.js'
 import { hasLoot } from './simulation/interaction.js'
 import { desks, nextProject, nearbyDesk } from './outpost.js'
 import { register, registerStop } from './register.js'
@@ -25,7 +26,12 @@ import { distance, clearLine } from './rules.js'
 import { buildings, zone } from './world.js'
 
 const whole = 0.798
-const aqua = '#74ffcd',
+// The southern lift and the north archive must both fit the initial B1 view.
+const belowExtent = Math.max(...outlets.filter((e) => e.base < 0).map((e) => Math.hypot(e.x, e.z)), 145) + 28
+export const minMapZoom = (layer) => layer === 4 ? 500 / (whole * belowExtent) : 1
+export const mapPanLimit = ({ layer, zoom }) =>
+  Math.max(0, (layer === 4 ? belowExtent : 550) * (1 - minMapZoom(layer) / zoom))
+const aqua = '#58c5f5',
   amber = '#ffcb69',
   ice = '#8cdcff'
 export const floorNames = ['地面', '二层', '三层', '屋顶', '地下']
@@ -40,8 +46,8 @@ function layerHeight(k, x, z) {
   return [0, level, level * 2, level * 3, -6][k]
 }
 export function layerOf(y = 0, x, z) {
-  if (x !== undefined && elevation(x, z) > 0.001) return 0
   if (y < -1) return 4
+  if (x !== undefined && elevation(x, z) > 0.001) return 0
   if (Math.abs(y - 6.86) < 0.38) return 1
   if (y > 7.3 && x !== undefined && roofAt(x, z)?.[6] === 2) return 3
   return Math.min(3, Math.max(0, Math.round(y / level)))
@@ -132,7 +138,7 @@ function baseMap(world, k) {
       c.strokeStyle = '#859387'
       c.stroke()
     }
-    for (const { rows, cuts = [], spans = [], ford, piers = [] } of channels) {
+    for (const { rows, cuts = [], spans = [], piers = [] } of channels) {
       c.beginPath()
       for (const [z, l] of rows) c.lineTo(l, z)
       for (const [z, , r] of rows.slice().reverse()) c.lineTo(r, z)
@@ -142,12 +148,6 @@ function baseMap(world, k) {
       c.strokeStyle = '#50828a'
       c.lineWidth = 2
       c.stroke()
-      if (ford) {
-        for (let z = ford[0]; z < ford[1]; z++) {
-          const [l, r] = channelAt(rows, z + 0.5)
-          ink(c, (l + r) / 2, z + 0.5, r - l, 1.1, '#388884')
-        }
-      }
       for (const [start, end] of cuts) {
         const z = (start + end) * 0.5,
           [l, r] = channelAt(rows, z)
@@ -157,7 +157,7 @@ function baseMap(world, k) {
       for (const [a, b, l, r] of piers) ink(c, (a + b) * 0.5, (l + r) * 0.5, b - a, r - l, '#baa893', '#efd9b6')
     }
     ink(c, 0, -172, 359, 12, '#a7ada4')
-    ink(c, -66, -169, 11, 28, '#466369', '#8ec9c0')
+    ink(c, -66, -169, 11, 28, '#466369', '#8fc8ee')
     if (!ground) ink(c, 0, 0, 1100, 1100, '#0612177d')
   }
   // Describe the actual yards, not a grid of equal administrative cells.
@@ -219,7 +219,8 @@ function baseMap(world, k) {
     ink(c, x + 1.3, z + 1.3, w, d, '#0e1b20')
     ink(c, x, z, w, d, active ? tint[tone] || '#81765e' : '#384a4f', active ? '#bbc9c2' : '#627578')
   }
-  if (!ground) ink(c, 0, 0, 360, 312, low ? '#061217bb' : '#06121772')
+  if (low) ink(c, 0, 0, 1320, 1320, '#08161ef2')
+  else if (!ground) ink(c, 0, 0, 360, 312, '#06121772')
   for (const b of world.solids) {
     if (b.deck && layerOf(b.y + b.h, b.x, b.z) === k && k !== 0 && Math.abs(b.y + b.h + 3) > 0.02) {
       const roof = buildings.find(
@@ -292,12 +293,12 @@ export function mapPoint(raid, e) {
 }
 export function zoomMap(raid, e) {
   const at = mapPoint(raid, e)
-  raid.zoom = Math.min(13, Math.max(raid.layer === 4 ? 3.9 : 1, raid.zoom * (e.deltaY < 0 ? 1.35 : 1 / 1.35)))
+  raid.zoom = Math.min(13, Math.max(minMapZoom(raid.layer), raid.zoom * (e.deltaY < 0 ? 1.35 : 1 / 1.35)))
   panMap(raid, at, e)
 }
 export function panMap(raid, anchor, e) {
   const at = mapPoint(raid, e)
-  const max = raid.layer === 4 ? 130 * (1 - 3.9 / raid.zoom) : 550 * (1 - 1 / raid.zoom)
+  const max = mapPanLimit(raid)
   if (max <= 0) {
     raid.centerX = raid.centerZ = 0
     return
@@ -346,21 +347,21 @@ export function approachBox(raid, t) {
       const d = distance(a, t)
       if (d >= 2.8 || Math.abs(a.y - y) > 0.31) continue
       const cost = Math.abs(d - 1.64) + 0.46 * (distance(p, a) - distance(p, t))
-      if (cost >= score || !clearLine({ ...a, y: y + 1.69 }, { x: t.x, z: t.z, y: y + 0.68 }, world.solids))
+      if (cost >= score || !clearLine({ ...a, y: y + 1.69 }, searchPoint(t), world.solids))
         continue
       point = a
       score = cost
     }
   if (!point) return
   const tier = ['1F', '2F', '3F', '屋顶', 'B1'][layerOf(t.base, t.x, t.z)]
-  return { ...point, boxId: raid.crates.indexOf(t), name: tier + ' ' + (t.shipment ? '货运' : '') + t.name }
+  return { ...point, boxId: raid.crates.indexOf(t), name: tier + ' ' + (t.shipment ? '货运' : '') + caseTitle(t) }
 }
 
 export function accessibleDesk(raid){
   const i=nearbyDesk(raid)
   if(i<0)return -1
   const box=raid.crates[desks[i]]
-  return clearLine(raid.render.cam.position,{x:box.x,y:box.base+.68,z:box.z},raid.world.solids)?i:-1
+  return clearLine(raid.render.cam.position,searchPoint(box),raid.world.solids)?i:-1
 }
 function inspectionAt(raid,at){
  if(raid.layer!==0)return -1
@@ -378,12 +379,12 @@ export function hoverNote(raid, at) {
   if (raid.layer === 4 && distance(register, at) * s < 19)
     return ['北岸物资台账', raid.p?.synced ? '本局已同步' : '在 B1 沙盘旁按 F，确认北岸物资点']
   const region=inspectionAt(raid,at)
-  if(region>=0)return [sites[region][2]+' · 验收登记',raid.p.inspections?.includes(region)?'本局已登记，成功撤离签发':'点击规划 · 到达现场后按 V 登记']
+  if(region>=0)return [sites[region][2]+' · 验收登记',raid.p.inspections?.includes(region)?'本局已登记，成功撤离签发':'点击规划 · 到达现场后按 F 搜索']
   const t = crateAt(raid, at)
   if (!t) return
   const stock = uncertain(t) ? '有货率 ' + Math.round(100 * t.chance) + '%' : t.opened ? '已打开' : '已确认'
   return [
-    (t.shipment ? '本班货物　·　' : '') + t.name + '　' + stock,
+    (t.shipment ? '本班货物　·　' : '') + caseTitle(t) + '　' + stock,
     floorNames[raid.layer] + '　·　' + Math.round(distance(raid.p, t)) + ' m　·　点击规划',
   ]
 }
@@ -735,8 +736,8 @@ export function chart(raid, c, big, cache, arrow) {
     c.setLineDash([])
   }
   const cone = c.createRadialGradient(px, pz, 0, px, pz, 136)
-  cone.addColorStop(0, '#52ffce91')
-  cone.addColorStop(1, '#65f5c800')
+  cone.addColorStop(0, '#58c5f591')
+  cone.addColorStop(1, '#58c5f500')
   c.fillStyle = cone
   c.beginPath()
   c.moveTo(px, pz)
@@ -775,7 +776,8 @@ export function chart(raid, c, big, cache, arrow) {
         [0, -137, '水文档案库'],
         [0, -97, '北线引水廊'],
         [0, 8, '中央检修廊'],
-        [0, 103, '南线升降厅'],
+        [-32, 103, '南线换乘厅'],
+        [38, 144, '排洪支线'],
         [-112, 1, '西线'],
         [113, 1, '东线'],
       ])
@@ -889,7 +891,7 @@ export function chart(raid, c, big, cache, arrow) {
       const active=i===tracked||raid.via?.desk===i
       const color=p.inspections?.includes(i)?aqua:active?'#ffc363':'#b2d2df'
       ring(c,t.x*s,t.z*s,active?14:10,'#071d27',color,2)
-      label(c,p.inspections?.includes(i)?'✓':'V',t.x*s,t.z*s+1,active?17:14,color,false)
+      label(c,p.inspections?.includes(i)?'✓':'F',t.x*s,t.z*s+1,active?17:14,color,false)
       if(big&&s>3.1)label(c,'验收登记',t.x*s,t.z*s+30,15,color)
     })
   }
@@ -937,7 +939,7 @@ export function chart(raid, c, big, cache, arrow) {
     }
   }
   label(c, 'N  ↑', 500, 23, 21, aqua)
-  label(c, '17   /   ' + floorNames[k], 103, 970, 22, '#e6f2ee')
+  label(c, floorNames[k], 103, 970, 22, '#e6f2ee')
   if (raid.squad?.length) {
     const active = raid.squad.filter((m) => m.status === 'active')
     active.forEach((m, i) => {

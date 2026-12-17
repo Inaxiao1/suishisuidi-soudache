@@ -1,6 +1,10 @@
+import { ledgeContact } from '../src/simulation/traversal.js'
 import { PROTOCOL_VERSION } from '../src/simulation/protocol.js'
 import { TICK_HZ } from '../src/simulation/timing.js'
 import { actionLabel } from './contest.js'
+import { accessorySlots, socket } from '../src/kitCatalog.js'
+import { appearanceOf } from '../src/kit.js'
+import { lookOf } from '../src/livery.js'
 const round = (v) => Math.round((v ?? 0) * 1000) / 1000 || 0
 
 function squadMember({ p, name, report, saving, connected }) {
@@ -35,11 +39,21 @@ function together(seat) {
     .map((member) => member.name)
 }
 
-function publicActor(p, tick) {
+function publicActor(p, tick, self = false) {
   const { weapon = 0, sidearm = 0, helmet = 0, vest = 0, rig = 0, pack = 0 } = p.gear
+  let mods
+  if (!self && (p.slot === 0 || p.slot === 3)) {
+    const gun = p.slot === 3 ? 'secondary' : 'weapon'
+    for (const k of accessorySlots) {
+      const tier = p.gear[socket(gun,k)]
+      if (tier) (mods ??= {})[k] = tier
+    }
+  }
   return {
     id: p.id,
-    ...(p.bot ? { bot: true } : {}),
+    ...(p.bot ? { bot: true, attentive: p.mode !== 'patrol' } : {}),
+    ...(!self && p.slide > 0 ? { slide: round(p.slide) } : {}),
+    ...(!self && p.hurtTick && tick - p.hurtTick < 16 ? { hurtTick: p.hurtTick } : {}),
     characterId: p.characterId,
     x: round(p.x),
     y: round(p.y),
@@ -49,12 +63,15 @@ function publicActor(p, tick) {
     crouch: round(p.crouch),
     sprint: round(p.sprint),
     ground: !!p.ground,
+    ...(!self && p.traversal
+      ? { climbPhase: round(p.traversal.step / p.traversal.ticks), grip: ledgeContact(p.traversal) }
+      : {}),
     moving: p.vx * p.vx + p.vz * p.vz > 0.01,
     slot: p.slot ?? 0,
-    appearance: { weapon, sidearm, helmet, vest, rig, pack },
+    appearance: { weapon: p.slot === 3 ? p.gear.secondary : weapon, sidearm, helmet, vest, rig, pack, ...(mods && { mods }), ...(!p.bot && { melee: appearanceOf(p).melee }) },
     action: actionLabel(p, tick),
     actionTick: p.actionTick ?? 0,
-    ...(p.moduleOn && !p.slot ? { moduleOn: true, moduleTone: p.gear.device } : {}),
+    ...(p.moduleOn && (!p.slot || p.slot === 3) ? { moduleOn: true, moduleTone: p.slot === 3 ? p.gear['secondary.device'] : p.gear.device } : {}),
     ...(p.firedAt && tick - p.firedAt < 6 && p.audible ? { audible: p.audible } : {}),
   }
 }
@@ -67,6 +84,7 @@ function publicContainer(c) {
     empty: !c.contents?.length,
     shipment: !!c.shipment,
   }
+  if (c.loose) entry.loose = true
   if (c.dynamic)
     Object.assign(entry, { dynamic: true, name: c.name, x: round(c.x), z: round(c.z), base: round(c.base) })
   return entry
@@ -80,12 +98,25 @@ function publicDispatch(manifest) {
 
 function searchView(box) {
   if (!box || box.calibration) return null
+  const visible = (box.layout?.contents ?? []).slice(0, box.revealed)
+  let fallen
+  if (box.fallen) {
+    const places = visible.map(({ lootAt, condition }) =>
+      lootAt ? { ...lootAt, ...(condition != null && { condition }) } : null)
+    const zones = {}
+    for (const [zone, grid] of Object.entries(box.fallen)) {
+      if (box.revealed === box.contents.length || places.some(at => at?.slot === zone || at?.zone === zone))
+        zones[zone] = structuredClone(grid)
+    }
+    fallen = { places, zones }
+  }
   return {
     id: box.id,
+    ...(fallen && { fallen }),
     revision: box.revision ?? 0,
     total: box.contents.length,
     items: box.contents.slice(0, box.revealed),
-    layout: (box.layout?.contents ?? []).slice(0, box.revealed).map(({ x, y, rot, attached }) => ({
+    layout: visible.map(({ x, y, rot, attached }) => ({
       x,
       y,
       rot: !!rot,
@@ -96,9 +127,32 @@ function searchView(box) {
   }
 }
 
+export const PUBLICATION_TICKS = 4
+
+// Spread large rosters across ticks, retaining a fixed phase on reconnect.
+export function publicationPhase(index, count) {
+  return count < 2 * PUBLICATION_TICKS ? 0 : index % PUBLICATION_TICKS
+}
+
+// One synchronous send pass. Only the public projection is shared, never
+// the visibility query, the observer's own state, or their search results.
+export function publicationBatch() {
+  return { actors: new Map(), containers: new Map(), edits: new Map() }
+}
+
+function project(cache, entity, build, tick) {
+  if (!cache) return build(entity, tick)
+  let row = cache.get(entity.id)
+  if (!row) {
+    row = build(entity, tick)
+    cache.set(entity.id, row)
+  }
+  return row
+}
+
 // Snapshots are allowlists. Neither an actor prototype, other people's cargo,
 // the room seed, nor a hidden grid cell belongs on the wire.
-export function snapshot(seat, room) {
+export function snapshot(seat, room, batch) {
   const { p, focus, report } = seat
   const base = {
     version: PROTOCOL_VERSION,
@@ -125,8 +179,12 @@ export function snapshot(seat, room) {
       finished: true,
       result: {
         runId: report.runId,
+        ...(report.practice ? { practice: true } : {}),
         win: report.win,
         value: report.value,
+        ...(report.bonus || report.freight || report.verified?.length
+          ? { bonus: report.bonus || 0, freight: report.freight || 0, verified: report.verified?.length || 0 }
+          : {}),
         found: report.found.slice(),
         reason: report.reason,
         seconds: report.seconds,
@@ -139,26 +197,37 @@ export function snapshot(seat, room) {
   const players = room.actors
     .around(p, room.radius)
     .filter((other) => other !== p)
-    .map((other) => publicActor(other, room.tick))
-  const containers = room.crates.around(p, room.radius).map(publicContainer)
+    .map((other) => project(batch?.actors, other, publicActor, room.tick))
+  const containers = room.crates
+    .around(p, room.radius)
+    .map((box) => project(batch?.containers, box, publicContainer))
   return {
     ...base,
     finished: false,
     players,
     containers,
     self: {
-      ...publicActor(p, room.tick),
+      ...publicActor(p, room.tick, true),
       ...stats,
+      inspections: [...(p.inspections ?? [])],
+      mission: seat.profile?.mission ?? 0,
+      project: seat.profile?.goal
+        ? { key: seat.profile.goal, level: seat.profile.baseLevels[seat.profile.goal] }
+        : null,
       vx: round(p.vx),
       vy: round(p.vy),
       vz: round(p.vz),
       height: round(p.height),
+      traversal: p.traversal ? { ...p.traversal } : null,
       slide: round(p.slide),
       slideDir: { x: round(p.slideDir?.x), z: round(p.slideDir?.z) },
       glide: round(p.glide),
+      roll: round(p.roll),
+      strafe: round(p.strafe),
       aim: round(p.aim),
       aimPhase: round(p.aimPhase),
       aimClock: p.aimClock ?? 0,
+      queuedFire: !!p.request,
       focus: p.focus ?? 0,
       focusMax: p.focusMax ?? 0,
       focusLeft: p.focusLeft ?? 0,
@@ -180,6 +249,9 @@ export function snapshot(seat, room) {
         ? { ...focus.calibration, symbols: focus.calibration.symbols.slice() }
         : null,
       ammo: p.ammo ?? 0,
+      otherAmmo: p.otherAmmo ?? 0,
+      secondaryAmmo: p.secondaryAmmo ?? 0,
+      switchTarget: p.switchTarget ?? p.slot ?? 0,
       magSize: p.magSize ?? 0,
       reserve: p.reserve ?? 0,
       meds: p.meds ?? 0,
@@ -190,6 +262,7 @@ export function snapshot(seat, room) {
       reloadTime: round(p.reloadTime),
       hurtTick: p.hurtTick ?? 0,
       hurtAngle: round(p.hurtAngle),
+      fallLoss: p.fallTick && p.hurtTick === p.fallTick ? p.fallLoss : 0,
       hitTick: p.hitTick ?? 0,
       precise: !!p.precise,
       eliminated: !!p.eliminated,
@@ -197,7 +270,10 @@ export function snapshot(seat, room) {
       capacity: p.capacity ?? 12,
       ...(p.carrierLayout ? { carrierLayout: p.carrierLayout } : {}),
       gear: { ...p.gear },
+      gearFound: { ...p.gearFound },
       condition: { ...p.condition },
+      cosmetics: appearanceOf(p),
+      ...lookOf(p),
       bag: p.bag.slice(),
       secured: p.secured.slice(),
       layout: structuredClone(p.layout),

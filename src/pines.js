@@ -56,7 +56,7 @@ function pergola(f) {
   for(let j=-1;j<=1;j++)lantern(f,0,2.821,j*7.096,.193)
 }
 function pavilion(f,name) {
-  const {B,S,L}=f
+  const {B,S}=f
   const half=4.186,b=3.794,h=3.83
   roof(f,half,b,h,2.516,'teal','drift','teak',{timber:true,eaves:.998,truss:false,seam:'bronze'})
   B(0,-.028,0,2*half+.967,.131,b*2+.792,'drift')
@@ -74,7 +74,6 @@ function pavilion(f,name) {
     }
     bench(f.frame(s*3.561,0,-s*pi/2),3.32)
     B(0,3.398,b*s,4.168,.877,.174,'teak')
-    L(0,3.399,(b+.113)*s,3.843,.741,name,'wood',s===1?0:pi)
   }
 }
 function bath(api,f,seed) {
@@ -87,7 +86,7 @@ function bath(api,f,seed) {
   api.pool?.(...pt(0,0),.6705)
   for(let j=-3;j<=3;j++){
     const z=r*.28*j
-    S(0,0,z,2*Math.sqrt(r*r-z*z),.651,.294*r,null)
+    S(0,0,z,2*Math.sqrt(r*r-z*z),.651,.294*r,null,'basin')
   }
   for(let j=0;j<8;j++){
     const a=j*2.395,rad=j*.381,w=1.166+rand()*.771
@@ -114,7 +113,7 @@ function flowerBed(f,len,seed){
 }
 export function pineGarden(api,x,z){
   const f=localFrame(api,x,z)
-  const {frame,S,B,tree,grass,bush,L}=f
+  const {frame,S,B,tree,grass,bush}=f
   const rand=stream(573)
   const pine=(u,v,t)=>{
     tree(u,0,v,t,.873)
@@ -155,7 +154,6 @@ export function pineGarden(api,x,z){
     const a=frame(s*6.278,19.941)
     a.S(0,0,0,4.987,1.318,1.121,'sandstone')
     a.B(0,1.387,0,5.276,.151,1.187,'teak')
-    a.L(0,.84,.591,3.996,.627,'松 林   /   温 泉','green')
     for(let t=-2;t<=2;t++)a.bush(t*.972,1.471,.096,.936,.604,t%2?1:0)
     B(s*4.151,-.074,14.96,2.376,.19,13.218,'drift')
     for(let j=-6;j<=6;j++)B(4.152*s,.029,14.96+j,2.388,.022,.024,'teak')
@@ -167,8 +165,8 @@ export function pineGarden(api,x,z){
     for(const k of sides)grass(.588*Math.sin(v*.379)+2.106*k,0,v,.731+rand(),.438+rand()*.156)
   }
 }
-function bed(f,num) {
-  const {S,B,C,panel,L}=f
+function bed(f) {
+  const {S,B,C,panel}=f
   S(0,0,0,1.331,.883,2.52,null)
   B(0,.438,0,1.326,.136,2.45,'aluminum')
   panel(0,.621,0,1.293,.259,2.412,'linen')
@@ -184,7 +182,6 @@ function bed(f,num) {
       B(.671*s,.646,.761*j,.045,.419,.047,'steel')
     }
   }
-  L(0,.719,1.271,.409,.236,num,'green')
   S(.989,0,-.877,.661,.821,.633,'drift')
   B(.989,.852,-.877,.733,.118,.706,'ivory')
   C(.912,1.063,-.847,.12,.343,'pearl')
@@ -205,8 +202,8 @@ function bookcase(f){
     }
   }
 }
-function chaletFace(f,half,h,main,title){
-  const {B,S,L,frame}=f
+function chaletFace(f,half,h,main){
+  const {B,S,frame}=f
   const pitch=half*.4
   for(let i=-2;i<=2;i++){
     const u=i*pitch
@@ -245,26 +242,24 @@ function chaletFace(f,half,h,main,title){
     B(0,3.687,1.463,pitch+3.837,.219,4.095,'teal',0,.137)
     B(0,3.343,3.462,pitch+3.934,.371,.218,'teak')
     B(0,h-.728,.356,7.821,1.005,.311,'teak')
-    L(0,h-.721,.539,7.636,.852,title,'wood')
   }
 }
 export function chalet(api,side){
   const {x,z,angle}=annex(2,side)
   const f=localFrame(api,x,z,angle)
-  const {B,S,L,frame}=f
+  const {B,S,frame}=f
   const a=side?15:16,b=side?11:13,h=side?4.701:5.381
-  const title=side?'松林   /   阅览室':'松林   /   疗养病房'
   B(0,-.057,0,a*2+3.16,.169,b*2+3.38,'drift')
   roof(f,a,b,h,side?4.206:5.388,'teal','drift','teak',{timber:true,eaves:1.152,seam:'bronze'})
   for(const s of sides){
-    chaletFace(frame(0,s*b,s>0?0:pi),a,h,true,title)
-    chaletFace(frame(s*a,0,s*pi/2),b,h,false,title)
+    chaletFace(frame(0,s*b,s>0?0:pi),a,h,true)
+    chaletFace(frame(s*a,0,s*pi/2),b,h,false)
     for(const k of sides) {
       const u=k*(a-3.411)
       if(!side){
         const ward=frame(u,s*6.756,k*pi*.5)
         const row=(k>0?1:0)+(s>0?2:0)
-        for(let j=-1;j<=1;j++)bed(ward.frame(j*3.097,0,pi),String(row*3+j+2).padStart(2,'0'))
+        for(let j=-1;j<=1;j++)bed(ward.frame(j*3.097,0,pi))
         const x=7.738*k
         S(x,0,s*6.566,.111,2.041,6.927,'forest')
         for(let i=0;i<8;i++)B(x,1.144,s*(3.354+i*.91),.253,1.886,.11,'mint')

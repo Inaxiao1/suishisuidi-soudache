@@ -26,7 +26,7 @@ function setup(t, opts = {}) {
   const join = (i, n) => {
     const { room } = act(i, 'create', { mode: 'squad', capacity: n })
     for (let j = i + 1; j < i + n; j++) act(j, 'join', { code: room.code })
-    for (let j = i; j < i + n; j++) act(j, 'ready', { ready: true })
+    for (let j = i; j < i + n; j++) act(j, 'ready', { ready: true, revision: act(j).revision })
     return room.code
   }
   const advance = (ms) => {
@@ -100,11 +100,11 @@ test('匹配要满员且全员准备，队员可以取消，不能重复排队�
   const { act, join, advance } = setup(t)
   for (const capacity of [0, 4, 1.5, '2']) assert.throws(() => act(0, 'create', { mode: 'squad', capacity }))
   const { room } = act(0, 'create', { mode: 'squad', capacity: 2 })
-  act(0, 'ready', { ready: true })
+  act(0, 'ready', { ready: true, revision: act(0).revision })
   assert.throws(() => act(0, 'queue'))
   act(1, 'join', { code: room.code })
   assert.throws(() => act(0, 'queue'))
-  act(1, 'ready', { ready: true })
+  act(1, 'ready', { ready: true, revision: act(1).revision })
   assert.throws(() => act(1, 'queue'))
   const queued = act(0, 'queue')
   for (const op of ['ready', 'queue', 'start', 'sell', 'kit'])

@@ -87,7 +87,16 @@ export function arcadeTools(primitive){
     }
     primitive(lathe.get(kind),x,y,z,r,h,r,surface)
   }
-  return {arch,turned}
+  // An elliptical window head fills just the spandrels of the rectangular
+  // opening. A second, deeper extrusion forms the projecting stone archivolt.
+  const curve = r => t => [-.5*r*Math.cos(pi*t),r*Math.sin(pi*t)]
+  const spandrel = moulding(curve(1), t => [t-.5,1.01], 16)
+  const architrave = moulding(curve(.993),curve(1.185),16)
+  function roundHead(x,y,z,w,rise,depth,angle) {
+    primitive(spandrel,x,y,z,w,rise,depth,'sandstoneRender',angle)
+    primitive(architrave,x,y,z,w,rise,depth+.16,'firedBrick',angle)
+  }
+  return {arch,turned,roundHead}
 }
 
 export function springWater(root,flow,site=spring){

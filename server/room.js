@@ -1,16 +1,20 @@
+import { usingRifle } from '../src/simulation/weaponSlots.js'
 import { gameStats } from '../src/simulation/gameStats.js'
 import { contentVersion } from '../src/content/manifest.js'
 import { beginRun, finishRun } from '../src/application/expedition.js'
 import { newPlayer } from '../src/simulation/player.js'
+import { shotKey } from '../src/simulation/recoil.js'
 import { advanceExtraction } from '../src/simulation/extraction.js'
 import { advanceMovement, jump } from '../src/simulation/locomotion.js'
 import { advanceSearch } from '../src/simulation/loot.js'
 import { SpatialGrid } from '../src/simulation/spatial.js'
 import { INPUT_TTL, MAX_QUEUE, PROTOCOL_VERSION, isCommand, idle } from '../src/simulation/protocol.js'
 import { RAID_SECONDS, STEP, TICK_HZ } from '../src/simulation/timing.js'
-import { fallenPack, interact, registerSearch } from './inventory.js'
+import { stageGround } from './ground.js'
+import { deployedCopies, fallenPack, interact, registerSearch } from './inventory.js'
 import {
   initActions,
+  resolveLanding,
   cancelInput,
   requestAction,
   advanceActions,
@@ -30,6 +34,7 @@ export function createRoom({
   capacity = 48,
   radius = 120,
   patrols = false,
+  practice = false,
   persist,
   persistAll,
   graceTicks = TICK_HZ * 10,
@@ -38,6 +43,7 @@ export function createRoom({
   if (typeof id !== 'string' || !id || id.length > 128 || !Number.isSafeInteger(seed))
     throw Error('invalid room identity')
   if (
+    (practice && (persist || persistAll)) ||
     (persist != null && typeof persist !== 'function') ||
     (persistAll != null && (!persist || typeof persistAll !== 'function'))
   )
@@ -116,12 +122,14 @@ export function createRoom({
     if (spawn?.pitch != null) p.pitch = spawn.pitch
     initActions(p)
     p.id = actor
+    p.shotKey = shotKey(id, actor)
     p.clock = durationTicks / TICK_HZ
     p.dispatch = manifest
     const before = persist ? structuredClone(profile) : null
     beginRun(profile, p, JSON.stringify([id, actor]), map)
     const seat = {
       before,
+      deployed: deployedCopies(p),
       saving: null,
       profile,
       p,
@@ -184,7 +192,7 @@ export function createRoom({
         seat.queue.push({ ...msg })
         return 'queued'
       },
-      read: () => (live() ? snapshot(seat, state) : null),
+      read: (batch) => (live() ? snapshot(seat, state, batch) : null),
       close() {
         if (live()) stop(seat)
       },
@@ -193,7 +201,9 @@ export function createRoom({
   function end(seat, reason) {
     if (seat.report) return
     const prior = persist ? { ...seat.profile } : null
-    seat.report = finishRun(seat.profile, seat.p, reason === 'extracted')
+    seat.report = practice
+      ? { practice: true, runId: seat.p.runId, win: reason === 'extracted', found: [], value: 0 }
+      : finishRun(seat.profile, seat.p, reason === 'extracted')
     if (!seat.report) throw Error('lost ownership of active run')
     seat.report.reason = reason
     seat.report.seconds = Math.floor(state.tick / TICK_HZ)
@@ -209,6 +219,7 @@ export function createRoom({
   }
   function apply(seat, msg) {
     const { p } = seat
+    if (p.traversal && !['move', 'abandon', 'close'].includes(msg.type)) return 'denied'
     switch (msg.type) {
       case 'abandon':
         return 'ok'
@@ -219,11 +230,17 @@ export function createRoom({
         if (msg.pitch !== undefined) p.pitch = msg.pitch
         return 'ok'
       case 'module':
-        if (p.slot || !p.gear?.weapon || !gameStats(p.gear).hasModule) return 'denied'
+        if (!usingRifle(p) || !gameStats(p.gear, false, p.slot).hasModule) return 'denied'
         p.moduleOn = msg.active
         return 'ok'
       case 'jump':
-        return jump(p) ? 'ok' : 'denied'
+        if (!jump(p, solids)) return 'denied'
+        if (p.traversal) {
+          cancelInput(p)
+          seat.focus = null
+          p.actionTick = state.tick
+        }
+        return 'ok'
       case 'slide':
       case 'switch':
       case 'fire':
@@ -239,15 +256,25 @@ export function createRoom({
         return 'ok'
       default: {
         const focus = seat.focus
-        const applyInteraction = () => interact(seat, msg, byId, solids, state.tick)
+        let publish
+        const prepare = item => {
+          publish = stageGround(p, item, state.crates, solids, world.inside)
+          return !!publish
+        }
+        const applyInteraction = () => interact(seat, msg, byId, solids, state.tick, prepare)
         const status = persist
           ? checkpointInteraction(seat, msg, byId, persist, applyInteraction)
           : applyInteraction()
+        // Ground loot becomes visible only once the inventory write succeeds.
+        if (publish && status === 'ok') {
+          const pile = publish(addDrop)
+          if (!focus || focus.loose) seat.focus = pile
+        }
         if (msg.type === 'open' && status === 'ok') {
           cancelInput(p)
           p.actionTick = state.tick
         }
-        if (msg.type === 'take' && focus?.dynamic && !focus.contents.length) {
+        if (status === 'ok' && focus?.dynamic && !focus.contents.length) {
           byId.delete(focus.id)
           state.crates.remove(focus)
         }
@@ -273,7 +300,7 @@ export function createRoom({
     advanceActions(p)
     const input = state.tick < seat.inputUntil ? seat.input : idle
     const crouch = input.crouch || p.slide > 0
-    const canAim = !!input.aim && !p.slot && !p.reload && !p.switching && !p.heal && !p.slide
+    const canAim = !!input.aim && p.slot !== 1 && !p.reload && !p.switching && !p.heal && !p.slide
     const run =
       input.run &&
       input.dz > 0 &&
@@ -285,6 +312,7 @@ export function createRoom({
       p.stamina > (p.sprint > 0.75 ? 0 : 12)
     const x = p.x,
       z = p.z
+    const previousY = p.y
     advanceMovement(p, solids, STEP, {
       dx: input.dx,
       dz: input.dz,
@@ -292,9 +320,11 @@ export function createRoom({
       crouch,
       canAim,
       hold: !!input.hold,
+      lean: input.lean ?? 0,
       slideDir: p.slideDir,
       firing: !!p.request,
     })
+    resolveLanding(p, state.tick, previousY)
     if (!world.inside(p.x, p.z)) {
       p.x = x
       p.z = z

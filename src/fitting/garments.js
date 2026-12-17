@@ -100,7 +100,7 @@ function caseModel(g, m) {
   }
   box(g, 0, -0.035, 0.204, 0.12, 0.024, 0.02, m.buckle, 0.006)
   box(g, 0, 0.106, 0.066, 0.113, 0.004, 0.038, frame)
-  label(g, 0.002, 0.109, 0.065, 0.092, 0.019, 'S W  /  17', '#d5d2bf', null, 0, true)
+  label(g, 0.002, 0.109, 0.065, 0.092, 0.019, 'S W  · 17', '#d5d2bf', null, 0, true)
 }
 const orient = {
   safe: [0.59, -0.67, -0.11],

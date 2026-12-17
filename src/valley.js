@@ -1,6 +1,6 @@
 import { roadDistance, trails } from './roads.js'
 export { roadDistance, trails }
-import { ford, lookouts } from './gorge.js'
+import { lookouts } from './gorge.js'
 import { inlet, landing, inPort } from './coast.js'
 // Coordinates in metres. The square is the survey extent, not a collision wall.
 export const limits = { x: 550, z: 550 }
@@ -114,13 +114,20 @@ export const outerEntries = [
   { x: 288, z: -124, yaw: 0, pitch: 0.115, name: '望泉庭院', note: '近枫溪小镇' },
   { x: 57, z: -354, yaw: 0, pitch: 0.098, name: '松林温泉', note: '近疗养院' },
 ]
+// Keep the pads in the same registry used by terrain grading and verge placement.
+// A, B and D are the outer roads. C, E and the seasonal sites have conditions.
 export const outerExits = [
+  { id: 'A', x: -481, z: -49, name: '西峡公路' },
+  { id: 'B', x: 459, z: -110, name: '东岸货闸' },
+  { id: 'C', x: -90, z: -447, name: '北林接驳', mode: 'pass' },
+  { id: 'D', x: -254, z: 229, name: '南线列车' },
+  { id: 'E', x: 0, z: 188, base: -6, name: '地下升降台', mode: 'power' },
   { id: 'F', mode: 'shift', x: -490, z: -209, name: '采石公路' },
   { id: 'G', mode: 'shift', x: 118, z: -458, name: '北岭隧道' },
   { id: 'H', mode: 'light', x: 471, z: 313, name: '南湾驿站' },
   landing,
 ]
-// One bridge behind the spillway, four irregular crossings on the western branch.
+// One bridge behind the spillway, five crossings on the western branch.
 export const channels = [
   {
     rows: [
@@ -158,12 +165,12 @@ export const channels = [
       [218, -252, -217],
       [256, -244, -235],
     ],
-    ford,
     cuts: [
       [-267, -256],
       [-104, -90],
       [54, 66],
       [157, 168],
+      [13, 19],
     ],
   },
   inlet,
@@ -177,6 +184,18 @@ export function channelAt(rows, z) {
     const u = (z - a) / (b - a)
     return [l + u * (x - l), r + u * (t - r)]
   }
+}
+// The decking extends six metres into either approach. Keep its footprint
+// in one place for both the bridge builder and vegetation scatter.
+export const branchDecks = channels[1].cuts.map(([a, b]) => {
+  const z = (a + b) / 2
+  const [left, right] = channelAt(channels[1].rows, z)
+  return { x: (left + right) / 2, z, length: right - left + 12, width: b - a }
+})
+export function onBranchDeck(x, z, pad) {
+  for (const deck of branchDecks)
+    if (Math.abs(z - deck.z) < deck.width * 0.5 + pad && Math.abs(x - deck.x) < deck.length * 0.5 + pad) return true
+  return false
 }
 export function inside(x, z) {
   let ok = false
@@ -344,11 +363,4 @@ export function annex(i, side) {
     return [x + u * c + v * h, z - u * h + v * c]
   }
   return { x, z, c, h, angle, point }
-}
-
-export function wading(p) {
-  const { rows, ford } = channels[1]
-  if (p.z < ford[0] || p.z >= ford[1] || p.y > 0.14) return false
-  const [l, r] = channelAt(rows, p.z)
-  return p.x > l && p.x < r
 }

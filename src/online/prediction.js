@@ -12,10 +12,13 @@ const physics = [
   'vz',
   'height',
   'ground',
+  'traversal',
   'crouch',
   'sprint',
   'stamina',
   'glide',
+  'roll',
+  'strafe',
   'slide',
   'aim',
   'aimPhase',
@@ -41,7 +44,7 @@ export function createPrediction(p, solids, slideDir) {
     if (history.length > historyLimit) history.shift()
   }
   function impulse(seq, key) {
-    if (seq) impulses.push({ seq, key, tick: tick + 1, dir: { x: slideDir.x, z: slideDir.z } })
+    if (seq) impulses.push({ seq, key, yaw: p.yaw, tick: tick + 1, dir: { x: slideDir.x, z: slideDir.z } })
   }
   function accept({ self, ack, tick: serverTick }, reset = false) {
     if (!reset && serverTick < confirmed) return
@@ -58,14 +61,16 @@ export function createPrediction(p, solids, slideDir) {
     history = history.filter((frame) => frame.tick > serverTick)
     impulses = impulses.filter((action) => action.seq > ack)
     const state = { ...p }
-    for (const k of physics) if (self[k]!==undefined) state[k] = self[k]
+    for (const k of physics) if (self[k] !== undefined) state[k] = self[k]
     const direction = { ...self.slideDir }
     let index = 0
     function applyUntil(step) {
       while (index < impulses.length && impulses[index].tick <= step) {
         const event = impulses[index++]
-        if (event.key === 'jump') jump(state)
-        else if (event.key === 'slide' && !state.slide && state.ground) {
+        if (event.key === 'jump') {
+          state.yaw = event.yaw
+          jump(state, solids)
+        } else if (event.key === 'slide' && !state.slide && state.ground) {
           state.slide = 0.71
           state.stamina -= 17
           Object.assign(direction, event.dir)

@@ -8,15 +8,15 @@ const pi=Math.PI, sides=[-1,1]
 // Each pair shares a destination but handles different parts of its work.
 // The color of the exposed steel and the entry band carries between bays.
 const programs={
-  '71':['采样分拣','机修棚','cement','sunset','steel','rust'],
-  '72':['遥测阵列','值班中心','ivory','paint','teal','blue'],
-  '74':['传动检修','电控间','ivory','safety','aluminum','gold'],
-  '75':['增压车间','净水实验室','slab','paint','pearl','blue'],
-  '76':['原料仓','装袋线','sage','sunset','steel','rust'],
-  '77':['长途候车室','行包提取','ivory','paint','pearl','blue'],
-  '80':['灌装车间','滤油间','slab','forest','teal','green'],
-  '81':['货运分拨','轮胎库','slab','safety','teal','gold'],
-  '82':['线路机房','备件库','sandstone','teal','forest','teal'],
+  '71':['cement','sunset','steel'],
+  '72':['ivory','paint','teal'],
+  '74':['ivory','safety','aluminum'],
+  '75':['slab','paint','pearl'],
+  '76':['sage','sunset','steel'],
+  '77':['ivory','paint','pearl'],
+  '80':['slab','forest','teal'],
+  '81':['slab','safety','teal'],
+  '82':['sandstone','teal','forest'],
 }
 function rack(f,type,small=false) {
   const {S,B}=f
@@ -41,8 +41,8 @@ function rack(f,type,small=false) {
     }
   }
 }
-function network(f,label,trim){
-  const {B,S,L}=f
+function network(f,trim){
+  const {B,S}=f
   for(let j=-1;j<=1;j++){
     const x=j*1.031
     S(x,0,0,1,2.371,1.19,'steel')
@@ -57,7 +57,6 @@ function network(f,label,trim){
     B(x,2.371,0,1.039,.153,1.276,trim)
   }
   B(0,2.575,0,2.512,.588,.837,'teal')
-  L(0,2.563,.433,2.408,.444,label,'teal')
 }
 function machineryBench(f,id,trim){
   const {S,B,C,tire}=f
@@ -107,7 +106,7 @@ function machineryBench(f,id,trim){
   for(let j=-3;j<=3;j++)C(j*.357,2.129,0,1.037,.174,j%3?'aluminum':trim,'x')
 }
 function waitingRoom(f,side){
-  const {B,S,frame,L}=f
+  const {B,S,frame}=f
   for(const s of sides){
     if(!side) {
       for(let n=0;n<4;n++){
@@ -134,18 +133,16 @@ function waitingRoom(f,side){
         t.B(j*1.334,1.394,0,.139,.451,.077,'steel')
         t.B(j*1.334,1.706,0,.914,.547,.103,'black')
         t.B(j*1.334,1.713,.058,.874,.491,.023,'screen')
-        t.L(j*1.334,1.712,.076,.808,.212,side?'BAG  /  17':'SOUTH  BAY','blue')
       }
       t.B(0,2.791,0,5.613,.729,.315,'paint')
-      t.L(0,2.786,.169,4.588,.62,side?'行李服务   /   77':k===1?'02    东线车队':'01    海角码头','blue')
       for(const j of sides)t.B(j*2.474,1.871,0,.115,1.706,.13,'steel')
     }
     B(s*3.8,.045,0,.109,.024,side?21:25,'gold')
   }
 }
 function frontWall(f,opts) {
-  const {a,h,title,id,side,skin,accent,sign,timber=false}=opts
-  const {B,S,C,L,frame}=f
+  const {a,h,id,side,skin,accent,timber=false}=opts
+  const {B,S,C,frame}=f
   const terminal=id==='77',lab=id==='72'||id==='82'
   const door=terminal?4.91:3.307
   const clear=side?3.117:terminal?3.892:4.532
@@ -165,16 +162,12 @@ function frontWall(f,opts) {
     const mid=(door+open/2)*s
     B(mid,lintel-.046,0,open,.15,.573,trim)
     B(mid,bottom+.043,0,open,.112,.61,trim)
-    if(lab||terminal) {
-      S(mid,bottom,0,open,(lintel-bottom)*.376,.104,'glass')
-      B(mid,bottom+(lintel-bottom)*.376,0,open,.092,.171,'steel')
-    }
+    const cap=Math.max(bottom+1.58,lintel-.49)
+    S(mid,cap,0,open,lintel-cap,.104,'glass','pane')
+    B(mid,cap+.035,0,open,.076,.171,'steel')
     for(let j=0;j<=4;j++){
       const u=s*(door+open*j/4)
-      B(u,(bottom+lintel)*.5,0,.087,lintel-bottom,.207,trim)
-    }
-    if(!terminal&&side){
-      for(let j=0;j<7;j++)B(mid,lintel-.111-j*.113,.18,open,.072,.311,trim,0,-.326)
+      B(u,(cap+lintel)*.5,0,.087,lintel-cap,.207,trim)
     }
     for(const p of [a-.107,door+.083]){
       B(s*p,h*.499,0,.268,h,.498,trim)
@@ -182,7 +175,6 @@ function frontWall(f,opts) {
     if(!terminal) {
       for(let j=0;j<5;j++)B(s*(door+.158),.233+j*.361,.277,.269,.177,.072,j%2?'black':'safety',0,0,s*.215)
       B(lx,2.499,.198,2.416,1.826,.12,accent)
-      L(lx,2.484,.271,2.206,1.581,id,sign)
       B(lx,3.765,.403,1.742,.111,.876,'steel')
       B(lx,3.676,.69,1.274,.106,.243,'light')
       if(!side){
@@ -206,8 +198,7 @@ function frontWall(f,opts) {
   B(0,clear+.285,d/2,w,.181,d,trim,0,.049)
   B(0,clear+.21,d,w+.136,.277,.213,accent)
   B(0,clear+.039,d*.674,w*.64,.099,.147,'light')
-  B(0,h-.566,.372,9.844,1.111,.459,accent)
-  L(0,h-.57,.62,9.54,.983,id+'   /   '+title,sign)
+  for(let j=-2;j<=2;j++) B(0,h-.56+j*.161,.296,9.523,.092,.249,accent,0,.35)
   C(door-.26,clear-.219,.446,.098,.228,'beacon')
 }
 function flank(f,b,h,side,skin,accent,id) {
@@ -229,17 +220,16 @@ function flank(f,b,h,side,skin,accent,id) {
         S(x,0,0,pitch,h0,.326,'cement')
         B(x,h0+.063,0,pitch,.125,.497,accent)
         if(!open) {
-          const mid=height*.779
+          const mid=Math.max(height*.779,h0+1.68)
           B(x,mid,0,pitch,.123,.172,'steel')
           for(const s of sides) B(x+s*pitch*.251,(height+mid)*.5,0,.078,height-mid,.124,'steel')
-          S(x,mid,0,pitch,height-mid,.087,'glass')
+          S(x,mid,0,pitch,height-mid,.087,'glass','pane')
         }
         if(id==='77')f.awning(x,height-.027,.123,pitch-.11,1.621,0,'blue',.413)
       }
     }else{
       B(x,height+.071,.796,pitch+.783,.147,1.974,'teal',0,.096)
       B(x,height-.093,.629,1.621,.102,.169,'light')
-      f.L(x,height+.626,.221,2.699,.499,'侧 门   /   '+id,'teal')
     }
     if(j)S(x-.5*pitch,0,0,.213,h,.481,'steel')
   }
@@ -249,7 +239,7 @@ export function serviceHall(api,i,side){
   const {x,z,angle}=annex(i,side)
   const f=localFrame(api,x,z,angle)
   const {B,S,frame}=f
-  const [main,sub,skin,accent,metal,sign]=programs[id]
+  const [skin,accent,metal]=programs[id]
   const terminal=id==='77'
   const lab=use==='lab'
   const a=side?15:16,b=side?11:13
@@ -259,14 +249,14 @@ export function serviceHall(api,i,side){
   roof(f,a,b,h,rise,metal,accent,'steel',{monitor:!side&&!terminal,seam:terminal?'paint':'aluminum'})
   for(const k of sides){
     const front=frame(0,b*k,k<0?pi:0)
-    frontWall(front,{a,h,title:side?sub:main,id,side,skin,accent,sign})
+    frontWall(front,{a,h,id,side,skin,accent})
     flank(frame(a*k,0,k*pi*.5),b,h,side,skin,accent,id)
     B(k*3.619,.042,0,.093,.024,2*b,'gold')
     if(terminal)continue
     const sx=k*(a-3.998)
     for(const s of sides) {
       const bay=frame(sx,s*(b-2.521),s===1?pi:0)
-      if(lab&&k===s) network(bay,'R'+id+'   /   '+(s===1?'02':'01'),accent)
+      if(lab&&k===s) network(bay,accent)
       else if(!side&&use==='power'&&s===1)louver(bay,accent)
       else if(side&&(k===s||id==='80'))machineryBench(bay,id,accent)
       else rack(bay,use,s===k||side)
@@ -274,7 +264,7 @@ export function serviceHall(api,i,side){
     if(id==='81'&&!side||id==='76'&&!side){
       boxcar(frame(k*8.224,-3.177*k,k*pi/2),k===1?'sunset':'paint','SP · '+id+'  17')
     }else if(lab) {
-      network(frame(7.378*k,3.077*k,-k*.5*pi),'R'+id+'   /   0'+(k>0?3:4),'paint')
+      network(frame(7.378*k,3.077*k,-k*.5*pi),'paint')
       const console=frame(7.714*k,-3.471*k,-k*pi*.5)
       console.S(0,0,0,4.179,.977,1.313,'teal')
       console.B(0,1.01,0,4.369,.146,1.415,'ivory')

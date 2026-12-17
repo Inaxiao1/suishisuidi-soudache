@@ -1,7 +1,6 @@
 import { solidShelves } from './shelves.js'
 // The western arm connects the pump road to the foothills. The towpath
-// crosses under the caprock. Only the shallow riffle is a walkable ford.
-export const ford = [9, 23]
+// crosses under the caprock. The old ford is spanned by a timber bridge.
 export const falls = { x: -247.4, z: -42 }
 export const lookouts = [
   [-201, 11],
@@ -65,7 +64,7 @@ export const outcrops = [
   [-197, 34, 4, 2.4],
 ]
 export function gorge(api, height) {
-  const { B, C, S, L, stair, floor, rail } = api
+  const { B, C, S, stair, floor, rail } = api
   solidShelves(api)
   for (const [x, z, w, h, d, top] of benches) {
     const base = top - h
@@ -100,7 +99,6 @@ export function gorge(api, height) {
     B(x + 2, 5.32, z - 2, 3.63, 0.12, 1.28, 'steel')
     S(x - 3.4, 0, z + 2.1, 2.4, 1.35, 2, 'wood')
     B(x, 8.12, z, 3.6, 0.14, 0.44, 'light')
-    L(x - 5.12, 4.05, z, 6.6, 1.19, 'W  /  水位观测台', 'teal', -Math.PI / 2)
     for (let j = 0; j < 20; j++)
       B(x - 4.78, 0.18 + 0.182 * j, z - 4.51, 0.14, 0.098, 0.33, j % 5 ? 'cream' : 'rust')
   }

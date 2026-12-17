@@ -142,7 +142,14 @@ export function createEquipmentCatalog(source = equipmentSource) {
       label,
       tiers: entries.map((d) => byDesign[d.id].t),
     }))
-  return freezeTree({ families, library, defaultRack, slots, grades, parts, bySlot, byDesign, primaryGroups })
+  // Permanent designs share the catalogue, but have no tradable copy or physical grid footprint.
+  // Their tier is the stable rack ID already stored in loadout presets.
+  const catalogue = { ...byDesign }
+  for (const d of library) {
+    if (d.slot !== 'melee') continue
+    catalogue[d.id] = { id: 'design-' + d.id, k: d.slot, t: d.id, name: d.title, designId: d.id, permanent: true }
+  }
+  return freezeTree({ families, library, defaultRack, slots, grades, parts, bySlot, byDesign, catalogue, primaryGroups })
 }
 
 export const equipment = createEquipmentCatalog()

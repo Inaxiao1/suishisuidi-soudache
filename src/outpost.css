@@ -25,7 +25,7 @@
   padding: 0.58em 1.08em;
   font-size: var(--small);
   color: #bde3df;
-  background: linear-gradient(90deg, #173d3ecf, #12282ed9);
+  background: linear-gradient(90deg, #103553cf, #12282ed9);
   border-bottom: 1px solid var(--line);
 }
 .loot-goal b {
@@ -111,7 +111,7 @@
   color: var(--op);
 }
 #ops .hq-wing.lit {
-  background: linear-gradient(102deg, #47dab641, #2b575570);
+  background: linear-gradient(102deg, #47acda41, #2b495770);
   border-left-color: var(--op);
   color: #e3fff9;
 }
@@ -146,7 +146,7 @@
   letter-spacing: 0.16em;
 }
 .hq-caption small {
-  color: #81e1cc;
+  color: var(--ui-accent);
 }
 .hq-bottom {
   bottom: 2.4%;
@@ -297,7 +297,7 @@
   border-bottom: 1px solid var(--line);
 }
 #ops .hq-piece.chosen {
-  background: #58ffcd1a;
+  background: var(--ui-selected);
   border-left: 2px solid var(--op);
 }
 .hq-piece small {
@@ -317,7 +317,7 @@
   padding: 0.45em 0.5em;
 }
 #ops .stash-tools .chosen {
-  background: #4bd0ae1a;
+  background: var(--ui-selected);
 }
 #stashQuery {
   user-select: text;
@@ -349,7 +349,7 @@
   background: #0b141fcf;
 }
 #ops .cell i.tag-limit.want {
-  color: #041d19;
+  color: var(--ui-ink);
   background: var(--op);
   font-weight: 800;
 }
@@ -393,7 +393,7 @@
   gap: 0.4em;
 }
 #panel .planTools [data-action^='cert'] {
-  color: #a8ffdf;
+  color: #a8e4ff;
 }
 @media (max-width: 1160px), (max-height: 700px) {
   #ops .nav {

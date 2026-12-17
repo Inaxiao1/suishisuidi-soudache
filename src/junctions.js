@@ -16,8 +16,8 @@ function separator({ C, B, S }, x, z, angle = 0) {
   S(x, 0, z, 0.358, 1.413, 0.358, null)
 }
 
-function cabin(g, tone, title) {
-  const { S, B, C, L, panel } = g
+function cabin(g, tone) {
+  const { S, B, C, panel } = g
   S(0, 0, 0, 2.81, 3.213, 4.881, null)
   B(0, 0.136, 0, 3.107, 0.249, 7.516, 'cement')
   B(0, 0.704, 0, 2.711, 1.122, 4.883, 'ivory')
@@ -41,10 +41,10 @@ function cabin(g, tone, title) {
     for (const u of sides) end.B(0.562 * u, 2.033, 0, 0.116, 1.348, 0.148, 'steel')
     end.B(0, 2.46, 0, 2.659, 0.084, 0.123, 'steel')
     end.B(0, 2.997, 0.271, 3.147, 0.762, 0.211, tone)
-    end.L(0, 2.993, 0.389, 2.853, 0.496, title, tone)
+    for (let i = -1; i <= 1; i++)
+      end.B(0, 2.993 + i * 0.141, 0.387, 2.684, 0.078, 0.125, 'steel', 0, 0.35)
     end.B(0, 2.59, 0.249, 2.286, 0.079, 0.148, 'light')
     end.B(0, 0.829, 0.112, 1.771, 0.879, 0.158, 'steel')
-    end.L(0, 0.854, 0.201, 1.67, 0.617, '慢    行', 'gold')
     for (const k of sides) separator(end, 0.965 * k, 0.816)
     B(s * 1.539, 1.892, 1.649, 0.413, 0.53, 0.462, 'teal')
     B(s * 1.596, 1.917, 1.652, 0.361, 0.31, 0.476, 'screen')
@@ -58,7 +58,7 @@ function cabin(g, tone, title) {
 }
 
 function closure(g, tone, small = false) {
-  const { B, S, C, L } = g
+  const { B, S, C } = g
   const w = small ? 3.67 : 4.97
   S(0, 0, 0, w, 2.032, 0.547, null)
   B(0, 0.282, 0, w, 0.524, 0.61, 'cement')
@@ -72,8 +72,9 @@ function closure(g, tone, small = false) {
     for (const u of [-1, 0, 1]) B((w * 0.5 - 0.117) * u, 1.279, 0, 0.115, 1.726, 0.296, 'aluminum')
     B(0, 1.981, 0, w + 0.111, 0.103, 0.286, 'steel')
     for (let j = -2; j <= 2; j++) B(0.571 * j, 0.303, s * 0.322, 0.313, 0.41, 0.05, 'safety', 0, 0, 0.361)
-    B(0, 1.296, s * 0.145, 1.859, 0.748, 0.056, 'ivory')
-    L(0, 1.293, s * 0.182, 1.745, 0.62, small ? '绕  行' : '管线检修', 'gold', s > 0 ? 0 : pi)
+    B(0, 1.296, s * 0.145, 1.859, 0.607, 0.056, 'black')
+    for (let i = -2; i <= 2; i++)
+      B(0.349 * i, 1.296, s * 0.181, 0.158, 0.569, 0.024, 'safety', 0, 0, -0.43)
     const a = (w * 0.5 - 0.16) * s
     C(a, 2.13, 0, 0.14, 0.235, 'rubber')
     C(a, 2.321, 0, 0.116, 0.187, 'lantern')
@@ -115,8 +116,8 @@ function plantedIsland(g, style) {
   palm(0, 0.866, 0, 6.69 + style * 0.571)
 }
 
-function waiting(g, station, tone) {
-  const { B, S, L } = g
+function waiting(g, tone) {
+  const { B, S } = g
   for (const s of sides) {
     S(s * 2.103, 0, 0.1, 0.181, 2.792, 0.222, 'steel')
     B(s * 2.103, 2.476, 0.18, 0.119, 0.137, 1.438, 'steel', 0, 0.632)
@@ -126,8 +127,6 @@ function waiting(g, station, tone) {
   for (let j = 0; j < 7; j++) B(0, 0.41 + j * 0.281, 0, 4.05, 0.13, 0.205, 'steel')
   B(0, 2.719, 0.186, 4.961, 0.163, 2.44, 'aluminum', 0, 0.065)
   B(0, 2.732, 1.352, 4.946, 0.345, 0.152, tone)
-  L(0, 2.746, 1.434, 4.67, 0.289, station, tone)
-  L(0, 1.482, -0.111, 3.72, 1.079, station, tone, pi)
   B(0.212, 2.534, 1.088, 2.17, 0.042, 0.183, 'light')
   S(0.542, 0, 0.497, 2.599, 0.452, 0.593, 'steel')
   for (const s of [-1, 0, 1]) {
@@ -135,23 +134,7 @@ function waiting(g, station, tone) {
     B(0.542 + s * 0.832, 0.806, 0.26, 0.713, 0.65, 0.131, 'teak', 0, -0.18)
   }
   B(-1.4, 1.207, 0.14, 1.025, 1.86, 0.065, 'linen')
-  L(-1.4, 1.889, 0.186, 0.899, 0.324, '时 刻 表', tone)
   for (let j = 0; j < 7; j++) B(-1.4, 1.632 - j * 0.165, 0.175, 0.831, 0.044, 0.047, j % 2 ? 'teal' : 'steel')
-  for (let j = 0; j < 4; j++)
-    L(
-      0.566,
-      1.944 - j * 0.27,
-      0.114,
-      2.396,
-      0.227,
-      [
-        '01  西岸       /     9:30',
-        '02  总署       /   10:00',
-        '03  南线       /   11:30',
-        '04  东湖       /   13:15',
-      ][j],
-      'teal',
-    )
 }
 
 // The trunk road remains continuous on foot. A full-span plane would
@@ -159,9 +142,9 @@ function waiting(g, station, tone) {
 export function junctions(api) {
   const at = (x, z, a = 0) => localFrame(api, x, z, a)
   const east = pi / 2
-  cabin(at(-114.69, -118), 'teal', '西 峡   /   泵 站')
-  cabin(at(0.04, -81.54), 'blue', '水 务   /   访 客')
-  cabin(at(114.91, 108.51), 'gold', '海 关   /   货 运')
+  cabin(at(-114.69, -118), 'teal')
+  cabin(at(0.04, -81.54), 'blue')
+  cabin(at(114.91, 108.51), 'gold')
   plantedIsland(at(-115, 43.72), 1)
   plantedIsland(at(115, -122.76), 2)
   plantedIsland(at(0.15, 92.43), 3)
@@ -176,10 +159,10 @@ export function junctions(api) {
   switchback(at(-124.72, 134, east), 1, 'teal')
   switchback(at(80.22, -7, east), 1, 'paint')
   switchback(at(-129.34, -7, east), 1, 'mint')
-  waiting(at(-117.48, 100, pi / 2), '南 线    /    货 站', 'mint')
-  waiting(at(73.23, 135.78, pi), '海 关    /    码 头', 'blue')
-  waiting(at(-159.43, -95.03, pi), '西 岸    /    机 车', 'rust')
-  waiting(at(33.1, 58.26), '城 南    /    商 场', 'gold')
+  waiting(at(-117.48, 100, pi / 2), 'mint')
+  waiting(at(73.23, 135.78, pi), 'blue')
+  waiting(at(-159.43, -95.03, pi), 'rust')
+  waiting(at(33.1, 58.26), 'gold')
   coach(at(-137.1, -97.23, east + 0.277), 'forest', '西峡  ⇄  车站', 'S · 0212')
   coach(at(51.91, 133.92, east - 0.271), 'sunset', '城南  ⇄  码头', 'S · 0521')
   coach(at(77.2, 60.04, east + 0.286), 'paint', '中桥  ⇄  南湾', 'S · 0972')
@@ -189,7 +172,7 @@ export function junctions(api) {
   maintenanceTruck(at(115.05, 72.53, pi - 0.449), 72, false)
   maintenanceTruck(at(139.55, -97.19, east + 0.532), 75, true)
   maintenanceTruck(at(157.57, -6.992, east - 0.483), 79, false)
-  maintenanceTruck(at(-0.27, -133.5, -0.417), 81, false)
+  maintenanceTruck(at(5.42, -145.5, -0.18), 81, false)
   maintenanceTruck(at(14.33, 134.36, east - 0.364), 86, true)
   for (const [x, z, s] of [
     [-85, -97, -1],

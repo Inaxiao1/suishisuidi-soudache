@@ -1,4 +1,6 @@
-import { cameraFov, switchView, updateZoom } from './opticView.js'
+import { poseSearchObject, updateSearchObject } from './searchObjects.js'
+import { sightFov, switchView, updateZoom } from './opticView.js'
+import { ledgeContact, traversalPose } from './simulation/traversal.js'
 import { advanceMovement, jump } from './simulation/locomotion.js'
 import {
   LOOT_RADIUS,
@@ -12,7 +14,7 @@ import {
 import { advanceExtraction } from './simulation/extraction.js'
 import { openContainer, takeLoot, useEntryPass } from './simulation/loot.js'
 import { SpatialGrid } from './simulation/spatial.js'
-import { createFrameClock } from './simulation/timing.js'
+import { createFrameClock, TICK_HZ } from './simulation/timing.js'
 import { atRegister, syncDuration, syncRegister } from './register.js'
 import { shelter, stepSurface } from './acoustics.js'
 import { removeStop } from './paths.js'
@@ -22,14 +24,15 @@ import { impacts } from './impacts.js'
 import { container, personal, remove, arrange, metadata } from './cargo.js'
 import * as T from 'three'
 import { PI, V, damp, clamp, mesh } from './render.js'
-import { advanceTrigger, inspect, pulse, sample } from './action.js'
+import { advanceTrigger, inspect, pulse, sample, SWING_SECONDS } from './action.js'
 import { wearCost, syncRack } from './kit.js'
 import { createTrialRange } from './trialRange.js'
+import { usingRifle, startSwitch, advanceSwitch, slotKeys } from './simulation/weaponSlots.js'
 import { gameStats, canRepeat } from './simulation/gameStats.js'
-import { aimOffset, createTrace, advanceTrace, losses } from './simulation/fieldEffects.js'
+import { aimOffset, sightOrigin, sightPitch, createTrace, advanceTrace, losses } from './simulation/fieldEffects.js'
 import { reloadLength, advanceReload } from './reload.js'
-import { createGestureSampler, inspectionSound } from './gesture.js'
-import { firstPerson, newGuard } from './actors.js'
+import { createGestureSampler, inspectionSound, mechanismSound } from './gesture.js'
+import { firstPerson } from './actors.js'
 import { buildings, exits } from './world.js'
 import { move, navigation, floorAt, clearLine, rayBlock, newPlayer, distance, roll, items } from './rules.js'
 
@@ -37,16 +40,13 @@ import { patrols } from './content/maps/patrols.js'
 const up = new V(0, 1, 0)
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a))
 export class Raid {
-  constructor(render, world, profile, sound, emit, { online = false } = {}) {
-    Object.assign(this, { render, world, profile, sound, emit, online })
+  constructor(render, world, profile, sound, emit) {
+    Object.assign(this, { render, world, profile, sound, emit, online: true })
     this.sampleGesture = createGestureSampler()
     this.contact = (id, level, pan) => this.sound.contact(id, level, pan, this.inside)
-    this.nav = navigation(world.solids)
+    this.nav = world.preview ? null : navigation(world.solids)
     this.view = firstPerson(render.arms, render.eye)
-    this.guards = Array.from(
-      { length: online ? 0 : patrols.length + escortLoops({ x: 0, z: 0 }).length },
-      () => newGuard(render.scene),
-    )
+    this.guards = []
     this.sparks = Array.from({ length: 40 }, () => {
       const node = mesh(
         render.scene,
@@ -73,11 +73,12 @@ export class Raid {
     this.trial = trial
     this.entry ??= 0
     const source =
-      trial && preview ? { ...this.profile, gear: { ...preview }, finish: 'graphite' } : this.profile
-    this.p = newPlayer(source, trial ? undefined : entries[this.entry])
+      trial && preview ? { ...this.profile, gear: { ...preview } } : this.profile
+    this.p = newPlayer(source, trial ? this.world.entrance : entries[this.entry])
     if (trial) {
+      this.p.shotKey = Math.floor(Math.random() * 4294967296)
       syncRack(this.p)
-      this.p.pitch = -0.063
+      this.p.pitch = this.world.entrance.pitch
     }
     if (!trial) this.p.name = entries[this.entry].name
     this.power = -1
@@ -99,6 +100,7 @@ export class Raid {
     this.world.terrain.clearSplashes?.()
     this.view.effects.reset()
     this.sound.reset?.()
+    this.stick = null
     this.pressed = new Set()
     this.time = 0
     this.strideRate = 0
@@ -136,7 +138,7 @@ export class Raid {
     this.caseIndex = new SpatialGrid(24)
     for (const c of this.crates) {
       this.caseIndex.update(c)
-      c.lid.rotation.x = c.opened ? -1.724 : 0
+      poseSearchObject(c, c.opened ? 1 : 0)
       c.led.visible = !!c.contents.length
       c.frame.visible = false
       c.tag.visible = c.shipment
@@ -181,6 +183,7 @@ export class Raid {
     if (trial) this.range = createTrialRange(this)
   }
   release() {
+    this.stick = null
     this.pressed.clear()
     this.firing = false
     this.aiming = false
@@ -220,19 +223,20 @@ export class Raid {
     }
     if (k === 'KeyG' && this.range) {
       this.traces.length = 0
-      this.ordinal = 0
       this.range.reset()
       return
     }
     if (k === 'KeyL' && !this.online) {
-      if (p.slot || !p.gear.weapon || !gameStats(p.gear).hasModule)
+      if (!usingRifle(p) || !gameStats(p.gear, false, p.slot).hasModule)
         return this.emit('info', '当前装备没有可切换的设备')
       p.moduleOn = !p.moduleOn
       this.emit('info', p.moduleOn ? '镭射已开启' : '镭射已关闭')
       return
     }
-    if (k === 'Space' && jump(p)) {
-      this.footstep(p, 0, 0.76)
+    if (p.traversal) return
+    if (k === 'Space' && jump(p, this.world.solids)) {
+      if (p.traversal) this.sound.effect('rustle')
+      else this.footstep(p, 0, 0.76)
     }
     if ((k === 'KeyC' || k === 'ControlLeft') && p.sprint > 0.63 && p.ground && p.stamina > 17) {
       p.slide = 0.71
@@ -243,7 +247,7 @@ export class Raid {
     if (k === 'KeyI' && inspect(p)) this.sound.effect('rustle')
     if (
       k === 'KeyR' &&
-      !p.slot &&
+      p.slot !== 1 &&
       p.ammo < p.magSize &&
       p.reserve > 0 &&
       !p.reload &&
@@ -255,13 +259,9 @@ export class Raid {
       p.reload = 1
     }
     if (k === 'Digit1' && !p.gear.weapon) return this.emit('info', '主武器栏为空')
-    if ((k === 'Digit1' || k === 'Digit2') && !p.switching && !p.heal && p.slot !== Number(k === 'Digit2')) {
-      p.switching = 1
-      p.reload = 0
-      p.swing = 0
-      p.wait = 0.26
-      this.sound.effect('equip')
-    }
+    if (k === 'Digit3' && !p.gear.sidearm) return this.emit('info', '手枪栏为空')
+    if (k === 'Digit4' && !p.gear.secondary) return this.emit('info', '副武器栏为空')
+    if (startSwitch(p, slotKeys.indexOf(k))) this.sound.effect('equip')
     if (k === 'KeyH' && !p.heal && !p.reload) {
       if (p.hp >= p.maxHp || p.meds <= 0) return this.emit('info', p.meds ? '生命值已满' : '没有急救包')
       p.heal = 1
@@ -295,9 +295,9 @@ export class Raid {
     let box = this.drops.find((b) => b.node && distance(b, p) < 1.25 && Math.abs(b.base - p.y) < 0.3)
     if (!box) {
       const node = this.crates[0].lid.parent.clone()
-      node.traverse((o) => {
-        if (o.isLineSegments) o.visible = false
-      })
+      // The fixed map container has become a movable drop.
+      node.matrixAutoUpdate = true
+      node.children[2].visible = false
       node.scale.setScalar(0.47)
       node.position.set(p.x, p.y + 0.02, p.z)
       this.render.scene.add(node)
@@ -369,15 +369,15 @@ export class Raid {
   movementIntent() {
     const p = this.p,
       key = (k) => (this.pressed.has(k) ? 1 : 0)
-    const dx = key('KeyD') - key('KeyA'),
-      dz = key('KeyW') - key('KeyS')
+    const dx = this.stick?.dx ?? key('KeyD') - key('KeyA'),
+      dz = this.stick?.dz ?? key('KeyW') - key('KeyS')
     const crouch = key('KeyC') || key('ControlLeft') || p.slide > 0
-    const canAim = this.aiming && !p.slot && !p.reload && !p.switching && !p.heal && !p.slide
+    const canAim = this.aiming && p.slot !== 1 && !p.reload && !p.switching && !p.heal && !p.slide
     const run =
       !this.firing &&
       !this.queued &&
       !p.fireBuffer &&
-      (key('ShiftLeft') || key('ShiftRight')) &&
+      (this.stick?.run || key('ShiftLeft') || key('ShiftRight')) &&
       dz > 0 &&
       !canAim &&
       !crouch &&
@@ -390,6 +390,7 @@ export class Raid {
       crouch,
       canAim,
       run,
+      lean: key('KeyQ') - key('KeyE'),
       hold: !!(key('ShiftLeft') || key('ShiftRight')),
       busy: this.firing || this.queued,
       firing: this.firing,
@@ -401,24 +402,20 @@ export class Raid {
       phase = p.phase,
       inspection = p.inspecting,
       { crouch, run } = intent
+    const previous = p.traversal
     if (advanceMovement(p, this.world.solids, dt, intent)) {
       this.footstep(p, 0, 1.07, true)
       this.lastStep = phase
     }
+    if (previous && p.traversal && previous.step < previous.ticks * 0.22 && p.traversal.step >= previous.ticks * 0.22)
+      this.sound.effect('step', 0, 0.47)
+    if (previous && !p.traversal && p.ground) this.footstep(p, 0, 0.65)
     this.strideRate = dt ? (p.phase - phase) / dt : 0
     inspectionSound(inspection, p, this.contact)
     if (p.phase - this.lastStep > PI && p.ground && !p.slide) {
       this.lastStep = p.phase
       this.footstep(p, 0.16 * Math.sin(p.phase * 0.5), crouch ? 0.26 : run ? 1.06 : 0.68)
     }
-    p.roll = damp(
-      p.roll,
-      (Number(this.pressed.has('KeyQ')) - Number(this.pressed.has('KeyE'))) * 0.114 -
-        p.strafe * 0.019 * (1 - 0.6 * p.aim) -
-        p.glide * 0.09,
-      11,
-      dt,
-    )
   }
   camera(dt, correction) {
     const p = this.p,
@@ -428,27 +425,36 @@ export class Raid {
     const pose = this.sampleGesture(p, this.time, this.simClock.remainder, this.strideRate, m)
     const bob = pose.bob
     const r = pose.head
+    const climb = p.traversal
+    if (climb) {
+      const t = Math.min(1, (climb.step + this.simClock.remainder * TICK_HZ) / climb.ticks)
+      const { press, knee } = traversalPose(t)
+      const high = clamp(climb.top - climb.y - 0.88, 0, 0.78)
+      const load = Math.sin(PI * clamp((t - 0.12) / 0.24, 0, 1))
+      r[0] -= (press * (0.37 - 0.31 * high) + 0.071 * load - 0.098 * knee) * m
+      r[2] += (0.066 * knee - 0.029 * press - 0.034 * load) * m
+      r[3] += (2.3 * knee - 1.4 * load) * m
+      pose.climbTime = t
+    }
     this.eyeHeight = damp(this.eyeHeight, p.y, p.ground ? 21 : 36, dt)
+    const eye = sightOrigin(p, this.world.solids)
     cam.position.set(
-      p.x + (correction?.x ?? 0),
+      eye.x + (correction?.x ?? 0),
       p.height + this.eyeHeight + Math.sin(p.phase * 2) * 0.028 * bob - 0.062 * p.land * m,
-      p.z + (correction?.z ?? 0),
+      eye.z + (correction?.z ?? 0),
     )
-    const lean = p.roll * 2.15
-    const off = new V(-lean, 0, 0).applyAxisAngle(up, p.yaw)
-    if (clearLine(cam.position, cam.position.clone().addScaledVector(off, 1.5), this.world.solids))
-      cam.position.add(off)
-    const aim = aimOffset(p)
-    const clarity = gameStats(p.gear, p.moduleOn).shake
+    const aim = aimOffset(pose)
+    const clarity = gameStats(p.gear, p.moduleOn, p.slot).shake
     cam.rotation.order = 'YXZ'
     cam.rotation.set(
-      p.pitch + aim.y + r[0] + 0.003 * bob * Math.cos(pose.phase * 2) - p.land * 0.018 * m,
+      sightPitch(p.pitch + aim.y) + r[0] + 0.003 * bob * Math.cos(pose.phase * 2) - p.land * 0.018 * m,
       p.yaw + aim.x + r[1] + Math.sin(pose.phase) * 0.0028 * bob,
-      p.roll + r[2] + Math.cos(pose.phase) * bob * 0.008 + p.shake * m,
+      p.roll + r[2] + Math.cos(pose.phase) * bob * 0.008 + pose.shake * m,
     )
     updateZoom(p, dt)
-    const f = cameraFov(
-      s.fov + p.sprint * 7 * m - p.aim * 21 + p.glide * 4 * m + p.kick * 0.79 * m * clarity + r[3],
+    const f = sightFov(
+      s.fov + p.sprint * 7 * m + p.glide * 4 * m + pose.kick * (0.79 - 0.56 * p.aim) * m * clarity + r[3],
+      p.aim,
       p.zoomRatio,
     )
     if (cam.fov !== f) {
@@ -456,11 +462,18 @@ export class Raid {
       cam.updateProjectionMatrix()
     }
     cam.updateMatrixWorld()
+    if (climb) {
+      // Project the lip into the independently rendered hand camera.
+      const grip = new V().copy(ledgeContact(climb))
+      cam.worldToLocal(grip)
+      const ratio = Math.tan(this.render.eye.fov * PI / 360) / Math.tan(cam.fov * PI / 360)
+      pose.contactPoint = grip.set(grip.x * ratio, grip.y * ratio, grip.z)
+    }
     this.world.terrain.update(p, this.time)
     const sun = this.render.sun
     const underground = clamp((-p.y - 0.5) / 4.4, 0, 1)
-    this.render.ambient.intensity = 1.086 - 0.806 * underground
-    sun.intensity = 4.36 * (1 - underground)
+    this.render.ambient.intensity = this.world.preview ? 0.42 : 1.086 - 0.806 * underground
+    sun.intensity = this.world.preview ? 0 : 4.36 * (1 - underground)
     if (Math.abs(sun.target.position.x - p.x) > 30 || Math.abs(sun.target.position.z - p.z) > 30) {
       const x = Math.round(p.x / 32) * 32,
         z = Math.round(p.z / 32) * 32
@@ -468,7 +481,7 @@ export class Raid {
       sun.position.set(x - 69, 84 + Math.max(0, p.y), z + 43.5)
       sun.shadow.needsUpdate = true
     }
-    const cover = shelter(p, buildings)
+    const cover = this.world.preview ? 1 : shelter(p, buildings)
     this.cover = cover
     this.inside = cover > 0.48
     fill.intensity = damp(fill.intensity, 3.17 - 2.32 * cover, 5, dt)
@@ -478,20 +491,20 @@ export class Raid {
       .add(fill.target.position)
     this.render.arms.environmentRotation.set(-cam.rotation.x, 1.82 - p.yaw, 0, 'XYZ')
     uniforms.smear.value.set(
-      (p.twist * 5 * clarity - p.swayX * 141) * m,
-      (p.kick * 7 * clarity - p.swayY * 170) * m,
+      (pose.twist * (5 - 3.5 * p.aim) * clarity - p.swayX * 141) * m,
+      (pose.kick * (7 - 4.5 * p.aim) * clarity - p.swayY * 170) * m,
     )
-    uniforms.exposure.value = damp(uniforms.exposure.value, 1 + 0.45 * cover, 4, dt)
-    uniforms.outdoor.value = damp(uniforms.outdoor.value, 1 - cover, 5, dt)
+    uniforms.exposure.value = this.world.preview ? 1.04 : damp(uniforms.exposure.value, 1 + 0.45 * cover, 4, dt)
+    uniforms.outdoor.value = this.world.preview ? 0 : damp(uniforms.outdoor.value, 1 - cover, 5, dt)
     this.view.update(pose, pose.viewTime)
-    const active = !pose.slot && (pose.reload || pose.inspecting || pose.inspectWeight)
+    const active = pose.slot !== 1 && (pose.reload || pose.inspecting || pose.inspectWeight)
     this.render.handMotion?.track(
       this.view.root,
       this.view.hand,
       pose.viewTime,
       active ? m * (1 - pose.aim) * pose.reloadBlend : 0,
     )
-    this.view.effects.update(p, this.time, cam)
+    this.view.effects.update(pose, pose.viewTime, cam)
   }
   impact(pos, normal = false) {
     if (normal) this.decals.place(pos)
@@ -506,10 +519,9 @@ export class Raid {
     }
   }
   attack() {
-    const p = this.p,
-      cam = this.render.cam
+    const p = this.p
     if (p.reload || p.heal || p.switching) return
-    if (!p.slot && !p.ammo) {
+    if (p.slot !== 1 && !p.ammo) {
       if (p.reserve > 0) this.command('KeyR')
       else {
         this.emit('info', '弹药耗尽 · 按 2 切换短刃')
@@ -517,10 +529,10 @@ export class Raid {
       }
       return
     }
-    const event = createTrace(p, cam.position, p, this.world.solids, ++this.ordinal)
+    const event = createTrace(p, sightOrigin(p, this.world.solids), p, this.world.solids, ++this.ordinal)
     this.traces.push(event)
     this.range?.recordShot()
-    if (!p.slot)
+    if (p.slot !== 1)
       for (const g of this.enemies) {
         if (g.health > 0 && distance(p, g) < event.stats.sound && !g.alert) {
           g.alert = 3.3
@@ -528,14 +540,14 @@ export class Raid {
           g.think = 0
         }
       }
-    if (p.slot) {
+    if (p.slot === 1) {
       p.swing = 1
       p.wait = 0.55
       this.sound.effect('slash')
     } else {
       p.ammo--
-      pulse(p, this.time)
-      this.sound.fire(this.inside, p.burst, p.gear, p.moduleOn)
+      pulse(p, this.time, this.ordinal)
+      this.sound.fire(this.inside, p.burst, p.gear, p.moduleOn, p.slot)
     }
   }
   updateTraces(dt) {
@@ -577,7 +589,7 @@ export class Raid {
       p.kills++
       this.emit('checkpoint')
       target.flash = 0
-      this.emit('info', (head ? '精准命中' : '击败巡逻员') + '   /   ' + Math.round(nearest) + ' m')
+      this.emit('info', (head ? '精准命中' : '击败巡逻员') + ' · ' + Math.round(nearest) + ' m')
       const drop = {
         x: target.x,
         z: target.z,
@@ -612,7 +624,7 @@ export class Raid {
       const seeing =
         range < (g.alert ? 36 : 23 - p.crouch * 5) &&
         (Math.abs(wrap(bearing - g.facing)) < 1.17 || range < (p.sprint > 0.5 ? 15 : 7) || g.alert > 0) &&
-        clearLine(origin, cam.position, boxes)
+        clearLine(origin, cam.position, boxes, true)
       g.hit = Math.max(0, g.hit - dt)
       g.flash = Math.max(0, g.flash - dt)
       g.think -= dt
@@ -675,17 +687,14 @@ export class Raid {
   step(dt) {
     const p = this.p
     this.time += dt
+    mechanismSound(p,this.time,dt,this.contact)
     if (!this.trial) p.clock = Math.max(0, p.clock - dt)
     for (const name of ['pain', 'hit']) p[name] = Math.max(0, p[name] - dt)
     p.swayX = damp(p.swayX, 0, 11, dt)
     p.swayY = damp(p.swayY, 0, 11, dt)
     sample(p, this.time)
-    p.swing = Math.max(0, p.swing - dt / 0.42)
-    if (p.switching) {
-      const prev = p.switching
-      p.switching = Math.max(0, prev - dt / 0.34)
-      if (prev > 0.5 && p.switching <= 0.5) p.slot = 1 - p.slot
-    }
+    p.swing = Math.max(0, p.swing - dt / SWING_SECONDS)
+    advanceSwitch(p, dt)
     if (advanceReload(p, dt, this.contact)) {
       const count = Math.min(p.magSize - p.ammo, p.reserve)
       p.ammo += count
@@ -803,9 +812,8 @@ export class Raid {
       box.trunk.visible =
         distance(box, this.p) < 78 && Math.abs(this.p.y - box.base) < 40 && (this.p.y > -4 || box.base < 0)
       if (!box.trunk.visible) continue
-      box.lid.rotation.x = damp(box.lid.rotation.x, box.opened ? -1.724 : 0, 10, dt)
+      updateSearchObject(box, dt)
       box.frame.visible = box === this.near && hasLoot(box)
-      if (box.frame.visible) box.frame.material.opacity = 0.63 + 0.27 * Math.sin(4 * this.time)
       if (box.reader) {
         const signed = this.p.inspections?.includes(box.desk)
         box.reader.emissive.setHex(signed ? 0x29fb9c : 0xffa232)

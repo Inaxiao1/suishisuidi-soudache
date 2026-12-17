@@ -8,14 +8,15 @@ import { spillwayWorld } from '../server/map.js'
 import { loadProfile } from '../src/application/profile.js'
 import { TICK_HZ, RAID_SECONDS } from '../src/simulation/timing.js'
 import { command } from '../src/simulation/protocol.js'
-import { encodeFrame } from '../src/simulation/replication.js'
+import { PUBLICATION_TICKS, publicationBatch, publicationPhase } from '../server/view.js'
+import { serializeFrame } from '../src/simulation/replication.js'
 const world = spillwayWorld()
 const id = 'duration'
 const room = createRoom({ id, world, seed: 40 })
 const actors = planSpawns(world, 48, { spread: true }).map(({ entry, spawn }, i) => {
   const profile = loadProfile().profile
   const peer = room.admit('agent-' + i, profile, entry, spawn)
-  return { profile, peer, previous: null, seq: 0 }
+  return { profile, peer, previous: peer.read(), seq: 0, phase: publicationPhase(i, 48) }
 })
 const total = TICK_HZ * RAID_SECONDS,
   times = new Float64Array(total)
@@ -36,14 +37,15 @@ for (let i = 0; i < total; i++) {
       commands++
     }
   room.step()
-  if (room.tick % 4 === 0)
-    for (const a of actors) {
-      const current = a.peer.read()
-      const packet = encodeFrame(a.previous, current)
-      bytes += Buffer.byteLength(JSON.stringify(packet))
-      frames++
-      a.previous = current
-    }
+  const batch = publicationBatch()
+  for (const a of actors) {
+    if (room.tick % PUBLICATION_TICKS !== a.phase && room.tick !== total) continue
+    const current = a.peer.read(batch)
+    const packet = serializeFrame(a.previous, current, batch.edits, true)
+    bytes += Buffer.byteLength(packet.data)
+    frames++
+    a.previous = current
+  }
   times[i] = performance.now() - t
 }
 const seconds = (performance.now() - start) / 1000

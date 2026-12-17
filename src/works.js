@@ -1,15 +1,19 @@
+import { batchCells, fixTransform, visibilityRanges } from './staticScene.js'
+import { officeDetail } from './officeDetail.js'
 import { reliefTable } from './reliefTable.js'
 import { galleryLight } from './galleryLight.js'
 import { yardFinish, yardMarks } from './yard.js'
 import { waterCourt } from './canalDistrict.js'
 import { towerFaces } from './northWorks.js'
 import { groundSurvey } from './grounds.js'
+import { officeSurfaces, leafMesh } from './officeSurfaces.js'
 import { lining, slabGeometry } from './lining.js'
 import { catchMesh } from './fishery.js'
 import { campfires } from './hearth.js'
 import { splashes } from './wake.js'
 import { signs } from './signage.js'
 import { thermalBath } from './pond.js'
+import { civicSurfaces } from './civicSurfaces.js'
 import { enamel } from './enamel.js'
 import { machinery } from './machinery.js'
 import { ecology } from './ecology.js'
@@ -30,8 +34,7 @@ import { blocks, shafts } from './basin.js'
 export function expand(scene, arch, props, add, solids, palette) {
   const sky = group(scene),
     below = group(scene),
-    structures = [],
-    fine = []
+    ranges = visibilityRanges()
   const unit = new T.BoxGeometry(),
     rod = new T.CylinderGeometry(0.5, 0.5, 1, 16)
   const drum = new T.CylinderGeometry(0.5, 0.5, 1, 40)
@@ -46,8 +49,11 @@ export function expand(scene, arch, props, add, solids, palette) {
   let survey = groundSurvey()
   const gallery = galleryLight()
   const finishSlabs = lining(palette.noise)
+  const civic = civicSurfaces(palette)
   const paints = {
+    ...civic,
     ...palette,
+    ...officeSurfaces(),
     interior: finishSlabs.material,
     mosaic: mosaic(),
     scales: mat(0xffffff, 0.48, 0.312, { vertexColors: true, side: T.DoubleSide }),
@@ -131,6 +137,7 @@ export function expand(scene, arch, props, add, solids, palette) {
   // on the ground, including outside the moving directional shadow frustum.
   const contact = { value: null }
   function bake() {
+    scene.userData.rooms?.bake()
     gallery.bake(solids)
     finishSlabs.bake(solids)
     const dim = 2048
@@ -182,9 +189,10 @@ export function expand(scene, arch, props, add, solids, palette) {
   }
   const marks = yardMarks()
   const cubeMats = enamel(paints, palette.noise)
+  for (const material of Object.values(civic)) cubeMats.set(material, material)
   function finish(m) {
     if (cubeMats.has(m)) return cubeMats.get(m)
-    if (!m.map) return m
+    if (!m.map || m.isMeshBasicMaterial) return m
     const p = m.clone(),
       tile = m.userData.tile || 3
     const ground = m === palette.gravel || m === palette.road || m === palette.floor || m === palette.pavers
@@ -250,6 +258,7 @@ export function expand(scene, arch, props, add, solids, palette) {
     return p
   }
   function primitive(geo, x, y, z, w, h, d, t, rot = 0, rx = 0, rz = 0) {
+    scene.userData.rooms?.register(t, x, y, z, w, d)
     const m = paints[t]
     if (!m) throw new Error('Unknown surface ' + t)
     if (
@@ -265,7 +274,7 @@ export function expand(scene, arch, props, add, solids, palette) {
     const underground = y < -0.42 && y + h / 2 < 0.1 && t !== 'water' && z < 465
     const cap = y === -0.214 && t === 'gravel'
     const small = m === paints.scales || (Math.max(w, h, d) < 3.6 && Math.min(w, h, d) < 0.19)
-    const cell = small ? 48 : 112
+    const cell = small ? 42 : 78
     const key = [Math.floor(x / cell), Math.floor(z / cell), small, underground, cap, geo.id, m.id].join('/')
     if (!batches.has(key)) batches.set(key, { geo, m, list: [], small, underground, cap })
     cursor.position.set(x, y, z)
@@ -274,6 +283,7 @@ export function expand(scene, arch, props, add, solids, palette) {
     cursor.updateMatrix()
     batches.get(key).list.push(cursor.matrix.clone())
   }
+  const blade = leafMesh()
   const B = (...v) => primitive(unit, ...v)
   const rounded = new RoundedBoxGeometry(1, 1, 1, 1, 0.079)
   const funnel = (x, y, z, r, h, m) => primitive(cone, x, y, z, 2 * r, h, 2 * r, m)
@@ -372,7 +382,9 @@ export function expand(scene, arch, props, add, solids, palette) {
   }
   const { scan, tree, grass, stone, scans, tufts } = ecology(plants, firs)
   let updateBath
+  const furniture = officeDetail(scene, paints)
   const api = {
+    furniture,
     table: () => reliefTable(below, api),
     hearth: coals.hearth,
     fish: (x, y, z, len, angle) => primitive(fishGeo, x, y, z, len, len, len, 'scales', angle),
@@ -381,6 +393,7 @@ export function expand(scene, arch, props, add, solids, palette) {
     },
     runner: machines.runner,
     panel,
+    leaf: (...v) => primitive(blade, ...v),
     tire,
     funnel,
     gable,
@@ -419,6 +432,20 @@ export function expand(scene, arch, props, add, solids, palette) {
   const updateFirs = firs.finish()
   // The reverse faces of the surface slab form the ceiling of B1.
   const ceiling = group(scene)
+  // Swap only the profile of repeated round parts. Keep every instance,
+  // its transform, and its original conservative bound in both modes.
+  const simpler = new Map([
+    [rod, new T.CylinderGeometry(0.5, 0.5, 1, 8)],
+    [drum, new T.CylinderGeometry(0.5, 0.5, 1, 12)],
+    [coping, new T.CylinderGeometry(0.5, 0.5, 1, 24)],
+    [tube, new T.TorusGeometry(1, 0.218, 5, 16)],
+    [cone, new T.CylinderGeometry(0.5, 0.119, 1, 10)],
+    [rounded, unit],
+  ])
+  const profiles = []
+  const city = group(sky)
+  const packed = group(sky)
+  packed.visible = false
   for (const { geo, m, list, small, underground, cap } of batches.values()) {
     const obj = new T.InstancedMesh(
       m === paints.interior ? slabGeometry(geo, list) : geo,
@@ -429,32 +456,61 @@ export function expand(scene, arch, props, add, solids, palette) {
     obj.castShadow = !small && !underground && !m.transparent && !m.isMeshBasicMaterial
     obj.receiveShadow = true
     obj.computeBoundingSphere()
-    ;(cap ? ceiling : underground ? below : sky).add(obj)
-    if (small) {
-      obj.layers.set(1)
-      fine.push(obj)
-    } else if (!underground && !cap) {
-      structures.push(obj)
-    }
+    if (simpler.has(obj.geometry)) profiles.push([obj, obj.geometry, simpler.get(obj.geometry)])
+    ;(cap ? ceiling : underground ? below : obj.material.transparent ? sky : city).add(obj)
+    fixTransform(obj)
+    if (small) obj.layers.set(1)
+    if (small || (!underground && !cap))
+      ranges.add(obj, obj.boundingSphere.radius + (small ? 58 : 363))
   }
+  for (const root of [sky, city, packed, below, ceiling, range.root]) fixTransform(root)
+  // Terrain instances change detail levels but have fixed local transforms.
+  // Keep articulated props and the water surface on their normal update path.
+  for (const part of range.root.children) {
+    if (part.isInstancedMesh) fixTransform(part)
+    else if (part.isGroup && part.children.length && part.children.every((o) => o.isInstancedMesh))
+      part.traverse(fixTransform)
+  }
+  furniture.finish()
   boards.finish(scene)
   // Reuse two local lights; the number of shader lights stays constant.
   const strip = new T.PointLight(0x91e7ff, 0, 12, 1.9),
     edge = new T.PointLight(0xffb875, 0, 10, 1.8)
   scene.add(strip, edge)
+  const sun = scene.children.find((o) => o.isDirectionalLight)
+  const submitCells = batchCells(city.children, packed)
+  city.removeFromParent()
+  packed.visible = true
+  // The camera and sun matrices are current here, before Three builds its
+  // render list. On shadow refresh include casters behind the player too.
+  scene.onBeforeRender = (renderer, scene, camera) => {
+    // The nested water pass draws layer zero of the same visible batches.
+    // Never replace the main camera's pending instance buffers mid-draw.
+    if (!sky.visible || scene.userData.reflecting) return
+    const shadow = sun?.shadow.needsUpdate ? sun.shadow : null
+    shadow?.updateMatrices(sun)
+    submitCells(camera, shadow?.getFrustum())
+  }
+  let previousQuality
   function update(p, time = 0) {
+    const compact = scene.userData.lowQuality
+    if (compact !== previousQuality) {
+      for (const [obj, full, light] of profiles) obj.geometry = compact ? light : full
+      previousQuality = compact
+    }
+    furniture.update(p)
     flow.value = time
     scene.userData.skyClock.value = time
-    range.updateForest(p)
+    range.updateForest(p, compact)
     footprints.update()
-    banks(p)
+    banks(p, compact)
     updateFerry(p, time)
     machines.update(p, time)
     for (const { hand, period } of hands)
       hand.rotation.z = (-Math.PI * 2 * (9 * 3600 - (p.clock ?? 1200))) / period
-    updateGarden(p)
+    updateGarden(p, compact)
     updateSails(p)
-    updateFirs(p)
+    updateFirs(p, compact)
     updateFountains(p)
     updateCourt(p)
     updateBath?.(p)
@@ -476,7 +532,6 @@ export function expand(scene, arch, props, add, solids, palette) {
     scene.environmentIntensity = 0.39 - 0.35 * mix
     if (sky.visible !== data.surfaceVisible) {
       data.surfaceVisible = sky.visible
-      const sun = scene.children.find((o) => o.isDirectionalLight)
       if (sun) sun.shadow.needsUpdate = true
     }
     strip.position.set(p.x, p.y + 2.75, p.z)
@@ -484,14 +539,7 @@ export function expand(scene, arch, props, add, solids, palette) {
     edge.position.set(p.x - 4 * Math.sin(p.yaw), p.y + 2.7, p.z - 4 * Math.cos(p.yaw))
     edge.intensity = low ? 6.3 : 1.6
     coals.update(p, edge)
-    for (const o of fine) {
-      const sphere = o.boundingSphere
-      o.visible = Math.hypot(sphere.center.x - p.x, sphere.center.z - p.z) < 58 + sphere.radius
-    }
-    for (const o of structures) {
-      const { center, radius } = o.boundingSphere
-      o.visible = (center.x - p.x) ** 2 + (center.z - p.z) ** 2 < (363 + radius) ** 2
-    }
+    ranges.update(p)
     below.visible = low || bySteps || Math.abs(Math.abs(p.x) - 65) < 58 || Math.abs(p.z + 63) < 60
   }
   return { ...data, update, bake, splash: footprints.emit, clearSplashes: footprints.reset }

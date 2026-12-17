@@ -2,7 +2,7 @@ import { inlet } from './coast.js'
 
 // The passenger walk joins the service finger at its far end. Both routes
 // meet the same departure circle. No special movement code on the pier.
-export function harbourside({ S, B, C, L, rail, palm }) {
+export function harbourside({ S, B, C, rail, palm }) {
   const pi = Math.PI
   const timber='teak', red='coral'
   const guard=(x1,z1,x2,z2)=>{
@@ -108,7 +108,6 @@ export function harbourside({ S, B, C, L, rail, palm }) {
   crate(349.53,494,1.57,2.05,1.1)
   crate(362.85,504.2,2,1.14,1.37)
   crate(366.1,514.73,1.18,1.5,.88)
-  L(351,2.61,492.92,4.74,.63,'02   /   维修泊位','teal',pi)
   for (const z of [480.8,484.79]){
     for(const x of [347,356,364.4]){
       S(x,0,z,.24,3.9,.24,'teal')
@@ -135,8 +134,6 @@ export function harbourside({ S, B, C, L, rail, palm }) {
     B(349.66,1.79,z,4.78,1.49,.07,'glass')
     for(let i=0;i<4;i++)B(347.38+1.52*i,1.78,z+.061*s,.065,1.51,.07,'cream')
     B(349.66,1.02,z+.12*s,4.82,.128,.43,'cream')
-    L(349.66,2.99,z+.06*s,4.72,.61,'船 票   /   TICKETS','teal',s<0?pi:0)
-    L(357.87,3.83,482.83+4*s,11.6,1.17,'海 角  客 运 港     /    PIER  17','teal',s<0?pi:0)
   }
   for(const x of [356.7,362.3]) bench(x,483.6)
   // The numbered gantry frames the approach. Keep the direction board
@@ -151,8 +148,6 @@ export function harbourside({ S, B, C, L, rail, palm }) {
   B(372,4.69,486,9.48,1.31,.74,'teal')
   B(372,3.64,486,6.57,1.07,.63,'black')
   B(372,5.47,486,9.72,.17,1.6,'cream')
-  L(372,4.66,485.6,9.29,1.21,'J    /    海角码头    ↓','green',pi)
-  L(372,4.66,486.4,9.29,1.21,'↑    南湾客运站    /   77','blue')
   for(const z of [488.8,501.2]){
     for(const d of [-1,1])B(372+d*.54,.028,z,1.46,.024,.24,'cream',d*.55)
   }
@@ -170,7 +165,6 @@ export function harbourside({ S, B, C, L, rail, palm }) {
   for(const s of [-1,1]) {
     const z=479.68+5.82*s
     B(390,5.35,z,15.53,.66,.24,'cream')
-    L(390,5.32,z+.14*s,6,.76,'B   /   快件转运','rust',s<0?pi:0)
   }
   for(let i=0;i<5;i++){
     const x=385.5+(i%2)*2.44,z=477+Math.floor(i/2)*2.68

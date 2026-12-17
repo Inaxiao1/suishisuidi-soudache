@@ -133,7 +133,7 @@ test('目标追踪依次显示地点、登记状态与材料进度，试用、�
   put(q, { relay: 1 })
   assert.ok(storeLoot(next, 'relay'))
   assert.ok(goalText(q, next).includes(items.relay[0]))
-  assert.match(goalText(q, next), /2\s*\/\s*3/)
+  assert.match(goalText(q, next), /控制继电器 还缺 1/)
   put(q, { relay: 1 })
   assert.match(goalText(q, next), /齐备/)
   q.goal = null

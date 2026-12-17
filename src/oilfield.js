@@ -7,7 +7,7 @@ const sides = [-1, 1],
 // The gantry sits above the truck lane. Feet are confined to the two
 // verges and the loading yard, with the central bay spanning the road.
 function pipeBridge(f) {
-  const { B, C, S, L } = f
+  const { B, C, S } = f
   const start = -4,
     end = 35,
     width = end - start,
@@ -54,7 +54,6 @@ function pipeBridge(f) {
   }
   for (const s of sides) {
     B(18, 6.666, s * 1.801, 5.27, 1.121, 0.143, 'teal')
-    L(18, 6.658, s * 1.887, 5.12, 0.917, '80    /    限高 5 m', 'green', s < 0 ? pi : 0)
   }
   // Carry all three pipes through the roof of the angled filter hall.
   B(end + 0.86, 6.373, 0, 2.235, 1.361, 3.516, 'forest')
@@ -67,7 +66,7 @@ function pipeBridge(f) {
 }
 
 function recoveryTower(f) {
-  const { B, C, L } = f
+  const { B, C } = f
   tower(f, 4.38, 17.62, 'teal', 5, true)
   B(0, 0.369, 0, 4.617, 0.756, 4.617, 'cement')
   C(0, 8.9, 0, 1.55, 17.71, 'pearl')
@@ -87,7 +86,6 @@ function recoveryTower(f) {
     C(s * 1.78, 9.241, 0.873, 0.183, 17.745, 'aluminum')
   }
   B(0, 15.77, 2.343, 3.99, 1.98, 0.177, 'forest')
-  L(0, 15.77, 2.448, 3.91, 1.74, '80  /  R', 'green')
   // The upper header feeds the top of the eastbound rack.
   for (const s of sides) {
     const x = s * 0.52
@@ -107,11 +105,10 @@ function tankFace(f, h) {
   for (const y of [1.51, h * 0.69 - 0.981, h * 0.69 + 0.983]) C(0, y, 0, 7.255, 0.171, 'safety')
   const k = 0.822
   const side = frame(Math.sin(k) * 7.249, Math.cos(k) * 7.249, k)
-  const { B, L } = side
+  const { B } = side
   for (const y of [3.13, 6.95]) B(0, y, -0.19, 3.21, 0.164, 0.489, 'steel')
   B(0, 5.04, 0, 3.401, 4.74, 0.161, 'ivory')
   B(0, 5.618, 0.107, 3.208, 3.376, 0.118, 'forest')
-  L(0, 5.604, 0.187, 3.125, 2.572, h > 12 ? '01' : '02', 'green')
   for (let i = -2; i <= 2; i++) B(0.51 * i, 3.44, 0.106, 0.219, 0.879, 0.103, 'gold', 0, 0, -0.544)
   for (const s of sides) {
     const x = s * 1.881
@@ -124,13 +121,12 @@ function tankFace(f, h) {
   }
 }
 
-function instruments(f, number) {
-  const { B, C, L, panel } = f
+function instruments(f) {
+  const { B, C, panel } = f
   // This console, the supporting columns and the solid cabinet are
   // already present in the tank yard. Fit the trim around the existing sign.
   B(0, 6.296, 3.661, 9.797, 0.587, 0.174, 'forest')
   B(0, 6.588, 3.718, 9.936, 0.105, 0.147, 'safety')
-  L(0, 6.288, 3.767, 4.762, 0.489, '西岭  /  计量台   0' + number, 'green')
   for (const s of sides) {
     const x = s * 3.863
     B(x, 0.264, 0, 0.408, 0.474, 0.447, 'steel')
@@ -188,14 +184,13 @@ function instruments(f, number) {
 }
 
 function roadside(f) {
-  const { B, C, S, grass, bush, L } = f
+  const { B, C, S, grass, bush } = f
   // A short hose cabinet and a planted verge to the west of the supply cache.
   S(3.51, 0, -8.81, 2.825, 0.241, 1.531, 'cement')
   S(3.51, 0.241, -8.81, 2.112, 1.811, 0.881, 'sunset')
   B(3.51, 2.136, -8.81, 2.316, 0.149, 1.146, 'steel')
   B(3.51, 2.234, -8.81, 2.354, 0.062, 1.189, 'sunset')
   B(3.51, 1.792, -8.339, 1.991, 0.384, 0.073, 'ivory')
-  L(3.51, 1.791, -8.291, 1.898, 0.341, '消 防   /   08', 'rust')
   for (const s of sides) {
     const x = 3.51 + s * 0.502
     B(x, 0.989, -8.331, 0.917, 1.142, 0.094, 'steel')
@@ -228,7 +223,7 @@ export function oilfield(api) {
     [-9.322, 14.36, 1],
     [-30.678, 11.566, 2],
   ]) {
-    instruments(f.frame(x, -12.132), id)
+    instruments(f.frame(x, -12.132))
     tankFace(f.frame(x, -30.952), h)
   }
   roadside(f)

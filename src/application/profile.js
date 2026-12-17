@@ -76,6 +76,7 @@ export function loadProfile(data = null, { recover = false } = {}) {
     q.finish = 'graphite'
   }
   q.schemaVersion = PROFILE_VERSION
+  q.showSpecial = false
   q.characterId = characterOf(q).id
   initOutpost(q)
   const credit = initGear(q, fresh)

@@ -1,32 +1,45 @@
-import { childrenOf } from '../equipmentCopies.js'
-import { slotCount } from '../compartments.js'
-import { dividers } from '../compartmentUI.js'
-import { personal, size, carriedMass, worth } from '../cargo.js'
+import { gameMark } from '../branding.js'
+import { drawFallen } from './raidLoot.js'
+import { bindInspector, weaponDetail } from './weaponDetail.js'
+import { settingsView } from './controlSettings.js'
+import { keyHint, mobile, playHints } from './controls.js'
+import { caseTitle } from '../content/maps/furnishing.js'
+import { num, currency } from '../currency.js'
+import { childrenOf, packedGear } from '../equipmentCopies.js'
+import {
+  inventoryColumns,
+  firearm,
+  equipment,
+  shelves,
+  itemCell,
+  copyNote,
+  art,
+  tint as tone,
+} from './inventoryView.js'
+import { escapeHtml as esc } from './lobbyText.js'
+import { appearanceOf } from '../kit.js'
+import { carriedTotals } from '../packingRoom.js'
+import { collected } from '../rules.js'
+import { size, worth } from '../cargo.js'
+import { bindRaidPacking, raidRegions } from './packing.js'
 import { lootCatalog } from '../content/loot.js'
 import { currentMap, zone } from '../content/maps/index.js'
-import { characterOf } from '../content/characters.js'
-import {
-  accessorySlots,
-  kitSlots,
-  labels,
-  gearId,
-  gradeColors,
-  parts,
-  wearSlots,
-  lifeOf,
-} from '../kitCatalog.js'
-import { partIcon } from '../kitIcon.js'
+import { accessorySlots, compatible, gunSlots, parts } from '../kitCatalog.js'
+import { LOOT_HEIGHT, LOOT_RADIUS } from '../simulation/interaction.js'
 import { icon } from '../icons.js'
 import { squadStatus } from './squad.js'
 
 const { byId } = lootCatalog
 const boxes = new Map(currentMap.containers.map((c) => [c.id, c]))
-const zones = { rig: '胸挂', pocket: '口袋', pack: '背包', safe: '保险箱' }
-const usable = { aid: '补充急救包', kit: '补充急救包', ammo: '补充储备', plate: '恢复护甲' }
+const usable = { aid: '急救', kit: '使用医疗箱', ammo: '补充储备', plate: '恢复护甲' }
 const successful = {
+  open: '已查看地面物资',
+  swap: '物品已互换',
   take: '已收入随身装备',
+  repack: '已调整物资位置',
   equip: '已穿戴装备',
-  secure: '已移入保险箱',
+  gear: '装备已更新',
+  secure: '已移入安全箱',
   restore: '已放回随身装备',
   use: '已使用补给',
   close: '已关闭容器',
@@ -39,6 +52,7 @@ const failures = {
   locked: '容器尚未解锁',
   full: '没有足够的连续空格',
   denied: '当前不能使用或剩余空间不足',
+  incompatible: '装备栏或枪械型号不匹配',
   busy: '正在等待同步，请稍后再试',
 }
 const outcomes = {
@@ -49,72 +63,57 @@ const outcomes = {
   disconnected: '连接超时',
   timeout: '行动时间耗尽',
 }
-const esc = (value) =>
-  String(value ?? '').replace(
-    /[&<>"']/g,
-    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
-  )
-const number = (n) => (n ?? 0).toLocaleString('en-US')
+
 const time = (s = 0) =>
   [Math.floor(s / 60), Math.floor(s % 60)].map((n) => String(Math.max(n, 0)).padStart(2, '0')).join(':')
 const action = (type, content, cls = '') =>
   `<button type="button" class="rp-button ${cls}" data-room-action="${type}">${content}</button>`
-const art = (id) => {
-  const tile = byId[id].tile
-  return (
-    partIcon(id) ||
-    `<i class="atlas" style="--u:${((tile % 4) * 100) / 3}%;--v:${(Math.floor(tile / 4) * 100) / 3}%"></i>`
-  )
-}
-const price = (v) => `<b class="rp-money">◈ ${number(v)}</b>`
-const tone = (id) => gradeColors[byId[id]?.grade] || '#9caeb7'
+const price = (v) => `<b class="rp-money">${currency(v)}</b>`
 const bar = (title) => `<header class="rp-header">
-  <i class="rp-badge">${icon('forward')}</i><b>${title}</b><span>峡谷水电站</span>
+  <i class="rp-badge">${gameMark}</i><b>${title}</b><span>峡谷水电站</span>
   <span class="rp-seat" data-rp="seat"></span>
   <strong data-rp="clock"></strong>
 </header>`
 const metric = (label, value) => `<div><small>${label}</small><b>${value}</b></div>`
-const note = '<div class="rp-fine">本机联机房间　/　独立临时档案</div>'
-const inventory = () =>
-  bar('随身装备') +
-  `
-<main class="rp-columns">
-  <section class="rp-pane">
-    <h2>${icon('pilot')} 干员状态 <small data-rp="name"></small></h2>
-    <div class="rp-vitals" data-rp="vitals"></div>
-    <div class="rp-worn rp-scroll" data-rp="equipment"></div>
-    <div class="rp-line"><span>随身负重</span><b data-rp="mass"></b></div>
-  </section>
-  <section class="rp-pane">
-    <h2>${icon('bag')} 随身物资 <small data-rp="worth"></small></h2>
-    <div class="rp-packs rp-scroll" data-rp="personal"></div>
-    <div class="rp-choices" data-rp="choices"></div>
-  </section>
-  <section class="rp-pane" data-rp="source"></section>
+const note = '<div class="rp-fine">行动档案 · 服务器保存</div>'
+const inventory = () => `
+<header class="rp-header">
+  <div class="sw-wordmark"><i>${gameMark}</i><b>随身装备<small>峡谷水电站</small></b></div>
+  <div class="rp-vitals" data-rp="vitals"></div>
+  <span class="rp-seat" data-rp="seat"></span>
+  <strong data-rp="clock"></strong>
+</header>
+<main class="rp-inventory">
+  <div class="sw-rotate doll" data-orbit title="拖动旋转 · 滚轮缩放 · 双击复位"></div>
+  <article class="wh-room">
+    ${inventoryColumns({ caption: '本局收获', footer: '<div class="rp-choices" data-rp="choices"></div>' })}
+    <section class="rp-pane" data-rp="source"></section>
+    <aside class="rp-inspector" data-rp="inspector" role="dialog" aria-labelledby="rp-gun-name" hidden></aside>
+  </article>
 </main>
 <footer class="rp-foot">
   <span data-rp="hint" role="status"></span>
-  ${action('play', '返回行动 <kbd>Tab</kbd>', 'rp-go')}
+  <button type="button" class="rp-button" data-room-action="ground" hidden>查看地面</button>
+  ${action('drop', '丢到地面', 'rp-drop')}
+  ${action('play', '返回行动 '+keyHint('Tab'), 'rp-go')}
 </footer>`
 
-function welcome(mode) {
+function welcome(mode, info) {
   const disconnected = mode === 'disconnected',
-    ready = mode === 'ready',
     paused = mode === 'pause'
-  const title = { ready: '准备入场', waiting: '等待其他干员', disconnected: '连接中断', pause: '行动菜单' }[
-    mode
-  ]
+  const title = { waiting: '等待其他干员', disconnected: '连接中断', pause: '行动菜单' }[mode]
   return (
-    bar('多人行动') +
+    bar(info.count === 1 ? '单人行动' : '多人行动') +
     `<div class="rp-intro">
     <div class="rp-intro-text">
       <div class="rp-overline">随时随地搜打撤　　<span data-rp="area"></span></div>
       <h1>${title}</h1>
       <p data-rp="message" role="status"></p>
-      ${ready ? '<div class="rp-keys"><kbd>WASD</kbd> 移动　 <kbd>F</kbd> 搜索　 <kbd>Tab</kbd> 背包　 <kbd>M</kbd> 地图　 <kbd>Esc</kbd> 菜单</div>' : ''}
+      ${mode === 'waiting' ? '<div class="rp-keys">'+playHints()+'</div>' : ''}
     </div>
     <div class="rp-actions" data-rp="controls">
-      ${ready || paused ? action('play', (paused ? '返回行动' : '加入并进入战场') + icon('forward'), 'rp-go') : ''}
+      ${paused ? action('play', '返回行动' + icon('forward'), 'rp-go') : ''}
+      ${paused ? action('settings','操作设置') : ''}
       ${disconnected || paused ? action('reconnect', '重新连接', disconnected ? 'rp-go' : '') : ''}
       ${paused ? action('abandon', '放弃行动', 'rp-warning') : ''}
       ${disconnected || mode === 'waiting' ? action('lobby', '返回大厅') : ''}
@@ -123,7 +122,7 @@ function welcome(mode) {
     ${
       paused
         ? `<div class="rp-actions" data-rp="confirm" hidden>
-      <p>放弃后仅保留保险箱物资。</p>
+      <p>${info.practice ? '结束训练后保留原装备，本局物资不带出。' : '放弃后仅保留安全箱物资。'}</p>
       ${action('confirm', '确认放弃', 'rp-warning')}${action('cancel', '取消')}
     </div>`
         : ''
@@ -153,101 +152,90 @@ function results(snapshot, again) {
   </div>`,
   ).join('')
   return (
-    bar('行动报告') +
+    bar(r.practice ? '自定义训练报告' : '行动报告') +
     `<section class="rp-results ${r.win ? '' : 'rp-loss'}">
-    <div class="rp-overline">随时随地搜打撤　　${exit ? esc(exit.name) : '行动结束'}</div>
+    ${exit ? `<div class="rp-overline">${esc(exit.name)}</div>` : ''}
     <h1>${outcomes[r.reason] || (r.win ? '撤离成功' : '行动失利')}</h1>
     ${teamLine(snapshot)}
+    ${r.bonus || r.freight || r.verified ? `<div class="rp-fine rp-rewards">${[r.bonus && `合约 +${price(r.bonus)}`, r.freight && `货运 +${price(r.freight)}`, r.verified && `验收单 ${r.verified} 张`].filter(Boolean).join('　·　')}</div>` : ''}
     <div class="rp-stats">
       ${metric('行动用时', time(r.seconds))}
       ${metric('击败', r.kills ?? 0)}
       ${metric('搜索容器', r.searches ?? 0)}
-      ${metric('带出价值', price(r.value))}
+      ${r.practice ? metric('装备', '已保留') : metric('带出价值', price(r.value))}
     </div>
-    <h2>${icon('crate')} ${r.win ? '新获物资' : '保险箱保留的新物资'}　${r.found.length} 件</h2>
-    <div class="rp-list rp-scroll">${cards || '<p>本局没有带出新物资</p>'}</div>
-    <div class="rp-result-foot">${note}${action('lobby', '返回大厅', again ? '' : 'rp-go')}
-    ${again ? action('again', '再来一局 ' + icon('forward'), 'rp-go') : ''}</div>
+    ${
+      cards
+        ? `<h2>${icon('crate')} ${r.win ? '新获物资' : '安全箱保留的新物资'}　${r.found.length} 件</h2>
+    <div class="rp-list rp-scroll">${cards}</div>`
+        : r.practice ? '<p>训练物资不带出，仓库、战绩和合约进度保持不变。</p>'
+        : r.reason === 'storage'
+          ? ''
+          : '<p>本局没有带出新物资</p>'
+    }
+    <div class="rp-result-foot">${action('lobby', '返回大厅')}
+    ${again ? action('again', '再来一局 ' + icon('forward'), 'rp-go') : action('stash', '整理仓库') + action('kit', '出战配装 ' + icon('forward'), 'rp-go')}</div>
   </section>`
   )
 }
 
-function equipment(p) {
-  return kitSlots
-    .filter((k) => !accessorySlots.includes(k) || p.gear[k])
-    .map((k) => {
-      const id = gearId(k, p.gear[k])
-      const name = id ? esc(byId[id].name) : '空位'
-      const extra = id && wearSlots.includes(k) ? '　' + lifeOf(p, k) + '%' : ''
-      return `<div class="rp-slot ${id ? '' : 'rp-unused'}" style="--tone:${tone(id)}" title="${name}">
-      <small>${esc(labels[k])}${extra}</small>${id ? art(id) : '<em>＋</em>'}<b>${name}</b>
-    </div>`
-    })
-    .join('')
-}
-
 function itemButton(id, pos, index, key) {
-  const [w, h] = size(id, pos.rot)
-  const taking = key === 'contents',
-    item = byId[id]
+  const taking = key === 'contents'
   const sub = childrenOf(pos)
   const label =
     (taking ? '收取 ' : '') +
-    item.name +
-    (sub.length ? ' · ' + sub.map((c) => byId[c.id].name).join(' / ') : '')
-  return `<button type="button" data-room-action="${taking ? 'take' : 'pick'}" data-key="${key}" data-index="${index}"
-    class="rp-item" aria-label="${esc(label)}" title="${esc(label)}　◈ ${number(worth([id], [pos]))}"
-    style="--tone:${tone(id)};--w:${w};--h:${h};--tilt:${pos.rot ? 90 : 0}deg;grid-area:${pos.y + 1}/${pos.x + 1}/span ${h}/span ${w}">
-    ${art(id)}<span>${esc(item.name)}${sub.length ? '　+' + sub.length : ''}</span>${pos.brought ? '<i class="rp-carried"></i>' : ''}
-  </button>`
+    byId[id].name +
+    (sub.length ? ' · ' + sub.map((c) => byId[c.id].name).join('、') : '')
+  return itemCell(id, pos, index, {
+    action: `data-rot="${!!pos.rot}" ${firearm(id) ? 'aria-haspopup="dialog"' : ''} data-room-action="${taking ? 'take' : 'pick'}" data-key="${key}" data-from="${taking ? 'contents' : pos.zone}" draggable="${!pos.locked}"`,
+    label,
+    title: label + '　估值 ' + num(worth([id], [pos])) + (pos.brought ? '　出战携带' : ''),
+    badge: pos.locked ? '已锁' : taking && !sub.length ? '' : copyNote(id, pos),
+    marker: pos.brought ? '<i class="rp-carried"></i>' : '',
+  })
 }
 
-function packs(p) {
-  return personal(p, (p.capacity ?? 12) / 4)
-    .map((d) => {
-      const { zone, key, rows, cols } = d
-      let used = 0,
-        cells = ''
-      p[key].forEach((id, i) => {
-        const pos = p.layout[key][i]
-        if (pos?.zone !== zone) return
-        used += byId[id].area
-        cells += itemButton(id, pos, i, key)
-      })
-      return `<div class="rp-pack">
-      <div><b>${zones[zone]}</b><span>${used} / ${slotCount(d)}</span>${zone === 'safe' ? '<small>失利保留</small>' : ''}</div>
-      <div class="rp-grid op-grid" style="--cols:${cols};--rows:${rows}">${dividers(d)}${cells}</div>
-    </div>`
-    })
-    .join('')
+function equipActions(gear, part) {
+  if (!part) return ''
+  if (part.k !== 'weapon' && !accessorySlots.includes(part.k)) return action('equip', '穿戴', 'rp-go')
+  return gunSlots.map((gun) => {
+    if (part.k !== 'weapon' && !compatible(gear[gun],part.k,part.t)) return ''
+    return action(gun === 'secondary' ? 'equipSecondary' : 'equipPrimary', gun === 'secondary' ? '装到副武器' : '装到主武器', 'rp-go')
+  }).join('')
 }
 
 function selection(p, pick) {
-  const id = pick && p[pick.key][pick.i]
-  if (!id) return '<span>点击物资查看可用操作</span>'
-  const safe = pick.key === 'secured'
-  const pos = p.layout[pick.key][pick.i]
-  const locked = pos?.locked
-  const sub = childrenOf(pos)
-  return `<div class="rp-line">${esc(byId[id].name)}${price(worth([id], [pos]))}</div>
-    ${sub.length ? '<small>随整件转移　' + sub.map((c) => esc(byId[c.id].name)).join(' / ') + '</small>' : ''}
-    <div class="rp-row">
-    ${
-      locked
-        ? '物资已锁定'
-        : [
-            !safe && parts[id] ? action('equip', '穿戴', 'rp-go') : '',
-            usable[id] ? action('use', usable[id]) : '',
-            safe ? action('restore', '移回随身') : action('secure', '放入保险箱'),
-          ].join('')
+  const id = pick?.id
+  if (!id) return '<span>单击选择 · 拖到目标上直接互换</span>'
+  const kind = parts[id]
+  if (pick.from === 'equipped') {
+    const other = pick.slot === 'weapon' ? 'secondary' : 'weapon'
+    if (kind?.k === 'weapon' || (pick.part && compatible(p.gear[other], pick.part, kind.t))) {
+      const move = other === 'secondary' ? action('equipSecondary', '移到副武器') : action('equipPrimary', '移到主武器')
+      return '<div class="rp-row">' + move + '</div>'
     }
-    </div>`
+    return '<span>拖入空格卸下 · 双击丢到地面</span>'
+  }
+  if (pick.from === 'contents' || pick.part) {
+    const take = pick.from === 'contents' ? action('collect', '拾取') : ''
+    return '<div class="rp-row">' + (take + equipActions(p.gear, kind) || '<span>拖到空格拆下</span>') + '</div>'
+  }
+  const safe = pick.key === 'secured'
+  const medical = id === 'aid' || id === 'kit'
+  const label = p.heal ? '治疗中' : p.hp >= p.maxHp ? '生命已满' : usable[id] + '　+55'
+  const use = medical && (p.heal || p.hp >= p.maxHp) ? `<button class="rp-button" disabled>${label}</button>` :
+    usable[id] ? action('use', medical ? label : usable[id], medical ? 'rp-go' : '') : ''
+  return `<div class="rp-row">
+    ${equipActions(p.gear, kind)}
+    ${use}
+    ${safe ? action('restore', '移回随身') : action('secure', '放入安全箱')}
+  </div>`
 }
 
-const searchPanel = (name) => `
+const searchPanel = (name, fallen) => `
   <h2>${icon('crate')} ${esc(name)} <small data-rp="progress"></small></h2>
   <div class="rp-scan" data-rp="scan"></div>
-  <div class="rp-box rp-scroll"><div class="rp-grid op-grid" style="--cols:4" data-rp="grid"></div></div>
+  <div class="rp-box rp-scroll"><div class="${fallen ? 'rp-fallen' : 'sw-grid'}" style="--cols:4" data-rp="grid"></div></div>
   <div class="rp-source-foot">${action('close', '关闭容器')}${action('all', '全部收取', 'rp-go')}</div>`
 const atMap = ({ x, z }) => `left:${50 + x / 11}%;top:${50 + z / 11}%`
 function fieldMap(p) {
@@ -268,13 +256,19 @@ function fieldMap(p) {
       <div class="rp-line"><b>常规撤离点</b><small>直线距离</small></div>
       ${nearby.map((e) => `<div class="rp-line"><span>${e.id}　${esc(e.name)}</span>${e.d} m</div>`).join('')}
     </div>
-    <div class="rp-tip"><kbd>F</kbd> 搜索　 <kbd>G</kbd> 搜索并全部收取</div>`
+    <div class="rp-tip">${keyHint('KeyF')}搜索　 ${keyHint('KeyG')}搜索并全部收取</div>`
 }
 
 // Keep command state outside of snapshots. Rendering new movement frames must
 // not replace a button under a held pointer or reset scrolling.
-export function createPanels(root, { send, play, reconnect, abandon, lobby, again }) {
+export function createPanels(root, { send, play, show: navigate, reconnect, abandon, lobby, again }) {
   let mode, snapshot, context, picked, request, batch, hint, revision, source, shown, closeQueued
+  let lastTap, gun, releaseInspector
+  const packing = bindRaidPacking(root, {
+    read: () => (mode === 'bag' && !request && !batch ? snapshot : null),
+    issue,
+    info: (message) => notify(message, true),
+  })
   const $ = (name) => root.querySelector('[data-rp="' + name + '"]')
   const button = (name) => root.querySelector('[data-room-action="' + name + '"]')
   function text(key, value) {
@@ -283,9 +277,13 @@ export function createPanels(root, { send, play, reconnect, abandon, lobby, agai
   }
   const painted = new Map()
   function render(key, signature, make) {
-    if (painted.has(key) && painted.get(key) === signature) return
+    if (painted.has(key) && painted.get(key) === signature) return false
     painted.set(key, signature)
-    $(key).innerHTML = make()
+    const node = $(key)
+    const offset = node.scrollTop
+    node.innerHTML = make()
+    if (offset) node.scrollTop = offset
+    return true
   }
   function notify(message, bad = false) {
     hint = { message, bad, until: performance.now() + 2600 }
@@ -293,7 +291,22 @@ export function createPanels(root, { send, play, reconnect, abandon, lobby, agai
   }
   function showHint() {
     const active = hint && performance.now() < hint.until
-    text('hint', active ? hint.message : '点击收取　/　右键快速移入或移出保险箱')
+    const p = snapshot.self
+    const id = picked?.id
+    let pos
+    if (id && !picked.part) {
+      if (picked.from === 'equipped' && firearm(id)) pos = packedGear(p, picked.slot)
+      else if (picked.key === 'contents') pos = snapshot.search?.layout[picked.index]
+      else pos = p.layout[picked.key]?.[picked.index]
+    }
+    const detail =
+      id &&
+      [byId[id].name, '估值 ' + num(worth([id], [pos])), ...childrenOf(pos).map((c) => byId[c.id].name)].join(
+        '　',
+      )
+    const help = mobile() ? '双击丢弃或拾取 · 长按拖动互换' : '双击丢弃或拾取　·　拖到目标上互换　·　Shift 旋转'
+    text('hint', active ? hint.message : detail || help)
+    if ($('hint').title !== (detail || '')) $('hint').title = detail || ''
     $('hint').classList.toggle('rp-alert', !!(active && hint.bad))
   }
   function issue(type, fields) {
@@ -304,7 +317,9 @@ export function createPanels(root, { send, play, reconnect, abandon, lobby, agai
       notify(failures.busy, true)
       return false
     }
-    request = { seq, type }
+    const part = fields?.part || fields?.src?.part || fields?.dst?.part
+    request = { seq, type, destination: fields?.dst?.key, part, requestWorld: !!fields?.box }
+    packing.check()
     return true
   }
   // Send one item per acknowledged revision, waiting for any hidden cells.
@@ -329,7 +344,12 @@ export function createPanels(root, { send, play, reconnect, abandon, lobby, agai
     }
   }
   function takeAll() {
-    if (mode !== 'bag' || !snapshot?.search || request || batch) return
+    if (batch) {
+      batch = null
+      drawSearch()
+      return
+    }
+    if (mode !== 'bag' || !snapshot?.search || request || closeQueued) return
     const { id, revision } = snapshot.search
     batch = { id, revision, index: 0, taken: 0 }
     advanceBatch()
@@ -337,7 +357,7 @@ export function createPanels(root, { send, play, reconnect, abandon, lobby, agai
   }
   function consumeReceipt() {
     if (!request || snapshot.ack < request.seq) return
-    const { seq, type } = request
+    const { seq, type, destination, part, requestWorld } = request
     const code = snapshot.receipts.find((r) => r.seq === seq)?.code
     request = null
     if (batch) {
@@ -353,19 +373,29 @@ export function createPanels(root, { send, play, reconnect, abandon, lobby, agai
       batch = null
     }
     const ok = code === 'ok'
-    notify(ok ? successful[type] : failures[code] || '操作未完成，请重新选择', !ok)
+    if (ok && part && gun) {
+      // Our successful socket operation may advance the shared revision once.
+      // A further advance means another player could have removed this gun.
+      if (gun.from === 'contents' && snapshot.search?.revision === gun.revision + 1 && requestWorld)
+        gun.revision++
+      if (gun.slot) gun.inventory = snapshot.self.inventory
+    }
+    const done = destination === 'ground' ? '已丢到地面' : destination === 'collect' ? successful.take :
+      type === 'swap' && part ? '配件已装入' : successful[type]
+    notify(ok ? type === 'use' && snapshot.self.heal ? '开始治疗　结束后恢复最多 55 点生命' : done : failures[code] || '操作未完成，请重新选择', !ok)
   }
   function drawSearch() {
     const { search, self: p } = snapshot
     const next = search?.id ?? 'map'
     if (source !== next) {
       source = next
+      $('source').classList.toggle('rp-spoils', !!search?.fallen)
       if (search) {
         const name =
-          boxes.get(search.id)?.name ||
+          caseTitle(boxes.get(search.id)) ||
           snapshot.containers.find((c) => c.id === search.id)?.name ||
           '干员背包'
-        $('source').innerHTML = searchPanel(name)
+        $('source').innerHTML = searchPanel(search.fallen ? '战利品' : name, search.fallen)
       } else $('source').innerHTML = fieldMap(p)
       shown = 0
       revision = null
@@ -376,24 +406,35 @@ export function createPanels(root, { send, play, reconnect, abandon, lobby, agai
     text(
       'progress',
       scanning
-        ? '搜索中　' + items.length + ' / ' + total
+        ? '搜索中　已发现 ' + items.length + ' 件，共 ' + total + ' 件'
         : total
           ? '搜索完毕　' + total + ' 件'
           : '容器已空',
     )
     $('scan').classList.toggle('rp-working', scanning)
     const grid = $('grid')
-    if (revision !== search.revision) {
+    const changed = revision !== search.revision
+    if (changed) {
       revision = search.revision
       shown = 0
-      grid.replaceChildren()
+      if (!search.fallen) grid.replaceChildren()
     }
-    if (shown !== items.length || !shown) {
+    if (search.fallen) {
+      if (changed || shown !== items.length) {
+        const scroller = grid.parentElement
+        const offset = scroller.scrollTop
+        drawFallen(grid, search, shown, itemButton)
+        scroller.scrollTop = offset
+        shown = items.length
+      }
+    } else if (changed || shown !== items.length) {
       let rows = 4
       items.forEach((id, i) => {
         const pos = layout?.[i] ?? { x: 0, y: i * 4, rot: false }
         rows = Math.max(rows, pos.y + size(id, pos.rot)[1])
-        if (i >= shown) grid.insertAdjacentHTML('beforeend', itemButton(id, pos, i, 'contents'))
+        if (i >= shown) {
+          grid.insertAdjacentHTML('beforeend', itemButton(id, pos, i, 'contents'))
+        }
       })
       shown = items.length
       grid.style.setProperty('--rows', rows)
@@ -406,11 +447,77 @@ export function createPanels(root, { send, play, reconnect, abandon, lobby, agai
   }
   function choices() {
     const p = snapshot.self
-    render('choices', JSON.stringify(picked), () => selection(p, picked))
-    for (const el of $('personal').querySelectorAll('[data-index]')) {
-      const active = el.dataset.key === picked?.key && Number(el.dataset.index) === picked.i
-      el.classList.toggle('rp-selected', active)
+    const inspecting = gun && picked && firearm(picked.id)
+    if (!render('choices', JSON.stringify([picked, !!inspecting, !!p.heal, p.hp >= p.maxHp]), () =>
+      inspecting && parts[gun.id].k === 'weapon'
+        ? '<span>拖出配件拆下 · 拖入同类槽位安装</span>' : selection(p, inspecting ? null : picked))) return
+    const last = root.querySelector('[data-selected]')
+    last?.removeAttribute('data-selected')
+    if (last?.hasAttribute('aria-pressed')) last.setAttribute('aria-pressed', 'false')
+    if (!picked) return
+    const parent = picked.from === 'equipped' ? '[data-slot="' + picked.slot + '"]' :
+      '[' + (picked.part ? 'data-parent' : 'data-index') + '="' + picked.index + '"]'
+    const child = picked.part ? '[data-part="' + picked.part + '"]' : ':not([data-part])'
+    const cell = root.querySelector('[data-from="' + picked.from + '"]' + parent + child)
+    cell?.setAttribute('data-selected', '')
+    if (cell?.hasAttribute('aria-pressed')) cell.setAttribute('aria-pressed', 'true')
+  }
+  function dismiss() {
+    if (!gun) return false
+    gun = lastTap = null
+    const panel = $('inspector')
+    panel.hidden = true
+    panel.replaceChildren()
+    panel.removeAttribute('style')
+    painted.delete('inspector')
+    if (picked?.part || firearm(picked?.id)) picked = null
+    choices()
+    showHint()
+    return true
+  }
+  function inspect(item) {
+    gun = { ...item }
+    if (gun.key && gun.key !== 'contents') gun.uid = snapshot.self.layout[gun.key][gun.index].uid
+    painted.delete('inspector')
+    const panel = $('inspector')
+    panel.hidden = false
+    panel.classList.toggle('rp-left', gun.from !== 'contents' && !!snapshot.search)
+    drawInspector()
+    panel.querySelector('.rp-scroll').scrollTop = 0
+  }
+  function drawInspector() {
+    if (!gun) return
+    const { self, search } = snapshot
+    if (gun.from === 'contents') {
+      if (gun.box !== search?.id || gun.revision !== search.revision || gun.id !== search.items[gun.index])
+        return dismiss()
+    } else if (gun.slot) {
+      if (gun.inventory !== self.inventory) return dismiss()
+    } else {
+      const positions = self.layout[gun.key]
+      if (gun.uid) gun.index = positions.findIndex(pos => pos.uid === gun.uid)
+      else if (gun.inventory !== self.inventory) return dismiss()
+      if (self[gun.key][gun.index] !== gun.id || positions[gun.index].locked) return dismiss()
+      gun.from = positions[gun.index].zone
     }
+    gun.inventory = self.inventory
+    const scroll = $('inspector').querySelector('.rp-scroll')?.scrollTop ?? 0
+    const stamp = [gun.inventory, gun.revision, gun.index, gun.slot, self.slot, self.ammo, self.otherAmmo, self.secondaryAmmo]
+    if (render('inspector', stamp.join(','), () => weaponDetail(gun, snapshot, action)))
+      $('inspector').querySelector('.rp-scroll').scrollTop = scroll
+  }
+  function nearbyGround() {
+    const p = snapshot.self
+    let closest, distance = LOOT_RADIUS
+    for (const c of snapshot.containers ?? []) {
+      if (!c.loose || c.empty || Math.abs(c.base - p.y) >= LOOT_HEIGHT) continue
+      const d = Math.hypot(c.x - p.x, c.z - p.z)
+      if (d < distance) {
+        distance = d
+        closest = c
+      }
+    }
+    return closest
   }
   function drawBag() {
     const { self: p } = snapshot
@@ -420,59 +527,83 @@ export function createPanels(root, { send, play, reconnect, abandon, lobby, agai
       if (snapshot.search) issue('close')
     }
     advanceBatch()
-    text('name', characterOf(p).name + '　/　' + characterOf(p).callSign)
-    render('vitals', [p.hp, p.armor, p.meds, p.ammo, p.reserve].join('/'), () =>
+    packing.check()
+
+    render('vitals', [p.hp, p.armor, p.meds, Math.ceil(p.heal * 2.25), p.ammo, p.reserve].join('/'), () =>
       [
         metric('生命', Math.ceil(p.hp)),
         metric('护甲', Math.ceil(p.armor)),
-        metric('急救包', p.meds),
-        metric('弹量', p.ammo + ' / ' + p.reserve),
+        metric(p.heal ? '治疗中' : '急救包', p.heal ? Math.ceil(p.heal * 2.25) + ' 秒' : p.meds),
+        metric('弹量', p.ammo + '　备 ' + p.reserve),
       ].join(''),
     )
-    render('equipment', JSON.stringify([p.gear, p.condition]), () => equipment(p))
-    if (picked && picked.inventory !== p.inventory) picked = null
+    const appearance = p.cosmetics ?? appearanceOf(p)
+    render('equipment', JSON.stringify([p.gear, p.condition, appearance, p.slot, p.ammo, p.secondaryAmmo, p.otherAmmo]), () =>
+      equipment({ ...p, appearance }, true),
+    )
+    if (picked && (picked.inventory !== p.inventory || (picked.from === 'contents' &&
+      (snapshot.search?.id !== picked.box || snapshot.search.revision !== picked.revision)))) picked = lastTap = null
     render('personal', p.inventory, () => {
-      const items = [...p.bag, ...p.secured]
-      text('mass', carriedMass(p).toFixed(1) + ' kg')
-      text('worth', '◈ ' + number(worth(items, [...p.layout.bag, ...p.layout.secured])))
-      return packs(p)
+      const { weight } = carriedTotals(p)
+      text('mass', weight.toFixed(1) + ' 千克')
+      text('worth', num(worth(collected(p))))
+      const zones = raidRegions(p)
+      return shelves({ gear: p.gear, zones, practice: context.practice }, itemButton, true)
     })
-    choices()
     drawSearch()
+    drawInspector()
+    choices()
+    const pile = nearbyGround()
+    button('ground').hidden = !pile || snapshot.search?.id === pile.id
     showHint()
   }
   function update(state, info = {}) {
     if (!mode) return
     snapshot = state
     context = { ...context, ...info }
-    const note = root.querySelector('.rp-fine')
-    if (note && context.persistent)
+    const note = root.querySelector('.rp-fine:not(.rp-rewards)')
+    if (note && context.practice) note.textContent = '自定义训练 · 装备不消耗，物资不带出'
+    else if (note && context.persistent)
       note.textContent = context.code
-        ? '在线行动　/　' + context.code + '　/　服务器保存'
-        : '独立多人档案　/　本机保存'
+        ? '在线行动 ' + context.code + ' · 服务器保存'
+        : '行动档案 · 服务器保存'
     const self = state?.self
-    text('seat', state?.actor ?? context.seat ?? '')
-    text('clock', self ? time(self.remaining) : context.count ? context.count + ' 人房间' : '')
+    text('seat', context.playerName || state?.actor || context.seat || '')
+    text(
+      'clock',
+      mode === 'result'
+        ? context.persistent && state.result.reason !== 'storage'
+          ? '已结算'
+          : ''
+        : self
+          ? time(self.remaining)
+          : context.count > 1
+            ? context.count + ' 人房间'
+            : '',
+    )
     if (mode === 'bag') {
       if (self) drawBag()
       return
     }
-    if (mode === 'result') return
+    if (mode === 'result'||mode==='settings') return
     text('area', self ? zone(self.x, self.z, self.y) : '峡谷水电站')
     const defaults = {
-      ready: '搜索物资，抵达撤离点并停留 5 秒。所有席位加入后开始行动。',
       waiting: context.code
         ? '正在等待其他干员载入地图，全员到齐后自动进入战场。'
         : '请使用各自的席位链接加入。全员到齐后将自动进入战场。',
       disconnected: '连接已断开，请尽快重新连接。',
       pause: '对局仍在继续，注意剩余时间。',
     }
+    if (mode === 'disconnected') button('reconnect').hidden = !context.canReconnect
     text('message', context.message || defaults[mode])
   }
   function hide() {
     mode = null
+    packing.check()
     snapshot = null
-    picked = request = batch = hint = source = revision = null
+    releaseInspector?.()
+    gun = releaseInspector = null
+    lastTap = picked = request = batch = hint = source = revision = null
     closeQueued = false
     painted.clear()
     root.hidden = true
@@ -499,37 +630,75 @@ export function createPanels(root, { send, play, reconnect, abandon, lobby, agai
         '")',
     )
     root.innerHTML =
-      mode === 'bag' ? inventory() : mode === 'result' ? results(state, info.again) : welcome(mode)
+      mode === 'settings' ? settingsView(true) : mode === 'bag' ? inventory() : mode === 'result' ? results(state, info.again) : welcome(mode, info)
     root.hidden = false
+    if (mode === 'bag') releaseInspector = bindInspector($('inspector'))
     update(state, info)
   }
-  function transfer(type) {
+  function transfer(type, gun) {
     if (!picked || request || batch) return
-    const { key, i: index, inventory } = picked
+    const { key, index, inventory } = picked
+    if (type === 'equip') return packing.move(picked, 'equipped', { slot: gun || parts[picked.id].k })
     issue(type, { index, inventory, ...(type === 'use' ? { key } : {}) })
   }
-  function select(target) {
-    picked = { key: target.dataset.key, i: Number(target.dataset.index), inventory: snapshot.self.inventory }
+  function select(cell, tap) {
+    if (request || batch) return
+    const item = packing.source(cell)
+    if (!item) return notify('物资已锁定或已更新', true)
+    const now = performance.now()
+    if (tap && lastTap?.cell === cell && now - lastTap.time <= 380 &&
+        picked?.inventory === item.inventory && picked?.id === item.id) {
+      lastTap = null
+      return packing.quick(item)
+    }
+    lastTap = tap ? { cell, time: now, x: tap.clientX, y: tap.clientY } : null
+    if (tap && firearm(item.id)) inspect(item)
+    picked = item
+    hint = null
     choices()
-  }
-  function singleTake(target) {
-    const { search } = snapshot
-    if (!search || request || batch) return
-    issue('take', { box: search.id, index: Number(target.dataset.index), revision: search.revision })
+    showHint()
   }
   root.addEventListener('click', (event) => {
+    const inside = event.target.closest('.rp-inspector')
+    // The first click can place the preview directly under the pointer.
+    // A second click there still belongs to the original weapon card.
+    if (inside && gun && lastTap && firearm(picked?.id) && performance.now() - lastTap.time <= 380 &&
+        Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) < 7) {
+      lastTap = null
+      return packing.quick(gun)
+    }
+    const cell = event.target.closest('[data-from]')
+    if (mode === 'bag' && cell) return select(cell, event)
+    lastTap = null
     const target = event.target.closest('[data-room-action]')
-    if (!target || !mode || target.disabled) return
+    if (!target || !mode || target.disabled) {
+      if (gun && !inside) dismiss()
+      return
+    }
     const type = target.dataset.roomAction
+    if (inside) {
+      if (type === 'dismiss') return dismiss()
+      if (!gun || request || batch) return
+      if (type === 'drop' || type === 'collect') return packing.quick(gun)
+      const slot = { equip: 'sidearm', equipPrimary: 'weapon', equipSecondary: 'secondary' }[type]
+      if (slot) return packing.move(gun, 'equipped', { slot })
+      return
+    }
     switch (type) {
+      case 'pause':
+      case 'settings':
+        if (mode === 'pause' || mode === 'settings') navigate(type)
+        return
       case 'play':
         return play()
       case 'reconnect':
         return reconnect()
       case 'again':
         return again()
+      case 'stash':
+      case 'kit':
       case 'lobby':
-        return lobby()
+        return lobby(type)
       case 'abandon':
       case 'cancel':
         $('confirm').hidden = type === 'cancel'
@@ -538,22 +707,28 @@ export function createPanels(root, { send, play, reconnect, abandon, lobby, agai
       case 'confirm':
         if (!$('confirm').hidden) abandon()
         return
-      case 'pick':
-        return select(target)
-      case 'take':
-        return singleTake(target)
+      case 'drop':
+        if (!picked || picked.from === 'contents') return notify('先选中自己的物品，或直接拖到这里')
+        return packing.quick(picked)
+      case 'collect':
+        if (picked?.from === 'contents') packing.quick(picked)
+        return
+      case 'ground': {
+        const pile = nearbyGround()
+        if (pile && !batch && !request) issue('open', { box: pile.id })
+        return
+      }
       case 'all':
-        if (batch) {
-          batch = null
-          drawSearch()
-          return
-        }
         return takeAll()
       case 'close':
         batch = null
         if (request) closeQueued = true
         else issue('close')
         return
+      case 'equipSecondary':
+        return transfer('equip', 'secondary')
+      case 'equipPrimary':
+        return transfer('equip', 'weapon')
       case 'equip':
       case 'use':
       case 'secure':
@@ -564,11 +739,15 @@ export function createPanels(root, { send, play, reconnect, abandon, lobby, agai
   root.addEventListener('contextmenu', (event) => {
     event.preventDefault()
     if (mode !== 'bag') return
-    const target = event.target.closest('[data-index]')
-    if (!target) return
-    if (target.dataset.key === 'contents') return singleTake(target)
+    const target = event.target.closest('[data-from]')
+    const item = packing.source(target)
+    if (!item) return
+    if (item.from === 'contents') return packing.quick(item)
+    if (item.part || item.from === 'equipped') return
     select(target)
-    transfer(picked.key === 'secured' ? 'restore' : 'secure')
+    transfer(item.key === 'secured' ? 'restore' : 'secure')
   })
-  return { show, update, hide, takeAll }
+  // An open or first drop can acquire focus after Tab has already closed the bag.
+  const opening = () => request?.type === 'open' || request?.destination === 'ground'
+  return { show, update, hide, takeAll, opening, dismiss }
 }

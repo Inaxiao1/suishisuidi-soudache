@@ -55,7 +55,7 @@ function planter(g, x, y, z, r, tone) {
     )
 }
 function orrery(g, top, style) {
-  const { C, S, B, L } = g
+  const { C, S, B } = g
   for (const [y, r, h, m] of [
     [0.18, 1.84, 0.36, 'sandstone'],
     [0.41, 1.693, 0.147, 'bronze'],
@@ -65,17 +65,6 @@ function orrery(g, top, style) {
   ])
     C(0, y, 0, r, h, m)
   S(0, 0, 0, 3, 0.971, 3, null)
-  for (const s of sides)
-    L(
-      0,
-      0.573,
-      s * 1.499,
-      1.53,
-      0.269,
-      style === '01' ? '水  务  总  署' : '北  岭  天  文  台',
-      'teal',
-      s > 0 ? 0 : pi,
-    )
   // Brass meridian and suspended latitude bands around the hydraulic dial.
   const cy = 3.224
   C(0, (top + cy) * 0.5, 0, 0.069, top - cy, 'bronze')
@@ -114,7 +103,7 @@ function orrery(g, top, style) {
   }
 }
 function turbine(g, top) {
-  const { B, C, S, L } = g
+  const { B, C, S } = g
   S(0, 0, 0, 3.67, 2.612, 3.67, null)
   for (const [h, r, d, m] of [
     [0.21, 2.178, 0.42, 'slab'],
@@ -137,13 +126,12 @@ function turbine(g, top) {
   for (const s of sides) {
     B(0, top - 0.559, s * 1.71, 11, 0.75, 0.464, 'gold')
     B(0, top - 1.04, s * 1.71, 11, 0.131, 0.634, 'steel')
-    L(0, top - 0.582, s * 1.961, 3.53, 0.468, '水电机组   /   17', 'teal', s < 0 ? pi : 0)
   }
   C(0, top - 0.711, 0, 1.273, 1.53, 'teal')
   C(0, top - 1.452, 0, 1.334, 0.14, 'gold')
 }
 function crane(g, a, ceiling) {
-  const { B, S, C, L } = g
+  const { B, S, C } = g
   const x = -1.56
   for (const s of sides) {
     B(0, ceiling - 0.928, s * 2.14, a * 2 + 1, 0.76, 0.24, 'gold')
@@ -153,7 +141,6 @@ function crane(g, a, ceiling) {
     B(x, ceiling - 1.44, s * 1.121, 3, 0.28, 1.724, 'steel')
     C(x, ceiling - 1.767, s * 1.23, 0.414, 2.31, 'gold', 'x')
     B(x, ceiling - 1.73, s * 1.73, 2.38, 0.476, 0.08, 'steel')
-    L(x, ceiling - 1.73, s * 1.782, 2.24, 0.36, '天车   /   6.5 t', 'gold', s < 0 ? pi : 0)
     for (const t of sides) {
       C(x + t * 0.87, (ceiling - 1.68 + 3.42) * 0.5, s * 0.911, 0.037, ceiling - 1.68 - 3.42, 'black')
       B(x + t * 1.186, 2.568, s * 0.929, 0.131, 1.681, 0.164, 'gold')
@@ -165,31 +152,24 @@ function crane(g, a, ceiling) {
   for (const s of sides) {
     B(x, 3.394, s * 0.931, 2.92, 0.147, 0.134, 'gold')
     for (let j = -3; j <= 3; j++) B(x + 0.32 * j, 2.56, s * 0.916, 0.094, 1.423, 0.12, 'teal')
-    L(x, 1.013, s * 1.156, 2.169, 0.41, '机组备件   /   17', 'teal', s < 0 ? pi : 0)
   }
 }
 function terminal(g, top) {
-  const { B, L } = g
+  const { B } = g
   for (const s of sides) {
     benches(g, -3.6 * s, 0, s * 0.815, 'teal', 5)
     for (let j = 0; j < 2; j++)
       B(s * 2.36, top * 0.5 + 2.13, j * 0.282 - 0.141, 0.094, top - 4.26, 0.09, 'steel')
-    B(0, 5.432, s * 0.175, 6.868, 2.348, 0.283, 'black')
-    for (const [j, text] of [
-      '南湾客运  /  DEPARTURES',
-      '01    东湖  ·  09:30    1 号口',
-      '02    枫溪  ·  10:25    3 号口',
-      '03    西峡  ·  13:45    2 号口',
-    ].entries()) {
-      L(0, 6.211 - 0.524 * j, s * 0.34, 6.56, 0.46, text, j === 0 ? 'blue' : 'black', s > 0 ? 0 : pi)
-    }
-    B(0, 4.174, s * 0.157, 6.83, 0.114, 0.288, 'lantern')
+    for (let j = -4; j <= 4; j++)
+      B(j * 0.738, 5.432, s * 0.175, 0.528, 1.683, 0.137, 'teak', 0.24)
+    B(0, 6.31, s * 0.157, 6.83, 0.114, 0.288, 'steel')
+    B(0, 4.54, s * 0.157, 6.83, 0.114, 0.288, 'lantern')
   }
 }
 
 function gallery(api, g, x, z, y, tone, id, well) {
   const { kind, a, b, levels } = well
-  const { B, S, C, L } = g
+  const { B, S, C } = g
   const top = levels * level - 0.26
   const industrial = kind === 'turbine' || kind === 'gantry'
   const trim = industrial ? 'gold' : kind === 'garden' ? 'teak' : 'bronze'
@@ -247,22 +227,12 @@ function gallery(api, g, x, z, y, tone, id, well) {
     planter(g, 0, 0, 0, 1.44, 'mosaic')
   }
   for (const s of sides) {
-    const side = g.frame(0, s * (b + 0.184), s > 0 ? 0 : pi)
-    side.L(
-      0,
-      3.779,
-      0.252,
-      3.56,
-      0.422,
-      id === '01' ? '01    /    流域展厅' : id === '77' ? '问  询    ·    乘  车' : '中  庭    /    01',
-      tone,
-    )
     B(0, 0.018, s * (b - 0.27), 2 * a, 0.013, 0.093, trim)
   }
 }
 
 function cabinet(g, x, y, z, tone, archive) {
-  const { S, B, L } = g
+  const { S, B } = g
   S(x, y, z, 1.212, 2.673, 4.94, archive ? 'drift' : 'steel')
   for (const s of sides) {
     for (let j = 0; j < 5; j++) {
@@ -294,7 +264,6 @@ function cabinet(g, x, y, z, tone, archive) {
       }
     }
     B(x, y + 1.34, z + s * 2.518, 1.28, 2.68, 0.18, tone)
-    L(x, y + 1.857, z + s * 2.621, 1.063, 0.419, archive ? 'A  /  17' : 'BUS  03', 'teal', s < 0 ? pi : 0)
   }
   B(x, y + 2.721, z, 1.39, 0.127, 5.31, tone)
 }
@@ -302,7 +271,7 @@ export function interior(api, building, f) {
   const [x, z, w, d, id, , , use, tone] = building
   const g = localFrame(api, x, z)
   const y = f * level
-  const { B, S, L } = g
+  const { B, S } = g
   const well = atrium(id, f)
   const plan = planOf(id, use, f)
   if (well) {
@@ -323,7 +292,7 @@ export function interior(api, building, f) {
       B(px, y + 0.22, pz, 0.523, 0.46, 0.53, 'steel')
     }
     for (const j of [-1, 0, 1]) B(1.8 * s, y + 0.022, j * 6, 0.086, 0.012, 5.78, tone)
-    B(0, y + 3.726, 3.086 * s, 3.744, 0.12, 0.29, 'light')
+    if (id !== '03' || f !== 1) B(0, y + 3.726, 3.086 * s, 3.744, 0.12, 0.29, 'light')
     B(5.69 * s, y + 3.76, 0, 4.372, 0.133, 0.301, 'light')
   }
   switch (plan) {
@@ -349,16 +318,6 @@ export function interior(api, building, f) {
         S(u, y, z, 4.157, 3.94, 0.244, 'ivory')
         B(u, y + 0.744, z, 4.18, 1.49, 0.273, 'teak')
         B(u, y + 1.487, z, 4.21, 0.068, 0.318, tone)
-        L(
-          u,
-          y + 2.369,
-          z - Math.sign(z) * 0.131,
-          1.52,
-          0.438,
-          plan === 'house' ? '客  房  部' : '住  院  部',
-          'teal',
-          z > 0 ? pi : 0,
-        )
         benches(g.frame(u, z - Math.sign(z) * 0.873, z > 0 ? pi : 0), 0, y, 0, tone)
       }
       break
@@ -369,15 +328,7 @@ export function interior(api, building, f) {
         desk(f, 0, y, 0, tone)
         for (const t of sides) f.B(1.7 * t, y + 1.945, 0, 0.085, 3.83, 0.085, 'steel')
         f.B(0, y + 2.974, 0, 3.63, 0.66, 0.781, 'teal')
-        f.L(
-          0,
-          y + 2.974,
-          0.4,
-          3.24,
-          0.5,
-          plan === 'shops' ? (s > 0 ? '果  品  行' : '粮  油  行') : '服 务 台',
-          'teal',
-        )
+        f.B(0,2.612+y,0,3.39,.045,.19,'downlight')
       }
       break
     case 'loading':
@@ -388,9 +339,7 @@ export function interior(api, building, f) {
           h = s === flip ? 1.286 : 2.351
         S(u, y, v, 3.536, h, 1.668, s < 0 ? 'teak' : 'sage')
         for (const t of sides) B(u + t * 1.162, y + h * 0.5, v, 0.094, h + 0.057, 1.73, 'steel')
-        L(u, y + h * 0.55, v - 0.844 * s * flip, 1.95, 0.393, '转 运   /   17', 'teal', s * flip === 1 ? pi : 0)
       }
       break
   }
-  L(0, y + 0.035, -3.25, 2.423, 0.988, id + '    /    ' + (f + 1) + 'F', 'teal', 0, true)
 }

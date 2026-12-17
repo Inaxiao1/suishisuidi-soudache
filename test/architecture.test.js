@@ -37,10 +37,19 @@ test('真实入口的传递依赖满足核心、服务器与浏览器边界', as
   assert.ok(coreFiles.includes('src/application/procurement.js'))
   assert.ok(browserFiles.includes('src/application/tradeRules.js'))
   assert.ok(browserFiles.includes('src/online/marketView.js'))
-  assert.ok(!browserFiles.some(path=>path.startsWith('server/market/')))
+  assert.ok(!browserFiles.some((path) => path.startsWith('server/market/')))
   assert.ok(browserFiles.includes('src/online/main.js'))
   assert.ok(browserFiles.includes('src/online/lobby.js'))
   assert.ok(browserFiles.includes('src/game.js'))
+  assert.ok(browserFiles.includes('src/online/packing.js'))
+  assert.ok(browserFiles.includes('src/fitting/briefing.js'))
+  for (const fork of [
+    'src/adapters/localProfile.js',
+    'src/fitting/local.js',
+    'src/operations.js',
+    'src/locker.js',
+  ])
+    assert.ok(!browserFiles.includes(fork), '统一入口不应加载第二套大厅或存档逻辑 ' + fork)
   assert.ok(browserFiles.includes('tools/room-inspector.js'))
   assert.ok(browserFiles.includes('src/adapters/roomClient.js'))
   assert.ok(!coreFiles.includes('src/game.js'))

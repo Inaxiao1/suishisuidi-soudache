@@ -1,8 +1,8 @@
-import { partName, accessorySlots, magSize, gradeColors, wearSlots } from '../kitCatalog.js'
+import { isGun, asWeapon, partName, accessorySlots, magSize, gradeColors, wearSlots } from '../kitCatalog.js'
 import { items, size, canPack } from '../cargo.js'
 import { library } from '../armory.js'
 import { slotCount, sectionAt } from '../compartments.js'
-import { sections } from '../compartmentUI.js'
+import { sections, usageText } from '../compartmentUI.js'
 import { planEntries } from '../planLibrary.js'
 import { equipmentOrder, clean, occupied, cosmetics, num, names } from './data.js'
 import { coin, icon, supplyArt, imageFor } from './art.js'
@@ -59,7 +59,7 @@ function block(d, ctx) {
     class="ft-tile" draggable="${canPack(id) && !pos.locked}" ${!canPack(id) || pos.locked ? 'disabled' : ''}
     title="${item[0]} · ${pos.locked ? '已锁定' : '点击退回，拖动换位'}" aria-label="退回${item[0]}">
     ${supplyArt(id)}<small>${item[0]}</small><strong>${market ? icon('cart') : ''}</strong><em>${pos.bound ? icon('lock') : ''}</em>
-    <b>${id === 'ammo' ? '30' : id === 'kit' ? '+3' : id === 'plate' ? '+1' : '1/1'}</b>
+    <b>${id === 'ammo' ? '30' : id === 'kit' ? '+3' : id === 'plate' ? '+1' : '×1'}</b>
   </button>`
     })
     .join('')
@@ -71,7 +71,7 @@ function block(d, ctx) {
   const grid = `<div class="ft-grid" data-grid="${zone}" style="--cols:${cols};--rows:${rows}">${sections(d)}${tiles}${occupiedTiles}</div>`
   return `<section class="ft-zone ft-zone-${zone} ${closed ? 'folded' : ''} ${chosen ? 'ft-destination' : ''} ${tier || usage ? 'has-items' : ''}">
    <header><button data-fit="${selecting ? 'putIn' : zone === 'pack' ? 'togglePack' : 'supply'}" data-zone="${zone}" title="${selecting ? '放入' + labelFor[zone] : zone === 'pack' ? '展开或收起背包' : '放入补给'}">
-     ${labelFor[zone]}${zone === 'pack' && !tier && !usage ? '' : '：' + usage + '/' + slotCount(d)}</button>
+     ${labelFor[zone]}${zone === 'pack' && !tier && !usage ? '' : '　' + usageText(d, usage)}</button>
      <button data-fit="capacity" data-zone="${zone}" class="ft-question" aria-label="查看${labelFor[zone]}格形">?</button>
    </header>
    <div class="ft-grid-row">${zone !== 'pocket' ? gearImage(zone, tier, selecting) : ''}${shown ? grid : ''}</div>
@@ -93,7 +93,7 @@ export function containers(ctx) {
   }
  </section>`
 }
-function equipTile(slot, ctx) {
+export function equipTile(slot, ctx) {
   const { gear, appearance, q, report, zones } = ctx
   const style = cosmetics.includes(slot),
     t = style ? appearance[slot] : gear[slot]
@@ -101,53 +101,55 @@ function equipTile(slot, ctx) {
   const order = report.lines.find((row) => row.k === slot && row.type === '交易所')
   const bag = zones[slot]
   const life = report.condition[slot]
-  const count = accessorySlots.filter((k) => gear[k]).length
-  const details = !t
-    ? ''
-    : bag
-      ? icon('pack') + occupied(bag) + '/' + slotCount(bag)
-      : wearSlots.includes(slot)
-        ? icon('armor') + (life ?? 100).toFixed(1) + '/100.0'
-        : slot === 'weapon'
-          ? icon('rounds') + magSize(gear) + '/' + (90 + (q.levels[3] ?? 0) * 30)
-          : ''
-  const title = names[slot] + ' · ' + name + (slot === 'weapon' && t ? ' · 含 ' + count + ' 件配件' : '')
+  const gun = asWeapon(gear, slot)
+  const count = accessorySlots.filter((k) => gun[k]).length
+  const details =
+    !t && !(ctx.briefing && bag)
+      ? ''
+      : bag
+        ? icon('pack') + '余 ' + (slotCount(bag) - occupied(bag)) + ' 格'
+        : wearSlots.includes(slot)
+          ? icon('armor') + (life ?? 100).toFixed(1) + '%'
+          : isGun(slot)
+            ? icon('rounds') + magSize(gun) + '　备 ' + (90 + (q.levels[3] ?? 0) * 30)
+            : ''
+  const title = names[slot] + ' · ' + name + (isGun(slot) && t ? ' · 含 ' + count + ' 件配件' : '')
   return `<div class="ft-slot ${!t ? 'is-vacant' : ''}">
    <button data-fit="inspect" data-slot="${slot}" aria-label="${title}" title="${title}">
-    <span class="ft-photo">${!t && slot === 'special' ? imageFor('weapon', 1) : imageFor(slot, t)}</span>
+    <span class="ft-photo">${imageFor(slot, t)}</span>
     <small>${names[slot]}</small>
     <span class="ft-caption"><span>${name}</span><span>${details}</span></span>
    </button>
    ${order ? `<button class="ft-buy-mark" data-fit="${wearSlots.includes(slot) ? 'condition' : 'review'}" data-slot="${slot}" aria-label="${names[slot]}补购${wearSlots.includes(slot) ? '成色' : '清单'}" title="补购　${num(order.cost)}">${icon('cart')}</button>` : ''}
-   ${t && slot === 'weapon' ? `<button data-fit="edit" class="ft-quick-edit" title="单件改装" aria-label="单件改装">${icon('settings')}</button>` : ''}
+   ${t && isGun(slot) ? `<button data-fit="edit" data-gun="${slot}" class="ft-quick-edit" title="单件改装" aria-label="单件改装">${icon('settings')}</button>` : ''}
  </div>`
 }
 function equipment(ctx) {
   return `<section class="ft-equipment" aria-label="装备">
-   <header><h2>装备</h2><span title="携行重量，88 千克为参考刻度">${icon('scale')}${ctx.weight.toFixed(1)}/88千克</span></header>
+   <header><h2>装备</h2><span title="携行重量，88 千克为参考刻度">${icon('scale')}${ctx.weight.toFixed(1)} 千克</span></header>
    ${equipmentOrder.map((k) => equipTile(k, ctx)).join('')}
  </section>`
 }
 export function overview(ctx) {
-  const { report, value, ui } = ctx
+  const { report, value } = ctx
   const hint = ctx.locked
     ? '请先取消准备'
     : report.reason || '装备估值 ' + num(value) + ' · 本次补购 ' + num(report.cost)
   return `${plans(ctx)}${containers(ctx)}${equipment(ctx)}
  <div class="ft-order">
    ${report.reason || ctx.locked ? `<div class="ft-error">${clean(hint)}</div>` : ''}
-   <button data-fit="review" class="ft-accent" aria-label="核对配装　${num(report.cost)}" title="${clean(hint)}">${coin}<span>${num(report.cost)}</span></button>
+   ${report.changed && !ctx.locked ? `<button data-fit="review" class="ft-accent" title="${clean(hint)}">${report.cost ? '核对补购　' + coin : ''}<span>${report.cost ? num(report.cost) : '使用方案'}</span></button>` : ctx.locked ? '' : `<button data-fit="acceptKit" class="ft-accent"><span>${ctx.preparing ? '确认并准备' : '确认配装'}</span></button>`}
    <button data-fit="save" ${ctx.locked ? 'disabled' : ''}>保存方案</button>
  </div>`
 }
-export function footer(ctx) {
+export function planFooter() {
   const button = (key, title, shape, cls = '') =>
     `<button data-fit="${key}" title="${title}" aria-label="${title}" class="${cls}">${icon(shape)}</button>`
   return `<footer class="ft-foot"><button data-fit="back" class="ft-back"><kbd>Esc</kbd> 返回</button>
  <nav>${
    button('ledger', '配装明细', 'chart') +
    button('codes', '导入或复制方案码', 'cases') +
-   button('party', ctx.offline ? '补给方案与外观' : '小队大厅', 'people') +
+   button('party', '行动大厅', 'people') +
    button('warehouse', '物资仓库', 'plus', 'ft-add') +
    button('saveAs', '另存方案', 'plus', 'ft-add')
  }

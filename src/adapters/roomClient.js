@@ -1,6 +1,6 @@
 import { contentVersion } from '../content/manifest.js'
 import { PROTOCOL_VERSION, command, isCommand, MAX_QUEUE } from '../simulation/protocol.js'
-import { decodeFrame } from '../simulation/replication.js'
+import { ACTOR_MASK, applyWireFrame } from '../simulation/replication.js'
 
 // Shared by the Node round-trip test, 3D client and local inspector.
 // Keep the decoder baseline private even if presentation mutates its copy.
@@ -57,7 +57,8 @@ export function connectRoom(
         socket.close()
       },
     }
-    socket.onopen = () => send({ type: 'join', version: PROTOCOL_VERSION, contentVersion, ticket })
+    socket.onopen = () =>
+      send({ type: 'join', version: PROTOCOL_VERSION, contentVersion, ticket, actorMask: ACTOR_MASK })
     socket.onclose = (event) => {
       if (!current) reject(Error('room handshake failed ' + event.code))
       onClose(event.code)
@@ -113,7 +114,7 @@ export function connectRoom(
       }
       if (resync && packet.type !== 'full') return
       try {
-        current = decodeFrame(current, packet)
+        current = applyWireFrame(current, packet)
       } catch {
         if (packet.type === 'full') {
           socket.close(4002)

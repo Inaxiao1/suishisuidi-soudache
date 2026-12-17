@@ -1,5 +1,5 @@
 import { previewKit, selectCopy, appearanceOf } from '../kit.js'
-import { parts, accessorySlots } from '../kitCatalog.js'
+import { accessorySlots, gunSlots, baseSlot, parentGun, isGun } from '../kitCatalog.js'
 import { library } from '../armory.js'
 import { zoneNames } from '../carryPlan.js'
 import { supplyName } from '../application/procurement.js'
@@ -12,10 +12,12 @@ export function checkout(ctx) {
     omitted = ui.omitted ?? new Set()
   const target = structuredClone(draft)
   const stored = structuredClone(draft)
-  selectCopy(q, stored, 'weapon', draft.gear.weapon, draft.pick?.weapon)
-  if (omitted.has('weapon')) selectCopy(q, target, 'weapon', q.gear.weapon)
+  for (const gun of gunSlots) {
+    selectCopy(q, stored, gun, draft.gear[gun] ?? 0, draft.pick?.[gun])
+    if (omitted.has(gun)) selectCopy(q, target, gun, q.gear[gun] ?? 0)
+  }
   for (const k of omitted) {
-    if (k === 'weapon' || k.startsWith('s:')) continue
+    if (isGun(k) || k.startsWith('s:')) continue
     if (k.startsWith('refresh:')) {
       if (target.refresh) delete target.refresh[k.slice('refresh:'.length)]
       continue
@@ -25,8 +27,8 @@ export function checkout(ctx) {
       target.appearance[k] = appearanceOf(q)[k]
       continue
     }
-    if (omitted.has('weapon') && accessorySlots.includes(k)) continue
-    selectCopy(q, target, k, accessorySlots.includes(k) ? stored.gear[k] : q.gear[k])
+    if (omitted.has(parentGun(k)) && accessorySlots.includes(baseSlot(k))) continue
+    selectCopy(q, target, k, accessorySlots.includes(baseSlot(k)) ? stored.gear[k] : q.gear[k])
   }
   if (target.moves) target.moves = target.moves.filter((m, i) => !omitted.has('s:' + i))
   const stage = previewKit(q, target)
@@ -46,9 +48,9 @@ export function checkout(ctx) {
   }
   for (const line of report.lines) {
     const included = line.type === '随整件取用'
-    const disabledByParent = omitted.has('weapon') && accessorySlots.includes(line.k)
+    const disabledByParent = omitted.has(parentGun(line.k)) && accessorySlots.includes(baseSlot(line.k))
     if (line.type === '卸下') {
-      const ret = report.returns.find((row) => row.id === line.id)
+      const ret = report.returns.find((row) => row.id === line.id && row.uid === q.gearUids?.[line.k])
       const keep = omitted.has(line.k)
       lines.push({
         id: line.id,
@@ -66,7 +68,10 @@ export function checkout(ctx) {
       id: line.id,
       key,
       cost: line.cost,
-      note: receiptLine(q, line) + (line.uid ? ' · #' + line.uid.slice(-6).toUpperCase() : ''),
+      note:
+        (parentGun(line.k) === 'secondary' ? '副武器 · ' : '') +
+        receiptLine(q, line) +
+        (line.uid ? ' · #' + line.uid.slice(-6).toUpperCase() : ''),
       blocked: blocked || included,
       checked: !blocked && (included || !omitted.has(key)),
     })
@@ -96,7 +101,7 @@ export function checkout(ctx) {
   lines.sort((a, b) => Number(!!b.cost) - Number(!!a.cost))
   for (const row of stage?.report.returns ?? []) {
     // A removal is a selectable line above, including while unchecked.
-    if (report.lines.some((line) => line.k === parts[row.id].k && line.type === '卸下')) continue
+    if (report.lines.some((line) => line.type === '卸下' && q.gearUids?.[line.k] === row.uid)) continue
     lines.push({
       id: row.id,
       note: '退回仓库 · #' + row.uid.slice(-6).toUpperCase(),

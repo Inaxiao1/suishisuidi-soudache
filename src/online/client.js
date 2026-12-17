@@ -6,8 +6,9 @@ import { Raid } from '../raid.js'
 import { HUD, el, clock } from '../hud.js'
 import { bindMap } from '../mapControls.js'
 import { drawMenu } from '../menu.js'
-import { layerOf } from '../atlas.js'
+import { layerOf, minMapZoom } from '../atlas.js'
 import { createPanels } from './panels.js'
+import { createStage } from '../stage.js'
 import { createField } from './field.js'
 import { createSquadHUD } from './squad.js'
 import { bindOnlineInput } from './input.js'
@@ -15,50 +16,53 @@ import { paintDial } from '../tumbler.js'
 import { dialPhase } from '../simulation/calibration.js'
 import { TICK_HZ } from '../simulation/timing.js'
 
-// Network sessions deliberately bypass withProfileSession and all storage APIs.
-// A seat is selected only by the host. URL labels are presentation hints.
-export async function startOnline({ params, canvas, sound, info, seat }) {
-  const port = Number(params.get('port')),
-    ticket = seat?.ticket ?? params.get('ticket')
-  if (!seat && (!Number.isInteger(port) || port < 1 || port > 65535 || !ticket))
-    throw Error('房间链接不完整，请重新打开本机席位链接')
-  const url = seat
-    ? (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/play/' + seat.matchId
-    : 'ws://127.0.0.1:' + port
+import { request } from './api.js'
+import { bindSettings } from './controlSettings.js'
+import { mobile, playHints } from './controls.js'
+import { preferences, cameraPreferences } from './preferences.js'
+
+// Only the player's authenticated server seat can open a raid.
+export async function startOnline({ canvas, sound, info, seat }) {
+  const { ticket, matchId } = seat
+  const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/play/' + matchId
   const context = {
-    seat: seat?.seat ?? params.get('seat')?.slice(0, 32),
-    count: seat?.count ?? (Number(params.get('count')) || 0),
-    persistent: !!seat || params.get('saved') === '1',
-    code: seat?.code,
+    seat: seat.seat,
+    practice: seat.practice,
+    count: seat.count,
+    persistent: true,
+    code: seat.code,
+    playerName: seat.user?.name,
   }
   const loading = el('loading')
   el('hud').hidden = true
   const { profile } = loadProfile()
+  profile.settings = preferences()
   await Promise.all([
     sound.preload(),
     loadAssets((f) => {
       loading.querySelector('i').style.width = f * 92 + '%'
-      loading.querySelector('small').textContent = '联机行动　 /　正在装载水电站　' + Math.floor(f * 92) + '%'
+      loading.querySelector('small').textContent = '正在装载水电站　' + Math.floor(f * 92) + '%'
     }),
   ])
   await new Promise((resolve) => setTimeout(resolve, 20))
-  const render = engine(canvas)
+  const render = engine(canvas, profile.settings.quality)
   const world = createWorld(render.scene)
-  const raid = new Raid(
-    render,
-    world,
-    profile,
-    sound,
-    (type, msg) => {
-      if (type === 'info') info(msg)
-    },
-    { online: true },
-  )
+  const raid = new Raid(render, world, profile, sound, (type, msg) => {
+    if (type === 'info') info(msg)
+  })
+  raid.practice = !!seat.practice
   const hud = new HUD(raid)
   const squad = createSquadHUD(raid, el('hud'))
   const state = { raid, hud, page: '', returnTo: 'play' }
   const controls = bindMap(state, mapAction, info)
+  let inventoryStage
+  const dismissSettings=bindSettings(el('online-panel'),{info,sound,changed(prefs){
+    render.setQuality(prefs.quality)
+    const p=raid.p
+    profile.settings=cameraPreferences(p.slot===3?p.gear.secondary:p.gear.weapon)
+  }})
   const panels = createPanels(el('online-panel'), {
+    show,
     send,
     play,
     reconnect: () => join(true),
@@ -66,9 +70,8 @@ export async function startOnline({ params, canvas, sound, info, seat }) {
     again: () => {
       if (!client?.again()) location.reload()
     },
-    lobby: async () => {
-      if (seat && state.page === 'waiting' && !snapshot?.tick) {
-        const { request } = await import('./api.js')
+    lobby: async (destination) => {
+      if (state.page === 'waiting' && !snapshot?.tick) {
         try {
           await request('leave', { matchId: seat.matchId })
         } catch (error) {
@@ -76,11 +79,14 @@ export async function startOnline({ params, canvas, sound, info, seat }) {
         }
       }
       leave()
-      location.replace(seat ? '/?lobby' : location.pathname + '?lobby')
+      location.replace(
+        '/?lobby' + (destination === 'stash' || destination === 'kit' ? '#' + destination : ''),
+      )
     },
   })
   let field = (state.field = createField(raid, send, info))
   const input = bindOnlineInput({
+    dismiss: panels.dismiss,
     canvas,
     state,
     controls,
@@ -89,7 +95,6 @@ export async function startOnline({ params, canvas, sound, info, seat }) {
     search,
     mapAction,
     calibrate,
-    takeAll: () => panels.takeAll(),
     info,
   })
   let client = null,
@@ -113,14 +118,13 @@ export async function startOnline({ params, canvas, sound, info, seat }) {
   function mapAction(value) {
     const [name, key] = value.split('-')
     if (name === 'back') return play()
-    if (name === 'cert' || name === 'register') return info('联机房间暂未开放基地登记')
     controls.action(name, Number(key))
     drawMenu(state)
   }
   function show(page, message = '') {
     const previous = state.page
     if (previous === 'play' && page !== 'play') field.stop()
-    if (previous === 'bag' && page !== 'bag' && snapshot?.search && !snapshot.finished) send('close')
+    if (previous === 'bag' && page !== 'bag' && !snapshot?.finished && (snapshot?.search || panels.opening())) send('close')
     if (previous === 'decode' && page !== 'decode') {
       if (snapshot?.self?.calibration) send('close')
       el('ops').hidden = true
@@ -128,10 +132,16 @@ export async function startOnline({ params, canvas, sound, info, seat }) {
       press = 0
     }
     if (requested && page !== 'bag') {
-      if (page !== 'play') send('close')
+      send('close')
       requested = null
     }
+    if (previous === 'settings' && page !== previous) dismissSettings()
     state.page = page
+    if(previous !== page) input.sync()
+    if (page === 'bag') {
+      inventoryStage ??= createStage(render, state, { root: el('online-panel') })
+      inventoryStage.pageChanged()
+    }
     el('panel').hidden = true
     el('hud').hidden = page !== 'play'
     if (page !== 'play') {
@@ -144,7 +154,7 @@ export async function startOnline({ params, canvas, sound, info, seat }) {
       else if (page === 'map') {
         raid.spot = null
         raid.layer = layerOf(raid.p.y, raid.p.x, raid.p.z)
-        raid.zoom = raid.layer === 4 ? 3.9 : 1
+        raid.zoom = minMapZoom(raid.layer)
         raid.centerX = raid.centerZ = 0
         drawMenu(state)
       } else hud.paint()
@@ -152,13 +162,13 @@ export async function startOnline({ params, canvas, sound, info, seat }) {
     redraw = true
   }
   function play() {
-    if (state.page === 'ready') return join(false)
     if (!snapshot?.tick || snapshot.finished || !client) return
     sound.start(profile.settings.volume)
     show('play')
     input.lock()
   }
   function search(auto) {
+    if (state.page === 'bag' && snapshot?.search) return auto ? panels.takeAll() : play()
     if (raid.panel && raid.power < 0) {
       if (send('relay')) info('正在接通升降台电源')
       return
@@ -237,11 +247,14 @@ export async function startOnline({ params, canvas, sound, info, seat }) {
     }
     if (s.self.saving) {
       ready = false
-      show('waiting', '正在写入多人档案，请稍候…')
+      show('waiting', '正在写入行动档案，请稍候…')
       return
     }
     raid.seatNumber = String(s.actor.split('-').at(-1)).padStart(2, '0').replace(/\D/g, '') || '01'
     if (reset) document.querySelector('.callsign b').textContent = raid.seatNumber
+    const focus = (p) => p.slot === 3 ? p.gear.secondary : p.gear.weapon
+    if (reset || focus(raid.p) !== focus(s.self))
+      profile.settings = cameraPreferences(focus(s.self))
     field.accept(s, reset)
     squad.accept(s, reset)
     if (!s.tick) {
@@ -253,11 +266,8 @@ export async function startOnline({ params, canvas, sound, info, seat }) {
       stamp = performance.now()
       show(document.hidden ? 'pause' : 'play')
       sound.effect('start')
-      info(
-        s.squad
-          ? '小队行动　·　蓝色编号为队友　 F 搜索　 Tab 背包　 M 地图'
-          : '联机行动　·　点击画面控制视角　 F 搜索　 Tab 背包　 M 地图',
-      )
+      const label=raid.practice?'自定义训练　·　物资不带出':s.squad?'小队行动　·　蓝色编号为队友':'撤离行动'
+      info(label+'　'+(mobile()||raid.practice||s.squad?'':'点击画面控制视角　')+playHints())
     }
     resolveSearch(s)
     panels.update(s, context)
@@ -274,26 +284,23 @@ export async function startOnline({ params, canvas, sound, info, seat }) {
       return
     }
     ready = false
-    if (seat && code === 1001 && snapshot && !snapshot.tick) {
+    if (code === 1001 && snapshot && !snapshot.tick) {
       location.replace('/?cancelled')
       return
     }
     const replaced = code === 4001
     const forbidden = code === 1008 || code === 4002
     const resume = opened && !replaced && !forbidden && retry < 4
+    context.canReconnect = !replaced && !forbidden && !resume
     show(
       'disconnected',
       replaced
         ? '此席位已在其他页面接入。'
         : forbidden
-          ? seat
-            ? '席位已失效，请返回大厅。'
-            : '房间已更新或票据失效，请打开本次启动生成的链接。'
+          ? '席位已失效，请返回大厅。'
           : resume
             ? '连接中断，正在重新接入房间…'
-            : seat
-              ? '未接入行动，请返回大厅确认房间状态。'
-              : '未接入房间，请确认本机房间仍在运行。',
+            : '未接入行动，请返回大厅确认房间状态。',
     )
     if (resume) timeout = setTimeout(() => join(true), [300, 650, 1100, 1800][retry++])
   }
@@ -323,7 +330,7 @@ export async function startOnline({ params, canvas, sound, info, seat }) {
           if (generation !== seq) return
           const b = el('online-panel').querySelector('[data-room-action=again]')
           if (b) {
-            b.textContent = '等待其他干员　' + ready + ' / ' + count
+            b.textContent = '等候 ' + (count - ready) + ' 名干员'
             b.disabled = true
           }
         },
@@ -373,17 +380,20 @@ export async function startOnline({ params, canvas, sound, info, seat }) {
     }
     const live = ready && snapshot && !snapshot.finished
     const interactive = state.page === 'play'
+    const inspecting = state.page === 'bag'
     if (state.page === 'decode' && snapshot?.self?.calibration) {
       const d = snapshot.self.calibration
       const tick = snapshot.tick + Math.min(8, (Math.max(0, now - latest) * TICK_HZ) / 1000)
       paintDial(el('ops'), d, (j) => dialPhase(d, j, tick))
     }
-    if (!document.hidden && (redraw || (live && (interactive || now - lastDraw > 83)))) {
+    if (!document.hidden && (redraw || (live && (interactive || now - lastDraw > (inspecting ? 30 : 83))))) {
       const dt = Math.max(0.00001, Math.min(0.12, (now - stamp) * 0.001))
       stamp = now
+      if (live && interactive) render.trackFrame((now - lastDraw) / 1000)
       const peers = field.frame(dt, now, live)
       if (interactive) {
         hud.paint()
+        input.frame()
         squad.frame(now, peers, client)
       }
       if (state.page === 'map' && now - lastMap > 130) {
@@ -391,18 +401,19 @@ export async function startOnline({ params, canvas, sound, info, seat }) {
         el('mapClock').textContent = clock(raid.p.clock)
         lastMap = now
       }
-      render.draw()
+      // Continue to process the live room, but only render one scene per frame.
+      if (inspecting) inventoryStage.draw(dt)
+      else render.draw()
       lastDraw = now
       redraw = false
     }
     requestAnimationFrame(frame)
   }
-  loading.querySelector('small').textContent = '正在准备联机场景'
+  loading.querySelector('small').textContent = '正在准备行动场景'
   await render.warmLandscape()
   raid.camera(0.05)
   render.draw()
-  if (seat) join(false)
-  else show('ready')
+  join(false)
   loading.hidden = true
   window.ready = true
   stamp = performance.now()

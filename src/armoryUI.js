@@ -1,4 +1,5 @@
-import { itemForDesign } from './kitCatalog.js'
+import { currency } from './currency.js'
+import { itemForDesign, catalogItem } from './kitCatalog.js'
 import { buyQuote } from './exchange.js'
 import { available } from './kit.js'
 import { button as b } from './planUI.js'
@@ -16,10 +17,43 @@ import {
 } from './armory.js'
 
 const galleryPageSize = 4
-// The online preview lists only designs available in the fitting room.
-// Neither bookmarks nor equipment can be written through the online catalog.
-const wearableGroups = families.filter((f) => f.entries.every(itemForDesign))
-const wearableCount = wearableGroups.reduce((n, f) => n + f.entries.length, 0)
+
+export const searchButton = `<button type="button" data-ar-open aria-label="搜索武器库">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6"/></svg>搜索</button>`
+
+export function catalogSearch() {
+  return `<dialog class="ar-find" aria-label="搜索武器库"><div class="ar-find-bar">
+    <input type="search" placeholder="搜索名称、分类或旧代号" autocomplete="off" aria-label="搜索名称、分类或旧代号" maxlength="48">
+    <button type="button" data-ar-close>关闭　×</button></div>
+    <div class="ar-find-items"></div></dialog>`
+}
+
+export function inspectionView(g, selectedId) {
+  const item = library[g.id],
+    other = library[g.compare]
+  const button = (action, title, active = false) =>
+    `<button type="button" data-action="${action}" class="${active ? 'sel' : ''}">${title}</button>`
+  return `<section class="ft-inspection" aria-label="外观检视">
+    <header><div><small>${item.slot === 'sidearm' ? '手枪' : item.label} · 外观检视</small><h2>${item.title}</h2></div>
+      <div>${searchButton}${button('arCompare', other ? '退出对照' : '双款对照', !!other)}
+      ${button('arFull', '返回选择 <kbd>Esc</kbd>')}</div>
+    </header>
+    <div class="ft-turntable" data-ar-orbit>
+      ${other ? `<div class="ft-comparison"><b>A　${other.title}</b><b>B　${item.title}</b></div>` : ''}
+      <button data-action="arPrev" aria-label="上一款">‹</button>
+      <button data-action="arNext" aria-label="下一款">›</button>
+    </div>
+    <footer>
+      ${button('arFlat', g.flat ? '立体视图' : '正侧视图', g.flat)}
+      ${button('arFlip', '翻面', g.reverse)}
+      ${button('arSpin', g.auto ? '停止旋转' : '自动旋转', g.auto)}
+      ${button('arReset', '复位')}
+      <span>← → 切换款式　·　拖动旋转　·　滚轮缩放</span>
+      ${button('arPaint', g.painted ? '当前涂装' : '原始材质', g.painted)}
+      ${g.id !== selectedId ? button('arFocus', other ? '选中 B 款' : '选中此款', true) : ''}
+    </footer>
+  </section>`
+}
 
 function isWorn(q, it) {
   const part = itemForDesign(it)
@@ -31,20 +65,21 @@ function hint(q, it) {
   if (!part) return ''
   const have = available(q, part.id).length
   const amount = buyQuote(q, part.id)?.cost
-  return have ? '库存 ×' + have : amount ? '◈ ' + amount.toLocaleString('en-US') : '售罄'
+  return have ? '库存 ×' + have : amount ? currency(amount) : '售罄'
 }
 export function armoryPage(s) {
   const q = s.raid.profile
   const g = (s.gallery ??= newGallery(q))
+  if (s.catalogOnly) return inspectionView(g, g.id)
   const it = library[g.id],
     mine = isWorn(q, it),
     stock = itemForDesign(it)
-  const fav = s.catalogOnly ? [] : favorites(q),
+  const fav = favorites(q),
     liked = fav.includes(it.id),
     list = galleryList(q, g)
   const ref = library[g.compare]
   const backLabel = g.origin === 'stash' ? '返回仓库' : g.origin === 'loadout' ? '返回配装' : '返回大厅'
-  const left = (s.catalogOnly ? wearableGroups : families)
+  const left = families
     .map((f, i) =>
       b(
         'arGroup-' + f.group,
@@ -67,18 +102,18 @@ export function armoryPage(s) {
       ),
     )
     .join('')
-  const label = it.family === 'marksman' ? '精确射手步枪　/　连狙' : it.label
-  return `<div class="arsenal${s.catalogOnly ? ' ar-catalog' : ''}${g.full ? ' ar-full' : ''}">
- <aside class="ar-aside"><div class="overline">随时随地搜打撤</div><h1>武器库 <small> ${s.catalogOnly ? wearableCount : library.length}</small></h1>
+  const label = it.family === 'marksman' ? '精确射手步枪（连狙）' : it.label
+  return `<div class="arsenal${g.full ? ' ar-full' : ''}">
+ <aside class="ar-aside"><div class="overline">随时随地搜打撤</div><h1>武器库 <small> ${library.length}</small></h1>
  <div class="ar-list">${left}</div>
- ${s.catalogOnly ? '' : b('arStars', '<span>★　我的收藏</span><em>' + indexed(fav.length) + '</em>', g.stars ? 'sel' : '', !fav.length)}
+ ${b('arStars', '<span>★　我的收藏</span><em>' + indexed(fav.length) + '</em>', g.stars ? 'sel' : '', !fav.length)}
  </aside>
  <div class="ar-desk">
  <header class="ar-top">
- <div><small>${label}　 /　 ${it.slotName}</small><h2>${it.code} <span>${it.subtitle}</span></h2></div>
+ <div><small>${label} · ${it.slotName}</small><h2>${it.code} <span>${it.subtitle}</span></h2></div>
  <div class="ar-tools">
  <button type="button" data-ar-open aria-label="搜索武器库" title="搜索名称或旧代号"><svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="6.7"/><path d="M15 15l6 6"/></svg></button>
- ${s.catalogOnly ? '' : b('arStar', liked ? '★ 已收藏' : '☆ 收藏', liked ? 'starred' : '')}
+ ${b('arStar', liked ? '★ 已收藏' : '☆ 收藏', liked ? 'starred' : '')}
  ${b('arCompare', ref ? '退出对照' : '双款对照', ref ? 'sel' : '')}
  ${b('arFull', '全屏检视 <kbd>V</kbd>')}
  </div>
@@ -104,13 +139,10 @@ export function armoryPage(s) {
  </div>
  <footer class="ar-foot">${b('back', backLabel + '　<kbd>Esc</kbd>')}<span>←　→　切换款式</span><i></i>
  <span>当前${it.slotName}　<b>${stock && !q.gear?.[stock.k] ? '空位' : selected(q, it.slot).title}</b></span>
- ${s.catalogOnly ? '' : b('arShow', '干员检视', '', !mine)}
- ${s.catalogOnly ? b('arFit', '去配装台预览　›', 'op-go', !stock) : stock ? b('bench-' + it.id, mine ? '进入改装台　›' : '预装与采购　›', 'op-go') : b('arEquip', mine ? '✓ 已装配' : '装配到' + it.slotName + '　›', 'op-go', mine)}
+ ${b('arShow', '干员检视', '', !mine)}
+ ${stock ? b('bench-' + it.id, mine ? '进入改装台　›' : '预装与采购　›', 'op-go') : b('arEquip', mine ? '✓ 已装配' : '装配到' + it.slotName + '　›', 'op-go', mine)}
  </footer>
- <dialog class="ar-find" aria-label="搜索武器库"><div class="ar-find-bar">
- <input type="search" placeholder="搜索名称、分类或旧代号" autocomplete="off" aria-label="搜索名称、分类或旧代号" maxlength="48">
- <button type="button" data-ar-close>关闭　×</button></div>
- <div class="ar-find-items"></div></dialog>
+ ${catalogSearch()}
  ${g.full ? `<div class="ar-restore">${b('arFlip', '翻面　<kbd>F</kbd>', g.reverse ? 'sel' : '')}${b('arFull', '退出检视　<kbd>V</kbd>')}</div>` : ''}
  </div>`
 }
@@ -130,7 +162,7 @@ export function armoryAction(s, a, raw, { go, repaint, done, info }) {
     list = galleryList(q, g)
   if (s.catalogOnly && ['arEquip', 'arStars', 'arStar', 'arShow'].includes(a)) return false
   function choose(id) {
-    if (!isDesign(id) || (s.catalogOnly && !itemForDesign(library[id]))) return
+    if (!isDesign(id) || (s.catalogOnly && !catalogItem(library[id]))) return
     if (g.compare === id) g.compare = g.id
     g.id = id
   }

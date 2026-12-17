@@ -1,12 +1,18 @@
+import { fireResponse } from './fireResponse.js'
+import { additions } from './armoryExpansion.js'
+const expansion = (slot) =>
+  Object.fromEntries(additions.filter((d) => d.slot === slot).map((d) => [d.tier, d.stats]))
+// Sidearms default to semi-automatic. Keep overrides with their game stats.
+export const automaticSidearms = Object.freeze([7]) // Glock 18
 // Fictional 随时随地搜打撤 balance values. The keys are permanent catalog
 // tiers, not display order. Never infer gameplay values from price or grade.
 //            damage | range | V | H | handling | stability | hip | armor | rpm | speed | sound | capacity
 const roster = {
   1: [36, 40, 50, 50, 50, 50, 50, 26, 811, 720, 47, 30],
-  2: [38, 43, 44, 49, 43, 57, 45, 27, 706, 760, 49, 30],
-  3: [33, 38, 59, 56, 58, 47, 55, 24, 852, 690, 44, 28],
-  4: [35, 47, 55, 46, 48, 60, 48, 25, 770, 800, 50, 30],
-  5: [28, 24, 54, 62, 67, 43, 70, 18, 935, 455, 34, 25],
+  2: [38, 43, 44, 49, 43, 57, 45, 27, 600, 760, 49, 30],
+  3: [33, 38, 59, 56, 58, 47, 55, 24, 880, 690, 44, 28],
+  4: [35, 47, 55, 46, 48, 60, 48, 25, 680, 800, 50, 30],
+  5: [28, 24, 54, 62, 67, 43, 70, 18, 820, 455, 34, 25],
   6: [30, 27, 61, 54, 64, 46, 67, 21, 868, 480, 36, 30],
   7: [25, 19, 48, 60, 75, 39, 80, 16, 1050, 390, 31, 25],
   8: [31, 26, 64, 59, 60, 49, 62, 22, 821, 520, 37, 30],
@@ -27,7 +33,7 @@ const roster = {
   23: [34, 42, 49, 39, 40, 57, 46, 26, 859, 700, 56, 30],
   24: [37, 50, 47, 46, 35, 64, 36, 30, 762, 780, 61, 30],
 }
-export const gameBases = Object.freeze(
+const bases = (roster) => Object.freeze(
   Object.fromEntries(
     Object.entries(roster).map(([tier, row]) => {
       const [
@@ -64,6 +70,14 @@ export const gameBases = Object.freeze(
     }),
   ),
 )
+export const gameBases = bases({ ...roster, ...expansion('weapon') })
+export const sidearmBases = bases({
+  ...expansion('sidearm'),
+  1: [24, 16, 54, 62, 84, 44, 68, 14, 420, 340, 27, 17],
+  2: [35, 18, 44, 55, 77, 45, 64, 19, 345, 310, 31, 8],
+  3: [27, 20, 52, 60, 80, 52, 70, 16, 400, 370, 29, 15],
+  4: [47, 23, 31, 48, 69, 48, 56, 29, 236, 405, 39, 7],
+})
 // One row per existing in-game item. Mixed bonuses are split between
 // both control axes exactly once. Capacity still comes from the item catalog.
 const bonuses = {
@@ -170,4 +184,4 @@ export const curves = Object.freeze(
   ].map(Object.freeze),
 )
 export const maxGameRange = 120
-export const gameBalance = Object.freeze({ gameBases, itemBonuses, moduleBonuses, curves, maxGameRange })
+export const gameBalance = Object.freeze({ fireResponse, gameBases, sidearmBases, itemBonuses, moduleBonuses, curves, maxGameRange })

@@ -4,23 +4,9 @@ import { freightTruck, coach } from './fleet.js'
 import { stream } from './dispatch.js'
 
 const sides=[-1,1],pi=Math.PI
-const signposts=[
-  ['北岭观测站  ↗','峡谷中继台  ↑'],
-  ['北岭隧道  ↖','西溪  /  水库  ↗'],
-  ['北岭山口  →','检修桥  ↗  水库'],
-  ['北岭山口  ←','枫溪小镇  ↑'],
-  ['风电基地  ↑','东线车队  ↑'],
-  ['枫溪小镇  ↑','沙洲农场  ↑'],
-  ['东线车队  ↑','海角码头  ↑'],
-  ['石英工厂  ↑','南湾客运站  ↑'],
-  ['风电基地  ↑','石英工厂  ↑'],
-  ['峡谷中继台  ↑','西溪南桥  ↖'],
-  ['东湖泵站  ↑','沙洲农场  ↗'],
-  ['山口矿场  ↑','西岭油库  ↑'],
-]
-function entrance(f,i,k){
-  const {B,C,S,L,wire}=f
-  const [,,name,id,,color,kind]=sites[i]
+function entrance(f,i){
+  const {B,C,S,wire}=f
+  const [,,,,,color,kind]=sites[i]
   const publicSite=kind==='village'||kind==='farm'
   const posts=publicSite?'teak':'teal'
   const peak=publicSite?5.21:5.746
@@ -49,7 +35,8 @@ function entrance(f,i,k){
       C(x,.724,v,.148,.421,publicSite?'cream':'safety')
     }
   }
-  B(0,peak,0,gate*2,1.554,.682,posts)
+  for(const s of sides)B(0,peak+s*.647,0,gate*2,.218,.682,posts)
+  for(let j=-8;j<=8;j++)B(j*gate/9,peak,0,.115,1.109,.38,publicSite?'teak':'steel')
   B(0,peak+.82,0,2*gate+1.47,.184,1.287,color)
   B(0,peak-.817,0,2*gate+.6,.138,.896,'steel')
   for(let j=-2;j<=2;j++){
@@ -57,8 +44,6 @@ function entrance(f,i,k){
     B(j*2.576,peak+.656,.947,.479,.137,.26,'steel',0,.453)
     B(j*2.576,peak+.569,.902,.386,.061,.131,'light',0,.453)
   }
-  L(0,peak,.372,9.13,1.365,id+'   /   '+name,color)
-  L(0,peak,-.375,9.67,1.365,signposts[i][k===1?1:0],'green',pi)
   if(publicSite) {
     wire([-gate,peak+.498,.683],[gate,peak+.438,.683],1.925,.017,true)
     for(const s of sides)B(0,peak+1.153,s*.711,2*gate+2.192,.183,1.681,'teal',0,s*.487)
@@ -98,7 +83,7 @@ export function louver({S,B,L,C},paint){
   }
   C(1.328,1.927,0,.086,.571,'steel')
   C(1.328,2.213,0,.134,.094,'aluminum')
-  L(-1.041,.661,.862,.831,.211,'AUX  /  48','gold')
+  L(-1.041,.661,.862,.831,.211,'AUX  · 48','gold')
 }
 export function skids(api,x,z,hue,angle,tall){
   const {B,S,panel}=localFrame(api,x,z,angle)
@@ -123,7 +108,7 @@ export function skids(api,x,z,hue,angle,tall){
   }
 }
 function rest(f,hue,publicSite){
-  const {B,S,L,bush,awning}=f
+  const {B,S,bush,awning}=f
   B(0,-.071,0,6.774,.184,5.5,publicSite?'pavers':'floor')
   for(const s of sides){
     const u=s*2.541
@@ -149,7 +134,6 @@ function rest(f,hue,publicSite){
   B(0,2.952,.283,5.798,.237,3.079,hue,0,.056)
   B(0,2.829,-.602,1.586,.088,.219,'light')
   B(0,2.661,-1.195,5.803,.529,.141,'steel')
-  L(0,2.658,-1.291,3.082,.426,publicSite?'环线   /   站 台':'人员接驳   /   T17','teal',pi)
   if(publicSite)awning(0,3.1,-1.134,5.61,1.212,pi,'mint',.315)
 }
 function apron(api,i,side,heavy){
@@ -192,7 +176,7 @@ export function compound(api,i) {
     }
   }
   for(const k of sides){
-    entrance(frame(0,k*56,k>0?0:pi),i,k)
+    entrance(frame(0,k*56,k>0?0:pi),i)
     for (const j of sides) {
       const wall=frame(34*j,56*k,k>0?0:pi)
       if((i+(j===1?1:0)+(k===1?1:0))%3!==1){
@@ -287,7 +271,7 @@ export function compound(api,i) {
     skids(api,x+u,z+30.949,hue,-.046,true)
   }else if(id==='77'){
     B(s*49.931,-.091,-29,13.33,.206,36.933,'road')
-    coach(frame(s*49.97,-29.73,-.09),'forest','海角  /  直达','S · 8158')
+    coach(frame(s*49.97,-29.73,-.09),'forest','海角  · 直达','S · 8158')
     boxcar(frame(s*49.876,40.572), 'paint')
   }else{
     for(const k of sides){

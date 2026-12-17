@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import * as T from 'three'
 import { library } from '../src/armory.js'
+import { outline } from '../src/artOutline.js'
 import { contactMask } from '../src/galleryFinish.js'
 import { inspectClip, portraitPose } from '../src/portraitPose.js'
 import { mountGallery, studioFrame } from '../src/galleryArt.js'
@@ -17,10 +18,10 @@ const file = await readFile(new URL('../assets/gallery.bin', import.meta.url))
 const bytes = file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength)
 const models = installGallery(bytes)
 const material = { slate: new T.MeshStandardMaterial() }
-test('28 张原创轮廓与导出编号完全相符，两两投影无近重复', () => {
+test('全部原创轮廓与导出编号完全相符，两两投影无近重复', () => {
   assert.deepEqual([...models.keys()], Object.keys(studies).map(Number))
   const { pairs, oldPair } = review(models)
-  assert.equal(pairs.length, 378)
+  assert.equal(pairs.length, (models.size * (models.size - 1)) / 2)
   assert.ok(pairs[0].iou < 0.85, JSON.stringify(pairs[0]))
   assert.equal(oldPair.overlap, 0)
   assert.ok(oldPair.iou < 0.6)
@@ -103,7 +104,7 @@ test('所有基础手持模型保持连续的侧面投影', () => {
 
 // Render-space regression for floating gloves. This probes the unlit drawing
 // at nine locations under the palm. Skeleton collision is tested separately.
-test('第一人称手套与 24 张画稿及其试装外观保持接触', () => {
+test('第一人称手套与全部长枪画稿及其试装外观保持接触', () => {
   const width = 512
   let seen = 0
   assert.equal(portraitPose(null), null)
@@ -132,7 +133,7 @@ test('第一人称手套与 24 张画稿及其试装外观保持接触', () => {
     assert.deepEqual(portraitPose(studioFrame(item)), plain)
     seen++
   }
-  assert.equal(seen, 24)
+  assert.equal(seen, 69)
 })
 
 test('展台、缩略图与手持共用接触阴影，最后一处释放时回收显存', () => {
@@ -243,4 +244,92 @@ test('双侧角标位于连续色面，更新画稿不会把字样投在断层�
       assert.equal(gaps, 0, id + ' / ' + side + ' / ' + gaps)
     }
   }
+})
+
+test('M4A1 四面通风孔有真实深度，枪托的开口在打包后仍然通透', () => {
+  const root = new T.Group()
+  const { frame } = mountGallery(root, material, library[0])
+  const ray = new T.Raycaster()
+  root.updateMatrixWorld(true)
+  // Probe the shipped vertex data. A painted dot would hit at the same
+  // radius as the web between two holes.
+  function depth(x, angle, y = 0) {
+    const side = new T.Vector3(Math.cos(angle), Math.sin(angle), 0)
+    ray.set(new T.Vector3(0, y, frame.x - x * frame.width).addScaledVector(side, 0.12), side.negate())
+    return ray.intersectObject(root)[0]?.distance ?? Infinity
+  }
+  for (let i = 0; i < 4; i++) {
+    const theta = Math.PI * (0.25 + i * 0.5)
+    for (let j = 0; j < 9; j++) {
+      const x = 0.594 + 0.0196 * j
+      const through = depth(x, theta)
+      assert.ok(Number.isFinite(through) && through > depth(x + 0.0098, theta) + 0.006)
+    }
+  }
+  assert.equal(depth(0.085, 0, -0.041), Infinity)
+  assert.ok(Number.isFinite(depth(0.085, 0, -0.079)))
+})
+
+test('第三人称照门和配件底座在手套裁切后仍连到护木', () => {
+  const variants = [
+    [13, { mag: 1 }],
+    [13, { barrel: 2 }],
+    [13, { leftRail: 1 }],
+    [13, { stock: 2 }],
+  ]
+  for (const id of [0, 1]) variants.push([id, { device: 2 }], [id, { topRail: 1 }])
+  for (const [id, gear] of variants) {
+    const actor = visual(id, gear, 'actor')
+    const pieces = screenIslands(projectActor(actor), 736)
+    assert.ok(pieces.length && !pieces.slice(1).some((p) => p.size > 12), JSON.stringify(gear))
+  }
+})
+
+test('护木在正投影下保持顶轨连续和木护片前后厚度', () => {
+  // Sample several teeth rather than mistaking a slot floor for the crown.
+  function profile(id) {
+    const frame = studioFrame(library[id])
+    const sample = outline(frame)
+    return (start, end) => {
+      const band = Array.from({ length: 32 }, (_, i) =>
+        sample((frame.x - frame.width * (start + ((end - start) * i) / 31)) * 1000),
+      )
+      return {
+        crown: Math.max(...band.map((p) => p.high)),
+        underside: Math.min(...band.map((p) => p.low)),
+        width: Math.max(...band.map((p) => p.half)),
+      }
+    }
+  }
+  const carbine = profile(0)
+  const upper = carbine(0.37, 0.48)
+  for (const from of [0.6, 0.67, 0.725]) {
+    const guard = carbine(from, from + 0.035)
+    assert.ok(Math.abs(upper.crown - guard.crown) < 0.3)
+    assert.ok(-guard.underside > 0.9 * upper.crown)
+    assert.ok(guard.width > 0.85 * upper.crown)
+  }
+  // The side silhouette should return to the thin barrel after the front sight.
+  assert.ok(carbine(0.798, 0.81).crown > 1.5 * upper.crown)
+  assert.ok(carbine(0.83, 0.86).crown < 0.55 * upper.crown)
+  const wood = profile(1)
+  const mid = wood(0.625, 0.65)
+  const front = wood(0.69, 0.71)
+  assert.ok(front.crown > wood(0.32, 0.36).crown)
+  assert.ok(front.width >= 0.96 * mid.width)
+  assert.ok(-front.underside >= -0.96 * mid.underside)
+
+  // The upper wood starts later than the palm swell and finishes at its front band.
+  const model = models.get(1)
+  const crown = []
+  for (const { pigment, points } of model.layers) {
+    if (pigment !== 'Wood') continue
+    for (let i = 0; i < points.length; i += 4) {
+      const u = points[i] / 65535
+      const high = (points[i + 1] / 65535 - model.mark[0]) * model.h
+      if (u > 0.5 && high > 0.02) crown.push(u)
+    }
+  }
+  assert.ok(Math.abs(Math.min(...crown) - 0.605) < 0.01)
+  assert.ok(Math.abs(Math.max(...crown) - 0.72) < 0.01)
 })

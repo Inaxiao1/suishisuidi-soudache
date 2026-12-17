@@ -1,9 +1,7 @@
 import * as T from 'three'
-import { studioLight } from './catalogLighting.js'
 import { clamp, damp } from './render.js'
-import { bindGallerySearch } from './gallerySearch.js'
 import { library } from './armory.js'
-import { centerModel, exhibition, releaseModel, thumbnails } from './modelArt.js'
+import { centerModel, exhibition, releaseModel } from './modelArt.js'
 
 import { lightStudio } from './studioScene.js'
 export { studioPaper } from './studioScene.js'
@@ -12,11 +10,7 @@ export function createGallery(render, s) {
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(22, 1, 0.01, 50)
   const surface = document.getElementById('ops')
-  bindGallerySearch(surface, s)
   const cache = new Map()
-  const booth = { renderer: render.renderer }
-  const preview = thumbnails(booth, 432, 198, false, studioLight())
-  const previewCompact = thumbnails(booth, 272, 216, false, studioLight())
   const duo = [new T.Group(), new T.Group()]
   scene.add(...duo)
   lightStudio(scene)
@@ -32,7 +26,6 @@ export function createGallery(render, s) {
   function trim() {
     if (cache.size <= 6) return
     const protect = new Set([s.gallery.id, s.gallery.compare])
-    for (const node of surface.querySelectorAll('[data-design]')) protect.add(+node.dataset.design)
     for (const [id, item] of cache) {
       if (!protect.has(id)) {
         releaseModel(item.root)
@@ -60,13 +53,13 @@ export function createGallery(render, s) {
   }
   surface.addEventListener('pointerdown', (e) => {
     const v = e.target.closest('[data-ar-orbit]')
-    if (!v || e.button !== 0) return
+    if (!v || e.button !== 0 || e.target.closest('button')) return
     drag = { x: e.clientX, y: e.clientY, yaw, tilt }
     v.setPointerCapture(e.pointerId)
     e.preventDefault()
   })
   surface.addEventListener('pointermove', (e) => {
-    if (!drag || s.page !== 'armory') return
+    if (!drag || !s.gallery) return
     if (s.gallery.auto || s.gallery.flat) {
       s.gallery.auto = false
       s.gallery.flat = false
@@ -86,7 +79,8 @@ export function createGallery(render, s) {
   })
   surface.addEventListener('lostpointercapture', () => (drag = null))
   surface.addEventListener('dblclick', (e) => {
-    if (e.target.closest('[data-ar-orbit]')) surface.querySelector('[data-action="arReset"]')?.click()
+    if (!e.target.closest('button') && e.target.closest('[data-ar-orbit]'))
+      surface.querySelector('[data-action="arReset"]')?.click()
   })
   surface.addEventListener(
     'wheel',
@@ -97,21 +91,8 @@ export function createGallery(render, s) {
     },
     { passive: false },
   )
-  let activeTab, layoutWidth
   function draw(dt) {
     const g = s.gallery
-    const tab = surface.querySelector('.ar-aside button.sel')
-    // Rendering a new item replaces all buttons, including the scroller.
-    if (tab && (activeTab !== tab || layoutWidth !== innerWidth)) {
-      activeTab = tab
-      layoutWidth = innerWidth
-      const scroller = tab.closest('.ar-aside')
-      if (scroller.scrollWidth > scroller.clientWidth) {
-        const box = tab.getBoundingClientRect(),
-          visible = scroller.getBoundingClientRect()
-        scroller.scrollLeft += box.left - visible.left + (box.width - visible.width) / 2
-      }
-    }
     if (previous !== g || revision !== g.revision) {
       reset()
       revision = g.revision
@@ -138,12 +119,9 @@ export function createGallery(render, s) {
     const per = rect.height / ids.length
     const units = (2 * stage.focus * Math.tan(T.MathUtils.degToRad(camera.fov * 0.5))) / h
     const models = ids.map(model)
+    const inner = Math.max(1, rect.width - 2 * (view.querySelector('button')?.offsetWidth ?? 0))
     const sizes = models.map(({ extent: e }) =>
-      Math.min(
-        (rect.width * 0.88) / e.z,
-        (per * 0.85) / (e.y + e.z * 0.047),
-        (rect.width * 0.89) / Math.max(e.x, e.y),
-      ),
+      Math.min((inner * 0.9) / e.z, (per * 0.85) / (e.y + e.z * 0.047), (inner * 0.91) / Math.max(e.x, e.y)),
     )
     for (const [i, anchor] of duo.entries()) {
       const m = models[i]
@@ -164,18 +142,6 @@ export function createGallery(render, s) {
     }
     camera.setViewOffset(w, h, w * 0.5 - cx, h * 0.5 - cy, w, h)
     render.draw(stage)
-    // Avoid compiling every asset on the first frame. Icons are cached by
-    // design, independently of the temporary paint preview.
-    const node = surface.querySelector('canvas[data-design]:not([data-ready])')
-    if (node) {
-      const id = Number(node.dataset.design)
-      const drawIcon = library[id].slot === 'sidearm' ? previewCompact : preview
-      drawIcon(node, id, () => {
-        const a = model(id)
-        a.paint(null)
-        return a
-      })
-    }
     trim()
   }
   return { draw }

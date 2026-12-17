@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { snapshot } from '../server/view.js'
-import { encodeFrame, decodeFrame } from '../src/simulation/replication.js'
+import { encodeFrame, decodeFrame, serializeFrame } from '../src/simulation/replication.js'
 
 const wire = (v) => JSON.parse(JSON.stringify(v))
 function state(tick = 1) {
@@ -163,4 +163,62 @@ test('缺失、跨房、跨角色、跳帧、重复与乱序基准均拒绝，�
   assert.deepEqual(decodeFrame(c, encodeFrame(null, c)), c)
   const resync = decodeFrame(a, wire(encodeFrame(null, b)))
   assert.deepEqual(decodeFrame(resync, delta), c)
+})
+
+test('协商压缩只改变报文格式，跨观察者基准、可选字段消失、换枪和重排无损', () => {
+  const a = state(),
+    b = state(5)
+  const cache = new Map()
+  for (const x of a.players) Object.assign(x, { audible: 900, hurtTick: 1 })
+  for (const [i, x] of b.players.entries()) Object.assign(x, { x: i * 0.125, yaw: Math.PI, moving: true })
+  Object.assign(b.players[1], {
+    appearance: { ...a.players[1].appearance, mods: { muzzle: 2 } },
+    grip: { x: 1 },
+    climbPhase: 0.23,
+  })
+  b.players.reverse()
+  b.players[2].futureField = 1
+  b.players.push({ ...b.players[0], id: 'fresh' })
+  const encode = (previous, compact) => serializeFrame(previous, b, cache, compact).data
+  const compact = encode(a, true)
+  const ordinary = encode(a, false)
+  assert.ok(compact.length < ordinary.length / 2)
+  assert.deepEqual(JSON.parse(ordinary), wire(encodeFrame(a, b)))
+  for (const data of [ordinary, compact]) assert.deepEqual(decodeFrame(a, JSON.parse(data)), b)
+  const different = structuredClone(a)
+  different.players[0].action = 'reload'
+  delete different.players[0].audible
+  different.players.shift()
+  different.players[1].z = -500
+  assert.deepEqual(decodeFrame(different, JSON.parse(encode(different, true))), b)
+  assert.deepEqual(decodeFrame(a, JSON.parse(encode(a, true))), b)
+  const c = structuredClone(b)
+  c.tick++
+  delete c.players[0].moving
+  delete c.players[2].futureField
+  const next = JSON.parse(serializeFrame(b, c, new Map(), true).data)
+  assert.deepEqual(decodeFrame(b, next), c)
+  assert.deepEqual(next.players.set, [c.players[2]])
+  assert.equal(next.players.patch.length, 1)
+})
+
+test('错误掩码、字段个数和不存在的基准不能破坏客户端缓存', () => {
+  const a = state(),
+    b = state(2)
+  b.players[0].x = 5
+  const packet = JSON.parse(serializeFrame(a, b, new Map(), true).data)
+  const id = b.players[0].id
+  assert.deepEqual(packet.players.patch, [[id, 1, 5]])
+  for (const edit of [
+    [id, 0],
+    [id, 2 ** 26],
+    [id, 1],
+    [id, 1, 1, 2],
+    [id, 2 ** 21, 0],
+    [id, 2 ** 21 + 1, 1, 6],
+    ['bad', 1, 5],
+  ]) {
+    assert.throws(() => decodeFrame(a, { ...packet, players: { patch: [edit] } }), /Invalid/)
+    assert.equal(a.players[0].x, 0)
+  }
 })

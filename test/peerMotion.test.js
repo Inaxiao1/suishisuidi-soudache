@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import * as T from 'three'
+import { SWING_SECONDS } from '../src/action.js'
 import { createGait, createTimeline } from '../src/online/peerMotion.js'
 import { readPeerDetail, outline } from '../src/online/peerDetail.js'
 
@@ -26,6 +27,24 @@ const packet = (tick, p) => ({
   ],
 })
 const close = (a, b, e = 0.0001) => assert.ok(Math.abs(a - b) < e, a + ' and ' + b + ' not close')
+
+test('重复快照不重播第三人称挥动，动作事件结束后仍能自然收势，切换装备会中断', () => {
+  const sample = createGait()
+  const p = { ...actor, slot: 1, moving: false, action: 'fire', actionTick: 30 }
+  const duration = SWING_SECONDS * 1000
+  close(sample(p, 0).sweep, 0)
+  assert.ok(sample({ ...p }, duration * 0.3).extend > 0.7)
+  const idle = { ...p, action: 'idle' }
+  const mid = sample(idle, duration * 0.51)
+  assert.ok(mid.turnBody > 0.9 && mid.sweep > 0.9 && mid.retreat > 0.8)
+  close(mid.kick, 0)
+  assert.ok(sample(idle, duration * 0.78).sweep > 0)
+  const done = sample(idle, duration)
+  for (const key of ['turnBody', 'sweep', 'extend', 'raise', 'roll', 'retreat']) close(done[key], 0)
+  sample({ ...p, actionTick: 61 }, duration + 20)
+  assert.ok(sample(idle, duration + 150).extend > 0.7)
+  close(sample({ ...idle, slot: 0 }, duration + 180).extend, 0)
+})
 
 test('按服务器时步插值，越过正负 π 选择短弧，过滤自己和乱序快照', () => {
   const bank = createTimeline()
@@ -122,4 +141,30 @@ test('远端状态包抖动时加长缓冲，网络稳定后恢复，移动不�
     if (i === 28) assert.ok(bank.bufferMs() >= 140 && bank.bufferMs() <= 165)
   }
   close(bank.bufferMs(), 100)
+})
+
+test('旋转跨越角度边界时采用短弧，急停、滑铲和受击各自衰减', () => {
+  const gait = createGait()
+  gait({ ...actor, yaw: Math.PI - 0.01 }, 0)
+  const turn = gait({ ...actor, yaw: -Math.PI + 0.01 }, 16)
+  assert.ok(turn.turn > 0 && turn.turn < 0.1)
+  for (let i = 2; i <= 20; i++) gait({ ...actor, z: -0.1 * i }, i * 16)
+  const slide = gait({ ...actor, z: -2.1, crouch: 1, slide: 0.52, hurtTick: 21 }, 336)
+  assert.ok(slide.surge < 0 && slide.slide > 0.1 && slide.flinch > 0.5)
+  const rest = gait({ ...actor, z: -2.1, moving: false, hurtTick: 21 }, 511)
+  assert.ok(rest.flinch < 0.1 && rest.slide < 0.1)
+  assert.notEqual(rest.feet, createGait()(actor, 0).feet)
+})
+
+test('巡逻兵开火按射击时刻触发一次，掉帧能补播，旧快照不重复闪光', () => {
+  const pose = createGait()
+  const sample = (now, tick, actionTick, action = 'idle') =>
+    pose({ ...actor, bot: true, attentive: true, moving: false, tick, actionTick, action }, now)
+  assert.equal(sample(0, 90, 40).flash, 0)
+  assert.equal(sample(100, 96, 95, 'fire').flash, 1)
+  assert.ok(sample(130, 96, 95, 'fire').kick > 0.9)
+  assert.equal(sample(182, 100, 95, 'fire').flash, 0)
+  assert.equal(sample(400, 114, 95).kick, 0)
+  assert.equal(sample(900, 144, 137).flash, 1)
+  assert.equal(sample(1300, 168, 137).kick, 0)
 })

@@ -1,9 +1,10 @@
+import { caseTitle } from './content/maps/furnishing.js'
 import { hasLoot } from './simulation/interaction.js'
 import { buildings, zone, exits } from './world.js'
 import { sites, services } from './valley.js'
 import { shafts, relays } from './basin.js'
 import { distance } from './rules.js'
-import { layerOf, floorNames, uncertain } from './atlas.js'
+import { layerOf, floorNames, uncertain, mapPanLimit } from './atlas.js'
 import { category } from './dispatch.js'
 
 const locales = [
@@ -20,7 +21,11 @@ const locales = [
   [-21, -83, '水位广场'],
   [153, -84, '东闸取样站'],
   [-31, -139, '总署北露台', 4.2],
-  [0, -127.65, '钟楼天桥', 8.4],
+  [0, -112, '行政中心接待大厅'],
+  [3, -119.9, '行政中心联合办公区', 4.2],
+  [-3.5, -119.1, '行政中心董事会议室', 8.4],
+  [0, -127.65, '钟楼北廊', 8.4],
+  [-5, 142, '南界排洪检修支线', -6],
   [-33, -137, '总署吊装廊'],
   [0, -119, '水文档案库', -6],
   [0, -119, '北岸物资台账', -6],
@@ -80,7 +85,7 @@ export function findPlaces(raid, value) {
     const type = ['', '贵重', '医疗', '工业', '补给'][category(t.name)]
     const code = ['1F', '2F', '3F', 'RF', 'B1'][floor]
     const where = zone(t.x, t.z, t.base)
-    const label = t.shipment ? '货运 ' + t.name : t.name
+    const label = (t.shipment ? '货运 ' : '') + caseTitle(t)
     const aliases = type + ' ' + where + code + label + ' ' + (t.bonus === 'pass' ? '保底门卡' : '')
     consider(t.x, t.z, label, where, t.base, t, aliases)
   }
@@ -90,7 +95,7 @@ export function findPlaces(raid, value) {
 export function focusPlace(raid, place) {
   raid.layer = place.layer
   raid.zoom = place.box ? 12.8 : place.layer === 4 ? 10.1 : 6.7
-  const cap = place.layer === 4 ? 130 * (1 - 3.9 / raid.zoom) : 550 * (1 - 1 / raid.zoom)
+  const cap = mapPanLimit(raid)
   const clamp = (n) => Math.min(cap, Math.max(-cap, n))
   raid.centerX = clamp(place.x)
   raid.centerZ = clamp(place.z)

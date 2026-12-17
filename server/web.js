@@ -19,6 +19,7 @@ const paths = new Set([
   'trade',
   'create',
   'join',
+  'entry',
   'ready',
   'leave',
   'start',
@@ -26,6 +27,7 @@ const paths = new Set([
   'dequeue',
   'seat',
   'kit',
+  'inventory',
   'detach',
   'workshop',
   'template',
@@ -154,7 +156,7 @@ export async function openWeb({
     if (op !== 'state' && op !== 'seat' && req.headers['x-player'] !== user.id)
       throw message(409, '登录账号已变化，请刷新页面')
     if (
-      (['ready', 'start', 'queue', 'dequeue'].includes(op) || (op === 'leave' && !data.matchId)) &&
+      (['entry', 'ready', 'start', 'queue', 'dequeue'].includes(op) || (op === 'leave' && !data.matchId)) &&
       typeof data.stamp !== 'string'
     )
       throw message(409, '房间状态已变化，请刷新页面')

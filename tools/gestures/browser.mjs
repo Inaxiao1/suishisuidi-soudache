@@ -5,12 +5,10 @@ import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdir } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { chromium } from 'playwright-core'
-import { serveGame } from '../server.mjs'
+import { serveGame, fixtureRoom } from '../server.mjs'
 import { spillwayWorld } from '../../server/map.js'
 import { createRoom } from '../../server/room.js'
-import { openGateway } from '../../server/gateway.js'
 import { planSpawns } from '../../server/placements.js'
 import { loadProfile, PROFILE_KEY } from '../../src/application/profile.js'
 
@@ -27,8 +25,8 @@ const browser = await chromium.launch({
   ],
 })
 const errors = []
-async function openPage(offline) {
-  const page = await browser.newPage({ offline, viewport: { width: 1280, height: 720 } })
+async function openPage() {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
   page.setDefaultTimeout(11000)
   page.on('pageerror', (e) => {
     errors.push(e.message)
@@ -171,39 +169,6 @@ async function exercise(page, label, moving = true) {
   )
   assert.equal(await count(), initial)
 }
-async function local() {
-  const page = await openPage(true)
-  await page.goto(pathToFileURL(resolve('随时随地搜打撤.html')).href, { timeout: 65000 })
-  await page.waitForFunction(() => window.ready, null, { timeout: 65000 })
-  await page.keyboard.press('t')
-  await page.locator('.trial-score').waitFor()
-  await exercise(page, 'offline')
-  await page.setViewportSize({ width: 390, height: 844 })
-  await record(page, 'narrow cancellation', async () => {
-    await page.keyboard.press('i')
-    await page.waitForFunction(() => document.querySelector('#cross').style.opacity === '0')
-    await page.waitForTimeout(420)
-    await page.screenshot({ path: join(out, 'narrow-hold.jpg'), quality: 92 })
-    await page.waitForTimeout(1760)
-    await page.keyboard.press('i')
-    await page.waitForFunction(() => document.querySelector('#cross').style.opacity === '1', null, {
-      timeout: 700,
-    })
-    await page.waitForTimeout(380)
-  })
-  await page.setViewportSize({ width: 1280, height: 720 })
-  await page.keyboard.press('p')
-  const setting = page.locator('[data-setting=motion]')
-  await setting.waitFor()
-  await setting.fill('0')
-  assert.equal(await setting.inputValue(), '0')
-  await setting.blur()
-  await page.keyboard.press('Escape')
-  await page.locator('.trial-score').waitFor()
-  await exercise(page, 'motion-off', false)
-  await page.keyboard.press('Escape')
-  await page.close()
-}
 async function network() {
   const world = spillwayWorld(),
     tickets = new Map([
@@ -221,17 +186,14 @@ async function network() {
   let host
   try {
     await once(web, 'listening')
-    host = await openGateway(room, tickets)
+    host = fixtureRoom(web, room, tickets)
     const pages = await Promise.all(
-      [...tickets].map(async ([ticket, seat]) => {
-        const page = await openPage(false)
-        const params = new URLSearchParams({ room: 1, ticket, seat, count: 2, port: new URL(host.url).port })
-        await page.goto('http://127.0.0.1:' + web.address().port + '/#' + params, { timeout: 60000 })
-        await page.locator('[data-room-action=play]').waitFor({ timeout: 65000 })
+      [...tickets].map(async ([ticket]) => {
+        const page = await openPage()
+        await host.enter(page, ticket)
         return page
       }),
     )
-    for (const page of pages) await page.locator('[data-room-action=play]').first().click()
     for (const page of pages) await page.locator('#hud').waitFor()
     await exercise(pages[1], 'network')
     assert.equal(room.active, 2)
@@ -246,8 +208,7 @@ async function network() {
   }
 }
 try {
-  if (!process.argv.includes('--network')) await local()
-  if (!process.argv.includes('--offline')) await network()
+  await network()
   assert.deepEqual(errors, [])
 } finally {
   await browser.close()

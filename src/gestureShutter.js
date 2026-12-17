@@ -13,6 +13,8 @@ export function gestureShutter(eye) {
   }
   const arm = new Matrix4(),
     palm = new Matrix4()
+  const projection = new Matrix4()
+  let lastZoom = 1
   let previous,
     last = -Infinity
   let root, hand, time, scale
@@ -36,6 +38,14 @@ export function gestureShutter(eye) {
     if (exposed) {
       uniforms.armHistory.value.copy(root.matrixWorld).invert().premultiply(arm)
       uniforms.palmHistory.value.copy(hand.matrixWorld).invert().premultiply(palm)
+      // Reprojection compares the current UV to the previous focal length.
+      // Both histories map into the previous frame before the perspective divide.
+      if (lastZoom !== eye.zoom) {
+        const ratio = lastZoom / eye.zoom
+        projection.makeScale(ratio, ratio, 1)
+        uniforms.armHistory.value.premultiply(projection)
+        uniforms.palmHistory.value.premultiply(projection)
+      }
       uniforms.palmCenter.value.setFromMatrixPosition(hand.matrixWorld)
       const lens = eye.projectionMatrixInverse.elements
       uniforms.armLens.value.set(lens[0], lens[5])
@@ -44,6 +54,7 @@ export function gestureShutter(eye) {
     }
     arm.copy(root.matrixWorld)
     palm.copy(hand.matrixWorld)
+    lastZoom = eye.zoom
     last = time
     previous = root
   }

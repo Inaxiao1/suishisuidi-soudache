@@ -1,4 +1,5 @@
-import { parts, details, armorBonus } from './kitCatalog.js'
+import { supplyIcon } from './supplyIcon.js'
+import { gradeColors as tones, parts, details, armorBonus } from './kitCatalog.js'
 import { partIcon } from './kitIcon.js'
 import { items, canDeposit } from './cargo.js'
 import { need, reserved } from './outpost.js'
@@ -21,7 +22,7 @@ import {
 
 const tabs = { buy: '购买', sell: '寄售', orders: '我的委托', records: '交易记录' }
 const groups = ['全部', ...Object.keys(tradeGroups)]
-const tones = ['#b0c0c7', '#7bda92', '#75bcff', '#c69dff', '#ffcb76', '#ff8279']
+
 const categories = ['普通', '优良', '精良', '稀有', '珍贵', '典藏']
 const cash = (n) => n.toLocaleString('en-US')
 const money = (n) => '<span class="ex-money"><i>◈</i> ' + cash(n) + '</span>'
@@ -41,17 +42,8 @@ const selected = (v) => (v ? ' is-picked' : '')
 const clamp = (v, a, b) => Math.min(b, Math.max(v, a))
 const badge = (id) => {
   const [, , , tier, , n] = items[id]
-  const art = partIcon(id)
-  if (art) return '<span class="ex-art" style="--tone:' + tones[tier] + '">' + art + '</span>'
-  return (
-    '<span class="ex-art" style="--tone:' +
-    tones[tier] +
-    '"><i class="atlas" style="--u:' +
-    ((n % 4) * 100) / 3 +
-    '%;--v:' +
-    (Math.floor(n / 4) * 100) / 3 +
-    '%"></i></span>'
-  )
+  const art = partIcon(id) || supplyIcon(id, n)
+  return `<span class="ex-art" style="--tone:${tones[tier]}">${art}</span>`
 }
 const copies = (q, id) => q.stash.reduce((n, k) => n + (k === id), 0)
 function header(q, tab) {
@@ -62,7 +54,7 @@ function header(q, tab) {
       .map(([key, name]) =>
         btn(
           'exTab-' + key,
-          name + (key === 'orders' ? '<small>' + n + ' / ' + tradeSlots(q) + '</small>' : ''),
+          name + (key === 'orders' ? '<small>' + n + ' 个，共 ' + tradeSlots(q) + ' 个' + '</small>' : ''),
           'ex-tab' + selected(tab === key),
         ),
       )
@@ -114,7 +106,7 @@ function catalogue(q, s, sell) {
           items[id][0] +
           '</strong><small>' +
           status +
-          '　/　' +
+          ' · ' +
           items[id][2] +
           ' 格</small></span>' +
           '<span class="ex-count ' +
@@ -358,9 +350,9 @@ function orders(q, s) {
   return (
     '<section class="ex-book"><div class="ex-hint"><b>委托位　' +
     list.length +
-    ' / ' +
+    ' 个，共 ' +
     tradeSlots(q) +
-    '</b><span>每次行动后撮合。撤单和到期均退回原物，保证金不返还。</span></div><div class="op-scroll ex-list">' +
+    ' 个</b><span>每次行动后撮合。撤单和到期均退回原物，保证金不返还。</span></div><div class="op-scroll ex-list">' +
     (list
       .map(({ id, serial, expiry, price, term }) => {
         const { deposit, net } = fees(price, term)

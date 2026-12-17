@@ -7,7 +7,7 @@ const aliases = {
     '红点镜 小红点',
     '全息镜',
     '三倍镜 3倍镜',
-    '二倍镜 四倍镜 2倍镜 4倍镜 变倍镜',
+    '二倍镜 四倍镜 2倍镜 4倍镜 变倍镜 2/4倍瞄准镜',
     '全景镜 大红点',
     '八倍镜 8倍镜',
   ],
@@ -73,8 +73,8 @@ export const indexOpen = () => !!document.querySelector('dialog.ai-sheet[open]')
 
 export function renderIndex(root, { weapon = 0, select, source } = {}) {
   const standalone = !weapon
-  root.innerHTML = `<header><div><small>${gameName}　 /　${standalone ? '装备资料' : partName('weapon', weapon)}</small><h1>配件图鉴</h1></div>
- <p>${standalone ? '名称来源为《三角洲行动》非官方图鉴，图标与分类为本作设计。' : '选择配件定位到改装台，当前方案保持不变。'}</p>
+  root.innerHTML = `<header><div><small>${gameName} · ${standalone ? '装备资料' : partName('weapon', weapon)}</small><h1>配件图鉴</h1></div>
+ <p>${standalone ? '名称来源为《三角洲行动》非官方图鉴，图标与分类为本作设计。' : '选择配件定位到改枪台，当前方案保持不变。'}</p>
  ${standalone ? '' : '<button type="button" data-ai-close aria-label="关闭配件图鉴">关闭　Esc</button>'}</header>
  <div class="ai-tools"><label>${icon}<input autofocus type="search" maxlength="48" autocomplete="off" spellcheck="false" aria-label="搜索配件" placeholder="搜索名称或类型"></label>
  <div class="ai-fast">${shortcuts.map((term) => `<button type="button" data-ai-query="${term}">${term}</button>`).join('')}</div>
@@ -94,7 +94,7 @@ export function renderIndex(root, { weapon = 0, select, source } = {}) {
         attachmentMatches(p, find.value) &&
         (!valid?.checked || compatible(weapon, p.k, p.t)),
     )
-    out.textContent = `${hits.length} / ${list.length} 件　·　${new Set(hits.map((it) => it.k)).size} 个部位`
+    out.textContent = `找到 ${hits.length} 件，共 ${list.length} 件　·　${new Set(hits.map((it) => it.k)).size} 个部位`
     for (const button of root.querySelectorAll('[data-ai-query]'))
       button.setAttribute('aria-pressed', fold(button.dataset.aiQuery) === fold(find.value))
     grid.innerHTML =
@@ -163,7 +163,10 @@ export function bindAttachmentIndex(root) {
           `.kt-bays [data-action="ktSlot-${p.k}"],[data-lobby=editSlot][data-part="${p.k}"]`,
         )
         if (!section) return
+        // Index navigation should not auto-preview an unrelated first offer.
+        section.setAttribute('data-locate', '')
         section.click()
+        section.removeAttribute('data-locate')
         const wanted = `.kt-choices [data-action="ktTry-${p.t}"],.sw-choices [data-item-id="${p.id}"]`
         const options = [...root.querySelectorAll(wanted)]
         const card = options.find((el) => !el.disabled) || options[0]

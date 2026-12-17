@@ -41,9 +41,10 @@ export function deployRoster(roster, persist, persistAll) {
 // Changes to a carried/secured copy and its source container form one
 // operation. Only mutating requests need rollback state or disk I/O.
 export function checkpointInteraction(seat, msg, boxes, persist, apply) {
-  const box = msg.type === 'take' ? seat.focus : msg.type === 'open' ? boxes.get(msg.box) : null
+  const shared = msg.type === 'take' || msg.from === 'contents' || msg.src?.key === 'contents' || msg.dst?.key === 'contents'
+  const box = shared ? seat.focus : msg.type === 'open' ? boxes.get(msg.box) : null
   if (
-    !['take', 'use', 'equip', 'secure', 'restore'].includes(msg.type) &&
+    !['take', 'use', 'equip', 'gear', 'swap', 'secure', 'restore', 'repack'].includes(msg.type) &&
     !(box?.name === '机密箱' && !box.opened)
   )
     return apply()
@@ -56,15 +57,26 @@ export function checkpointInteraction(seat, msg, boxes, persist, apply) {
     'layout',
     'gear',
     'condition',
+    'gearUids',
     'gearFound',
     'collection',
     'magSize',
     'moduleOn',
     'ammo',
+    'otherAmmo',
+    'secondaryAmmo',
     'reserve',
     'armor',
     'maxArmor',
     'meds',
+    'heal',
+    'actionTick',
+    'request',
+    'searching',
+    'fireBuffer',
+    'slot',
+    'switchTarget',
+    'alternateView',
   ]
   const before = structuredClone(Object.fromEntries(keys.map((key) => [key, p[key]])))
   const code = apply()

@@ -55,11 +55,15 @@ export function sprout(){
     g.setAttribute('color',new T.Float32BufferAttribute(colors,3))
     g.setAttribute('wind',new T.Float32BufferAttribute(bend,1))
     g.setAttribute('blade',new T.Float32BufferAttribute(veins,2))
-    const detailed=[]
+    const detailed=[], distant=[]
     for(let i=0;i<faces.length;){
       const arc=blades.get(i)
-      if(!arc){detailed.push(faces[i++]);continue}
+      if(!arc){distant.push(faces[i]);detailed.push(faces[i++]);continue}
       const [a,b,c]=arc[0],[d,e,f]=arc[2],start=faces[i],tip=faces[i+8]
+      // At distance keep every leaf and its wind animation, only removing
+      // the centre fold once it projects to a sliver.
+      const [left,,right]=arc[1]
+      distant.push(start,left,right,right,left,tip)
       detailed.push(start,a,b,start,b,c,e,d,tip,f,e,tip)
       for(let k=0;k<2;k++){
         const [l,m,r]=arc[k],[u,v,w]=arc[k+1]
@@ -71,11 +75,13 @@ export function sprout(){
     g.computeVertexNormals()
     if(blades.size){
       // Share all vertex attributes. Only the triangle list changes with distance.
-      const far=new T.BufferGeometry()
-      for(const [key,attr] of Object.entries(g.attributes))far.setAttribute(key,attr)
-      far.setIndex(faces)
-      far.computeBoundingSphere()
-      g.userData.coarse=far
+      for (const [name,index] of [['coarse',faces],['distant',distant]]) {
+        const geo=new T.BufferGeometry()
+        for(const [key,attr] of Object.entries(g.attributes))geo.setAttribute(key,attr)
+        geo.setIndex(index)
+        geo.computeBoundingSphere()
+        g.userData[name]=geo
+      }
     }
     g.computeBoundingSphere()
     return g
@@ -251,7 +257,8 @@ export function planting(root, time) {
   }
   const cells=new Map(),cursor=new T.Object3D()
   function add(g,x,y,z,w,h,d,angle) {
-    const id=[g.id,Math.floor(x/49),Math.floor(z/49)].join('/')
+    const span=g===palm||g===fruitTree?42:23
+    const id=[g.id,Math.floor(x/span),Math.floor(z/span)].join('/')
     if(!cells.has(id))cells.set(id,{g,matrices:[]})
     cursor.position.set(x,y,z)
     cursor.rotation.y=angle??rand()*tau
@@ -284,15 +291,16 @@ export function planting(root, time) {
       if(!tall)tree.layers.set(1)
       tree.computeBoundingSphere()
       const {center,radius}=tree.boundingSphere
-      groups.push({tree,g,x:center.x,z:center.z,r:(tall?254:92)+radius,near:(radius+9)**2})
+      groups.push({tree,g,x:center.x,z:center.z,r:(tall?254:92)+radius,near:(radius+9)**2,mid:(radius+(tall?60:32))**2})
       root.add(tree)
     }
     cells.clear()
-    return p=>{
-      for(const {tree,g,x,z,r,near} of groups){
+    return (p,compact)=>{
+      for(const {tree,g,x,z,r,near,mid} of groups){
         const d=(x-p.x)**2+(z-p.z)**2
         tree.visible=d<r*r
-        tree.geometry=d>near?(g.userData.coarse||g):g
+        if (!tree.visible) continue
+        tree.geometry=d>mid?(g.userData.distant||g):compact||d>near?(g.userData.coarse||g):g
       }
     }
   }

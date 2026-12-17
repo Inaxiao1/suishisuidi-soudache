@@ -6,19 +6,27 @@
 <title>随时随地搜打撤</title>
 <meta name="application-name" content="随时随地搜打撤">
 <meta name="description" content="在水电站搜集物资，整备小队，带着战利品撤离。支持离线游玩与多人联机。">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 44 44%27%3E%3Crect width=%2744%27 height=%2744%27 rx=%279%27 fill=%27%230a1e21%27/%3E%3Cpath d=%27M5 8h30L23 19h-9l6-6H10zm34 4L26 26H14l4-5h13zm-2 13L26 37h-4l-9-9h14z%27 fill=%27%235eeac6%27/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20aria-hidden%3D%22true%22%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20fill%3D%22%2358c5f5%22%20viewBox%3D%220%200%2064%2064%22%3E%3Cpath%20fill-rule%3D%22evenodd%22%20d%3D%22M2%207H21L38%2029%2029%2041ZM28%207H60L36%2039%2047%2039%2031%2059%2016%2039H24L45%2017H36Z%22%3E%3C/path%3E%3C/svg%3E">
 <link rel="stylesheet" href="src/ui.css">
 <link rel="stylesheet" href="src/operations.css">
 <link rel="stylesheet" href="src/outpost.css">
 <link rel="stylesheet" href="src/exchange.css">
 <link rel="stylesheet" href="src/loadouts.css">
-<link rel="stylesheet" href="src/armory.css">
 <link rel="stylesheet" href="src/kit.css">
 <link rel="stylesheet" href="src/fitting.css">
 <link rel="stylesheet" href="src/online/panels.css">
 <link rel="stylesheet" href="src/trialRange.css">
 <link rel="stylesheet" href="src/attributes.css">
 <link rel="stylesheet" href="src/attachmentIndex.css">
+<link rel="stylesheet" href="src/online/lobby.css">
+<link rel="stylesheet" href="src/online/market.css">
+<link rel="stylesheet" href="src/online/operations.css">
+<link rel="stylesheet" href="src/online/facilities.css">
+<link rel="stylesheet" href="src/armory.css">
+<link rel="stylesheet" href="src/online/workshop.css">
+<link rel="stylesheet" href="src/online/benchCatalog.css">
+<link rel="stylesheet" href="src/online/controls.css">
+<link rel="stylesheet" href="src/online/raidLoot.css">
 <script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
 </head>
 <body>
@@ -63,6 +71,8 @@
 
       <button data-action="bag" title="背包"><span data-icon="bag"></span><b id="space"></b><kbd>Tab</kbd></button>
       <button data-action="heal" title="急救"><span data-icon="heal"></span><b id="meds"></b><kbd>H</kbd></button>
+      <button id="secondaryKey" data-action="secondary" title="副武器" hidden><span data-icon="rifle"></span><kbd>4</kbd></button>
+      <button id="sidearmKey" data-action="sidearm" title="手枪" hidden><span data-icon="sidearm"></span><kbd>3</kbd></button>
       <button data-action="blade" title="短刃"><span data-icon="blade"></span><kbd>2</kbd></button>
     </div>
     <div class="ammo"><div id="amount"></div><div class="gun" id="gun"></div><small id="weapon"></small></div>

@@ -23,7 +23,7 @@ function waterSheet(root, noise, time, reaches, tide = 0.059, footprints) {
   // Clip at the walkable decks. Two nearly coplanar sheets otherwise
   // flicker through one another near the far bank at oblique angles.
   for (const { rows, cuts = [], spans = [] } of reaches) {
-    const overlap = tide > 0 ? 0.53 : 0
+    const overlap = tide > 0 ? 0.12 : 0
     for (let z = rows[0][0]; z < rows.at(-1)[0]; z++) {
       if (cuts.some(([a, b]) => z >= a && z < b)) continue
       const banks = [channelAt(rows, z), channelAt(rows, z + 1)]
@@ -156,7 +156,16 @@ function waterSheet(root, noise, time, reaches, tide = 0.059, footprints) {
   const lastRotation = new T.Quaternion()
   let last = -100
   river.onBeforeRender = function (renderer, scene, cam) {
+    if (scene.userData.reflecting) return
     const { x, z, y } = cam.position
+    mat.uniforms.eye.value.copy(cam.position)
+    if (scene.userData.lowQuality) {
+      // Keep waves, water depth and wake with the existing distant sky tint.
+      // Avoid rendering the whole landscape a second time near the shore.
+      mat.uniforms.nearBank.value = 0
+      last = -100
+      return
+    }
     const bankDistance = Math.min(
       ...reaches.map(({ rows }) => {
         const pair = channelAt(rows, Math.max(rows[0][0], Math.min(z, rows.at(-1)[0])))
@@ -168,15 +177,22 @@ function waterSheet(root, noise, time, reaches, tide = 0.059, footprints) {
       }),
     )
     mat.uniforms.nearBank.value = T.MathUtils.smoothstep(100 - bankDistance, 0, 36)
-    mat.uniforms.eye.value.copy(cam.position)
     if (
       mat.uniforms.nearBank.value > 0 &&
       y > tide + 0.04 &&
-      (Math.abs(time.value - last) > 0.039 ||
-        lastEye.distanceToSquared(cam.position) > 0.12 ||
-        lastRotation.angleTo(cam.quaternion) > 0.052)
+      // Preserve live reflections close to the shore. Re-use the planar
+      // capture while stationary; normal maps and wakes still animate.
+      (Math.abs(time.value - last) > 0.32 ||
+        (Math.abs(time.value - last) >= (bankDistance < 30 ? 0.064 : 0.115) &&
+        (lastEye.distanceToSquared(cam.position) > 0.0225 ||
+         lastRotation.angleTo(cam.quaternion) > 0.021)))
     ) {
-      draw.call(this, renderer, scene, cam)
+      scene.userData.reflecting = true
+      try {
+        draw.call(this, renderer, scene, cam)
+      } finally {
+        scene.userData.reflecting = false
+      }
       last = time.value
       lastEye.copy(cam.position)
       lastRotation.copy(cam.quaternion)
@@ -437,8 +453,8 @@ export function riverbank(root, noise, time, additions = [], tufts = [], footpri
     const material = data[0].m.name
     const cliff = material === 'drone_rock_01'
     const stone = material === 'boulder_04'
-    const near = cliff ? 52 : stone ? (range < 100 ? 16 : 31) : 46
-    const middle = cliff ? 137 : stone ? 79 : 103
+    const near = cliff ? 42 : stone ? (range < 100 ? 14 : 24) : 28
+    const middle = cliff ? 111 : stone ? 63 : 71
     groups.push({
       unit,
       pt,
@@ -446,24 +462,26 @@ export function riverbank(root, noise, time, additions = [], tufts = [], footpri
       far: (range + radius) ** 2,
       r1: (near + radius) ** 2,
       r2: (middle + radius) ** 2,
+      reducedNear: (8 + radius) ** 2,
+      reducedMid: (middle * 0.46 + radius) ** 2,
       level: 0,
     })
   }
-  return (p) => {
+  return (p, compact) => {
     fresh(p)
     ocean(p)
     updateReeds(p)
-    updateGrass(p)
-    updateField(p)
+    updateGrass(p, compact)
+    updateField(p, compact)
     updateStone(p)
     updateRock(p)
     updateFoam(p)
     for (const row of groups) {
-      const { unit, pt, far, r1, r2, data } = row
+      const { unit, pt, far, data } = row
       const d = (pt.x - p.x) ** 2 + (pt.z - p.z) ** 2
       unit.visible = d < far
       if (!unit.visible) continue
-      const k = d < r1 ? 0 : d < r2 ? 1 : 2
+      const k = d < (compact ? row.reducedNear : row.r1) ? 0 : d < (compact ? row.reducedMid : row.r2) ? 1 : 2
       if (k === row.level) continue
       for (let j = 0; j < data.length; j++) unit.children[j].geometry = data[j].levels[k]
       row.level = k

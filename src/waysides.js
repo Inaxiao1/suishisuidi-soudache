@@ -36,7 +36,7 @@ function flysheet(f,medical){
     B(s*a/2,h+rise/2,0,Math.hypot(a,rise)+.236,.082,6.389,tone,0,0,-s*Math.atan2(rise,a))
     gable(0,h-.033,s*b,2*a,rise+.04,.094,band)
     B(0,h+.189,s*(b+.049),5.596,.416,.111,band)
-    L(0,h+.273,s*(b+.116),3.736,.551,medical?'17    /    医 疗 站':'营   地    /    17',medical?'blue':'green',s>0?0:pi)
+    if(medical)for(const k of [0,1])B(0,h+.25,s*(b+.126),k?.393:.124,k?.124:.393,.073,'pearl')
     for(let j=-2;j<=2;j++){
       const v=j*b*.5
       C(s*a,1.204,v,.059,2.482,'aluminum')
@@ -195,13 +195,11 @@ function market(f,i){
 
 
 export function wayside(api,i){
-  const [x,z,label,kind,q]=services[i]
+  const [x,z,,kind,q]=services[i]
   const f=localFrame(api,x,z,q*pi/2)
   const {B,C,S,pt,L,palm,bush,grass,tree}=f
   const rand=stream(i*48171+16871)
   const wood=['camp','timber','market','river'].includes(kind)
-  const shade=wood?'teak':'teal'
-  const hue=kind==='clinic'?'blue':kind==='market'?'wood':kind==='fuel'?'rust':wood?'green':'teal'
   if(kind==='camp'){
     camp(f,i)
     api.hearth?.(...pt(0,3.61))
@@ -212,20 +210,8 @@ export function wayside(api,i){
   else if(kind==='timber')lumber(f,i)
   else if(kind==='relay')relay(f,i)
   else clinic(f,kind==='river',i,api)
-  // The fascia faces the nearest road. Keep both diagonal cache positions
-  // free, regardless of whether the approach is north-south or east-west.
-  const h=wood?2.782:kind==='fuel'?3.511:3.864
-  const sign=f.frame(-3.264,7.847,(rand()-.5)*.351)
-  for(const k of sides) {
-    const u=k*1.728
-    sign.S(u,0,0,.201,h+.593,.214,shade)
-    sign.B(u,.256,0,.363,.519,.354,'slab')
-    sign.B(u,h-.972,0,.214,.222,.257,'gold')
-    sign.L(0,h,k*.151,4.837,.957,'R '+String(i+1).padStart(2,'0')+'   /   '+label,hue,k<0?pi:0)
-  }
-  sign.B(0,h,0,5.101,1.14,.252,shade)
-  sign.B(0,h+.596,0,5.284,.139,.674,shade,0,.134)
-  sign.B(0,h+.534,.259,2.918,.093,.132,'lantern')
+  // Keep the planted verges in place after removing the roadside placard.
+  rand()
   const native=z< -80||x< -280
   for(const s of sides) {
     const u=s*(kind==='fuel'?10.509:8.448),v=s*2.17+(rand()-.5)*2.441

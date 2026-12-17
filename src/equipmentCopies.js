@@ -1,4 +1,4 @@
-import { compatible, accessorySlots, gearId, kitSlots, lifeOf, parts } from './kitCatalog.js'
+import { compatible, socket, baseSlot, isGun, accessorySlots, gearId, loadoutSlots, lifeOf, parts } from './kitCatalog.js'
 
 // A type in the catalogue can have many copies. The opaque ID travels with
 // the copy, including between accounts. It never includes an account or a seed.
@@ -29,11 +29,12 @@ export function packedGear(owner, k, inRaid = false) {
     source: 'kit',
   }
   if (inRaid && !owner.gearFound?.[k]) item.brought = true
-  if (k === 'weapon') {
+  if (isGun(k)) {
     for (const slot of accessorySlots) {
-      if (owner.gear[slot]) (item.attached ??= {})[slot] = packedGear(owner, slot, inRaid)
+      const key = socket(k, slot)
+      if (owner.gear[key]) (item.attached ??= {})[slot] = packedGear(owner, key, inRaid)
     }
-  } else if (!accessorySlots.includes(k)) item.condition = lifeOf(owner, k)
+  } else if (!accessorySlots.includes(baseSlot(k))) item.condition = lifeOf(owner, k)
   return item
 }
 
@@ -65,7 +66,7 @@ export function ensureCopies(q) {
     }
   }
   const worn = {}
-  for (const k of kitSlots) if (q.gear?.[k]) worn[k] = check(q.gearUids?.[k] ?? newUid())
+  for (const k of loadoutSlots) if (q.gear?.[k]) worn[k] = check(q.gearUids?.[k] ?? newUid())
   q.gearUids = worn
   for (const key of ['stash', 'prepared', 'secured']) {
     q[key].forEach((id, i) => visit(id, q.layout[key][i]))

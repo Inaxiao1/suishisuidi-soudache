@@ -47,12 +47,13 @@ export function contactMask(id, owner) {
   return entry.map
 }
 
+const stampRows = Math.ceil(library.length / 4)
 let atlas
 function markings() {
   if (atlas) return atlas
   const canvas = document.createElement('canvas')
   canvas.width = 2048
-  canvas.height = 1024
+  canvas.height = stampRows * 128
   const ctx = canvas.getContext('2d')
   for (const d of library) {
     if (d.slot !== 'primary' && d.slot !== 'sidearm') continue
@@ -66,7 +67,7 @@ function markings() {
     ctx.fillText(d.code, x, y + 26, 288)
     ctx.globalAlpha = 0.49
     ctx.font = '600 15px monospace'
-    ctx.fillText('随时随地搜打撤    /    ' + String(d.id + 1).padStart(3, '0'), x + 1, y + 54)
+    ctx.fillText('随时随地搜打撤    · ' + String(d.id + 1).padStart(3, '0'), x + 1, y + 54)
     ctx.fillRect(x + 1, y + 35, 140, 1.8)
     const offset = 342
     for (let i = 0; i < 25; i++) ctx.fillRect(offset + 5 * i, 30, ((i * 17 + d.id) % 3) + 1, 26)
@@ -126,13 +127,21 @@ const surf = `
    // Their projection stays on the surface on both faces of the wrist turn.
    vec4 wash=texture2D(artGrain,vec2(grainUV.x*.23+grainUV.y*.11,grainUV.y*.82-.07*grainUV.x)+.871);
    float dragged=smoothstep(.52,.76,wash.r+.15*(coat.g-.53));
-   float worn=onPaint*(.27+.73*umber)*clamp(.43*wash.a+.63*cut+(.93*rim+.086)*dragged,0.,1.);
+   float worn=onPaint*(.27+.31*umber)*clamp(.43*wash.a+.63*cut+(.93*rim+.086)*dragged,0.,1.);
    float daylight=onPaint*smoothstep(.42,.76,broad.r);
    diffuseColor.rgb*=(1.046+.235*polishLine+.24*(coat.r-.5))*mix(vec3(1.),vec3(1.08,1.025,.96),daylight);
    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.273,.251,.225),flake*.64);
    diffuseColor.rgb+=vec3(.056,.053,.049)*cut*(.42+rim);
    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.205,.182,.147),worn*.48);
-   diffuseColor.rgb*=1.+umber*onPaint*(.195+.11*(wash.r-.5));
+   diffuseColor.rgb*=1.+umber*onPaint*(.082+.11*(wash.r-.5));
+   if(artInfo.x<1.5) {
+     // Oil reads as a change of roughness, with a finer grain across
+     // the flat faces than the soft finish on the stock.
+     float oil=smoothstep(.39,.68,broad.g+.15*(wash.r-.5));
+     float satin=(coat.b-.5)*.11;
+     diffuseColor.rgb*=mix(vec3(.99,1.,1.018),vec3(.88,.911,.945),oil*onPaint);
+     polishLine+=satin-.48*oil*onPaint;
+   }
    metalnessFactor=clamp(metalnessFactor+flake*.28-.15*(1.-contact),.18,.92);
    roughnessFactor=clamp(artGrade-.014+.18*(coat.r-.5)+.116*polishLine+.17*(stain-.52)-.12*flake-.081*cut-.052*rim+.14*(wash.r-.45)-.109*worn,.245,.72);
    vec3 brushed=vec3(dFdx(wash.b),dFdy(wash.b),0.);
@@ -181,6 +190,7 @@ const surf = `
    vec2 coordinates=vMapUv*53.;
    vec2 repeats=vec2(coordinates.x+coordinates.y,coordinates.y-coordinates.x);
    float density=1.-smoothstep(.26,.61,max(fwidth(repeats.x),fwidth(repeats.y)));
+   if(artInfo.x<.5) density=0.;
    vec2 stamp=abs(fract(repeats)-vec2(.5));
    float printHeight=smoothstep(.16,.50,max(stamp.x,stamp.y));
    diffuseColor.rgb*=(.89+.19*film)*(1.+(.24*printHeight-.115)*density);
@@ -274,8 +284,8 @@ const surf = `
    vec2 local=(plane-artStamp.xy)/artStamp.zw+vec2(.5);
    if(vArtSide<0.)local.x=1.-local.x;
    if(all(greaterThan(local,vec2(.005)))&&all(lessThan(local,vec2(.995)))){
-     vec2 cell=vec2(mod(artInfo.x,4.),7.-floor(artInfo.x/4.));
-     vec4 ink=texture2D(artAtlas,(cell+local)*vec2(.25,.125));
+     vec2 cell=vec2(mod(artInfo.x,4.),${stampRows-1}.-floor(artInfo.x/4.));
+     vec4 ink=texture2D(artAtlas,(cell+local)*vec2(.25,1./${stampRows}.));
      // Print the light housings in dark ink. Pick once from their base
      // pigment rather than flipping individual letters as reflections move.
      vec3 pigment=artInfo.x>29.5&&coated<.5?vec3(.018,.016,.015):vec3(.69,.67,.63);

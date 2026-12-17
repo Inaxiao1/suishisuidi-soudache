@@ -53,7 +53,7 @@ function screens() {
       c.strokeRect(x - 6, y - 6, 12, 12)
       c.fillStyle = c.strokeStyle
       c.font = '17px monospace'
-      c.fillText('S ' + (i + 11), x + 16, y + 5)
+      c.fillRect(x + 16, y + 2, 17, 3)
       c.beginPath()
       c.arc(x, y, 12 + rng() * 36, 0, PI * 2)
       c.stroke()
@@ -61,12 +61,7 @@ function screens() {
     c.fillStyle = '#0b2738'
     c.fillRect(0, 0, w, 57)
     c.fillStyle = '#94ffff'
-    c.font = '600 29px monospace'
-    c.fillText(
-      'HYDRA    /    SECTOR 17                            +   27° 38′   N                     SYSTEMS ONLINE',
-      38,
-      39,
-    )
+    for (let i = 0; i < 22; i++) c.fillRect(38 + i * 24, 26, 16, 5)
     c.fillStyle = '#062a34ac'
     c.fillRect(1498, 80, 511, 555)
     for (let j = 0; j < 12; j++) {
@@ -248,7 +243,7 @@ function makeRoom(scene) {
 // The lights still illuminate the same skinned character and its attachments.
 function dressingBay(scene, glow) {
   const bay = group(scene)
-  const u = { clock: { value: 0 } }
+  const u = { clock: { value: 0 }, workshop: { value: false } }
   const panel = new T.Mesh(
     new T.PlaneGeometry(18, 6),
     new T.ShaderMaterial({
@@ -258,6 +253,7 @@ function dressingBay(scene, glow) {
       fragmentShader: `
     varying vec2 p;
     uniform float clock;
+    uniform bool workshop;
     float hash(vec2 q){return fract(sin(dot(q,vec2(41.,289.)))*4191.17);}
     float noise(vec2 q){
       vec2 j=floor(q),f=fract(q);
@@ -267,6 +263,16 @@ function dressingBay(scene, glow) {
     void main(){
       vec2 q=p*vec2(1.47,2.95)+vec2(clock*.08,-clock*.08);
       float mist=noise(q)*.53+noise(q*1.89)*.29+noise(q*3.97)*.18;
+      if(workshop){
+        vec3 slate=vec3(.0038,.004,.0043)+vec3(.0038,.007,.0084)*exp(-1.92*dot(p,p))*(.72+.28*mist);
+        vec2 lamp=(p-vec2(1.08,.32))*vec2(13.,48.);
+        vec2 glow=(p-vec2(1.08,.26))*vec2(9.,10.);
+        vec2 strip=(p-vec2(.49,-.46))*vec2(5.4,54.);
+        float slats=.53+.47*smoothstep(.1,.7,sin(143.*p.x));
+        float lamps=exp(-dot(lamp,lamp))+.18*exp(-dot(glow,glow))+.65*slats*exp(-dot(strip,strip));
+        gl_FragColor=vec4(slate+vec3(.16,.45,.49)*lamps,1.);
+        return;
+      }
       vec3 steel=vec3(.002,.008,.014);
       float overhead=exp(-.51*dot(p,p));
       vec3 skyline=vec3(.006,.036,.05)*overhead*(.38+.62*mist);
@@ -303,9 +309,12 @@ function dressingBay(scene, glow) {
   })
   const obj = new T.Object3D()
   bay.add(embers)
-  return (t, visible) => {
+  return (t, visible, inspection) => {
     bay.visible = visible
     if (!visible) return
+    u.workshop.value = inspection
+    embers.visible = !inspection
+    if (inspection) return
     u.clock.value = t
     sparks.forEach(({ x, y, z, vy, s }, i) => {
       const h = (y + vy * t) % 1.57
@@ -431,24 +440,25 @@ export function hangar(scene) {
     }
     contacts.push(contact)
   }
-  const defaultEnvironment=scene.environmentIntensity
-  return (t, squad, zoom, yaw, fitting = false, inspecting = false) => {
-    scene.environmentIntensity = inspecting ? .95 : defaultEnvironment
-    fade.value = squad ? 0 : 1
-    backdrop.visible = squad
+  const defaultEnvironment = scene.environmentIntensity
+  return (t, zoom, yaw, { hall = false, fitting = false, inspecting = false, teammates = 0 }) => {
+    scene.environmentIntensity = inspecting ? 0.95 : defaultEnvironment
+    fade.value = hall ? 0 : 1
+    backdrop.visible = hall
     floor.visible = !fitting
     contacts[0].visible = !fitting
-    bay(t, !squad && !fitting)
+    bay(t, !hall && !fitting, inspecting)
+    dust.visible = !inspecting
     fill.intensity = fitting ? 2.08 : 1.18
     sun.color.setHex(fitting ? 0xffeee8 : 0xffe4ce)
     bounce.intensity = fitting ? 3.1 : 2.6
-    kick.color.setHex(squad ? 0x90deff : 0xff7750)
-    kick.position.set(squad ? 0.37 : 0.83, squad ? 2.12 : 1.51, squad ? -0.79 : -0.6)
-    kick.intensity = squad ? 2.7 : 4.16
-    rim.intensity = squad ? 4.25 : 1.13
-    side.color.setHex(squad ? 0xffad73 : 0x8dd7ff)
-    side.intensity = squad ? 1.91 : 2.67
-    sun.intensity = squad ? 2.64 : 2.41
+    kick.color.setHex(hall ? 0x90deff : 0xff7750)
+    kick.position.set(hall ? 0.37 : 0.83, hall ? 2.12 : 1.51, hall ? -0.79 : -0.6)
+    kick.intensity = hall ? 2.7 : 4.16
+    rim.intensity = hall ? 4.25 : 1.13
+    side.color.setHex(hall ? 0xffad73 : 0x8dd7ff)
+    side.intensity = hall ? 1.91 : 2.67
+    sun.intensity = hall ? 2.64 : 2.41
     if (fitting) {
       sun.intensity = 4.06
       side.color.setHex(0xff1f39)
@@ -471,8 +481,9 @@ export function hangar(scene) {
     contacts[0].rotation.y = yaw - 0.105
     contacts[1].rotation.y = 0.36
     contacts[2].rotation.y = -0.41
-    contacts[1].visible = contacts[2].visible = squad
-    glass.visible = squad && zoom < 0.31
+    contacts[1].visible = teammates >= 1
+    contacts[2].visible = teammates >= 2
+    glass.visible = hall && zoom < 0.31
     dust.position.set(
       0.156 * Math.sin(0.42 * t),
       0.123 * Math.sin(0.65 * t),

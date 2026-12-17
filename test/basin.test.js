@@ -1,3 +1,5 @@
+import { currentMap } from '../src/content/maps/index.js'
+import { caseBounds, searchPoint } from '../src/content/maps/furnishing.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -5,7 +7,6 @@ import {
   blocks,
   entries,
   outlets,
-  extraPoints,
   relays,
   patrolRoutes,
   depth,
@@ -17,7 +18,7 @@ import {
 import { registerStop, atRegister } from '../src/register.js'
 import { archiveShafts, atrium, entryOffset } from '../src/blueprints.js'
 import { landscape } from '../src/terrain.js'
-import { area, inside, perimeter, wading, sites, channelAt, trails, elevation } from '../src/valley.js'
+import { area, inside, perimeter, sites, channelAt, trails, elevation } from '../src/valley.js'
 import { portals } from '../src/verge.js'
 import { dispatch, escortLoops, freight } from '../src/dispatch.js'
 import { inlet, landing, waterIntervals, ferryAt, berthTime, approachSeconds } from '../src/coast.js'
@@ -33,6 +34,8 @@ import {
   destination,
   panMap,
   zoomMap,
+  minMapZoom,
+  projectMap,
   mapPoint,
 } from '../src/atlas.js'
 
@@ -42,8 +45,25 @@ function add(x, z, w, d, h, y = 0) {
   boxes.push(entry)
   return entry
 }
-const features = landscape({ B() {}, C() {}, L() {}, asset() {} }, add)
-for (const [x, z, , y] of extraPoints) add(x, z, 1.32, 0.69, 0.56, y)
+const signs = []
+const features = landscape({ B() {}, C() {}, L(x, y, z, w, h, text) { signs.push({ y, text }) }, asset() {} }, add)
+
+test('高处文字只保留独立公路指路牌，地下仅保留交互提示，场景文案无斜杠', () => {
+  const overhead = signs.filter(({ y }) => y >= 4)
+  // Four destinations per gantry, each with two lines of directions.
+  assert.equal(overhead.length, portals.length * 8)
+  const directions = new Set(overhead.map(({ text }) => text))
+  for (const [, , front, back] of portals) {
+    for (const name of [...front, ...back]) assert.ok(directions.has(name), name)
+  }
+  for (const { y, text } of signs) {
+    assert.doesNotMatch(text, /[\/／]/u)
+    if (y < 0) assert.match(text, /^F\s*·\s*供电$/u)
+  }
+})
+
+const fixtures = currentMap.containers.filter(c => !c.id.startsWith('yard.'))
+for (const c of fixtures) add(...caseBounds(c)).socket = c.id
 indexTerrain(boxes, features)
 const nav = transit(boxes)
 
@@ -92,7 +112,7 @@ test('Zoom and drag keep a terrain point under the pointer and clamp each floor'
   assert.equal(r.centerX, 0)
   assert.equal(r.centerZ, 0)
   r.layer = 4
-  r.zoom = 3.9
+  r.zoom = minMapZoom(r.layer)
   panMap(r, start, e)
   assert.equal(r.centerX, 0)
   assert.equal(r.centerZ, 0)
@@ -241,7 +261,8 @@ test('Every additional cache has a reachable, same-level interaction with unobst
     nav.walk.reduce((a, b) => a + b, 0),
   )
   for (const entry of entries) assert.ok(reached.has(nav.nearest(entry)))
-  for (const [x, z, name, y] of extraPoints) {
+  for (const c of fixtures) {
+    const {x,z,name,base:y} = c
     let accessible = false
     for (let a = -2; a <= 2 && !accessible; a++)
       for (let b = -2; b <= 2 && !accessible; b++) {
@@ -251,7 +272,7 @@ test('Every additional cache has a reachable, same-level interaction with unobst
         accessible =
           distance(loc, { x, z }) < 2.85 &&
           Math.abs(loc.y - y) < 0.05 &&
-          clearLine({ ...loc, y: y + 1.69 }, { x, y: y + 0.68, z }, boxes)
+          clearLine({ ...loc, y: y + 1.69 }, searchPoint(c), boxes)
       }
     assert.ok(accessible, JSON.stringify({ x, z, name, y }))
   }
@@ -331,7 +352,7 @@ test('The irregular rim protects the western notch and leaves the southeast spur
   }
 })
 
-test('The portal under the dam, the shallow ford and both ends of the cave connect', () => {
+test('The portal under the dam, the new timber crossing and both ends of the cave connect', () => {
   for (const [start, end, limit] of [
     [{ x: -66, z: -327 }, { x: -66, z: -153 }, 185],
     [{ x: -246, z: 16 }, { x: -213, z: 16 }, 37],
@@ -341,9 +362,10 @@ test('The portal under the dam, the shallow ford and both ends of the cave conne
     assert.ok(distance(follow(start, end), end) < 2)
     assert.ok(distance(follow(end, start), start) < 2)
   }
-  assert.ok(wading({ x: -226, z: 16, y: 0 }))
-  assert.ok(!wading({ x: -226, z: 60, y: 0 }))
-  assert.ok(!wading({ x: -226, z: 16, y: 1.2 }))
+  const wet = (x, z) => boxes.local(x, z).some(b => b.water && x > b.left && x < b.right && z >= b.top && z < b.bottom)
+  assert.equal(wet(-226, 16), false)
+  assert.equal(wet(-226, 11), true)
+  assert.equal(wet(-226, 21), true)
 })
 
 test('Every freight yard has an accessible centre and both additional patrols are traversable', () => {
@@ -452,7 +474,7 @@ test('Every exterior road centre has two metres of clearance on each side and a 
 })
 
 test('每种物资图标可在所在楼层定位，目标格可以直接搜索', () => {
-  const crates = extraPoints.map(([x, z, name, base]) => ({ x, z, name, base, contents: ['wire'] }))
+  const crates = fixtures.map(c => ({ ...c, contents: ['wire'] }))
   const raid = { world: { solids: boxes }, p: entries[0], nav, filter: 0, zoom: 13, crates }
   for (const t of crates) {
     raid.layer = layerOf(t.base, t.x, t.z)
@@ -461,7 +483,7 @@ test('每种物资图标可在所在楼层定位，目标格可以直接搜索',
     assert.ok(pin, JSON.stringify(t))
     assert.ok(distance(pin, t) < 2.85)
     assert.equal(layerOf(pin.y, pin.x, pin.z), raid.layer)
-    assert.ok(clearLine({ ...pin, y: pin.y + 1.69 }, { x: t.x, y: t.base + 0.68, z: t.z }, boxes))
+    assert.ok(clearLine({ ...pin, y: pin.y + 1.69 }, searchPoint(t), boxes))
     assert.equal(crates[pin.boxId], t)
   }
   raid.filter = 5
@@ -469,10 +491,11 @@ test('每种物资图标可在所在楼层定位，目标格可以直接搜索',
 })
 
 test('选择箱子经停或 Shift 标记时保留撤离点，罗盘指向当前路线', () => {
-  const crates = extraPoints.map(([x, z, name, base]) => ({ x, z, name, base, contents: ['aid'] }))
+  const crates = fixtures.map(c => ({ ...c, contents: ['aid'] }))
   const selectedExit = outlets[3]
   const raid = { world: { solids: boxes }, p: entries[1], selectedExit, nav, zoom: 13, layer: 0, crates }
-  const t = crates.find((c) => c.x === -153 && c.z === 50)
+  // The west room of the rehabilitation wing is straight ahead of the west spawn.
+  const t = crates.find((c) => c.id === 'block.22.store')
   assert.equal(onMap(raid, t), 'pin')
   assert.equal(raid.selectedExit, selectedExit)
   assert.equal(destination(raid), raid.via)
@@ -592,4 +615,80 @@ test('档案库南侧落点可以查台账，主楼一层与南北通道都能�
     const p = follow(start, registerStop)
     assert(atRegister(p))
   }
+})
+
+test('地下图初始视野包含电梯标记，放大与拖动均能点选 E', () => {
+  const r = { zoom: minMapZoom(4), layer: 4, centerX: 0, centerZ: 0, crates: [] }
+  const exit = outlets.find((g) => g.id === 'E')
+  const e = { target: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000, height: 1000 }) } }
+  for (let i = 0; i < 6; i++) {
+    const { x, z, s } = projectMap(r)
+    e.clientX = (exit.x - x) * s + 500
+    e.clientY = (exit.z - z) * s + 500
+    assert.ok(e.clientY < 972 && e.clientY > 28)
+    assert.equal(onMap(r, mapPoint(r, e)), 'route-' + outlets.indexOf(exit))
+    zoomMap(r, { ...e, deltaY: -1 })
+    panMap(r, exit, { ...e, clientY: 500 })
+  }
+})
+
+test('行政中心三个楼层都能从室内穿过两翼，主楼梯连接接待厅、办公区和会议室', () => {
+  for (let floor = 0; floor < 3; floor++) {
+    const y = level * floor
+    for (const z of [-128, -112]) {
+      const a = { x: -13, z, y }, b = { x: 14, z, y }
+      const path = nav.route(a, b)
+      assert.ok(path.every((p) => p.y === y && Math.abs(p.z + 120) < 13))
+      assert.ok(distance(follow(a, b, path), b) < 0.14)
+    }
+    const opening = (h) => clearLine({ x: 3, y: y + h, z: -109 }, { x: 3, y: y + h, z: -105 }, boxes)
+    assert.ok(!opening(0.72))
+    assert.ok(opening(1.5))
+    assert.ok(!opening(3.1))
+  }
+  const start = { x: 0.5, y: 0, z: -106 }
+  const end = { x: -3.5, y: 8.4, z: -119 }
+  const path = nav.route(start, end)
+  assert.ok(path.every((p) => p.x > -8 && p.x < 9))
+  assert.ok(distance(follow(start, end, path), end) < 0.8)
+})
+
+test('行政中心南北门与各条闸机通道保持净空，二层玻璃隔间可进出，东翼机房能穿行', () => {
+  for (const [x, z1, z2, y] of [
+    [0.5, -136, -126.5, 0],
+    [0.5, -104, -119, 0],
+    [-1.26, -115.3, -118.4, 0],
+    [2.26, -115.3, -118.4, 0],
+    [0.5, -112, -116.08, level],
+    [26, -114.27, -125.41, level],
+  ]) {
+    const p = { x, y, z: z1, ground: true }
+    const steps = Math.ceil(Math.abs(z2 - z1) / 0.06)
+    for (let i = 0; i < steps; i++) {
+      move(p, 0, (z2 - z1) / steps, boxes, 0.32, 1.69)
+      p.y = floorAt(p, boxes)
+    }
+    assert.ok(Math.abs(p.z - z2) < 0.01 && Math.abs(p.y - y) < 0.01, JSON.stringify({ p, z2 }))
+  }
+})
+
+test('接待大厅上方有真实挑空，二层回廊三面拦挡，南窗通道可以绕到办公室入口', () => {
+  const opening = { x: 0.5, z: -109.5, y: level }
+  assert.equal(floorAt(opening, boxes), 0)
+  assert.ok(clearLine({ ...opening, y: 1.64 }, { ...opening, y: level + 1.64 }, boxes))
+  for (const [x, z, dx, dz] of [
+    [0.5, -112.35, 0, 0.06],
+    [-6.5, -109, 0.06, 0],
+    [7.5, -109, -0.06, 0],
+  ]) {
+    const p = { x, y: level, z, ground: true }
+    for (let i = 0; i < 28; i++) move(p, dx, dz, boxes)
+    assert.equal(floorAt(p, boxes), level)
+    assert.ok(distance(p, { x, z }) < 1)
+  }
+  const a = { x: -6.48, y: level, z: -109 }
+  const b = { x: 0.5, y: level, z: -116 }
+  const path = nav.route(a, b)
+  assert.ok(path.every((p) => p.y === level))
+  assert.ok(distance(follow(a, b, path), b) < 0.8)
 })

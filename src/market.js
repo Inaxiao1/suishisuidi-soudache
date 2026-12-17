@@ -93,7 +93,6 @@ export function exchange(api,side){
       }
     }
     const height=roof-.594
-    L(0,height,sign*(b+.694),5.66,.856,side?'枫溪   /   茶舍':'枫溪   /   古市集',side?'rust':'teal',sign===1?0:pi)
     B(0,height,sign*(b+.491),5.881,.953,.33,'bronze')
     B(sign*6.355,roof-.441,0,.443,.577,b*2,'teak')
     B(sign*5.314,.049,0,.513,.031,b*2,'mosaic')
@@ -195,7 +194,6 @@ export function spaStreet(api){
     entry.B(0,5.334,0,11.05,1.555,1.28,'plaster')
     entry.B(0,6.07,0,11.46,.204,1.674,'ivory')
     entry.B(0,4.62,0,11.24,.24,1.47,'ivory')
-    entry.L(0,5.34,.67,7.48,1.001,'79   /   枫溪小镇','rust')
     entry.wire([-6.31,5.27,1.331],[6.31,5.22,1.331],1.02,.022,true)
     const v=side*49.814
     for(const i of [12,22,44.4,52.31]){

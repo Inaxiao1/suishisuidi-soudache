@@ -1,6 +1,7 @@
 import { WebSocket, WebSocketServer } from 'ws'
 import { once } from 'node:events'
-import { encodeFrame } from '../src/simulation/replication.js'
+import { PUBLICATION_TICKS, publicationBatch, publicationPhase } from './view.js'
+import { ACTOR_MASK, serializeFrame } from '../src/simulation/replication.js'
 import { TICK_HZ } from '../src/simulation/timing.js'
 
 const options = { maxPayload: 2048, perMessageDeflate: false, closeTimeout: 2000 }
@@ -39,11 +40,21 @@ export async function openGateway(
 
 // The HTTP(S) router authenticates the request, checks its origin and selects
 // the room and actor before upgrade. The join packet must match that identity.
-export function attachGateway(room, tickets, { persistent = true, auto = true, onStarted, onComplete } = {}) {
+export function attachGateway(
+  room,
+  tickets,
+  { persistent = true, auto = true, onStarted, onComplete, nextRoom } = {},
+) {
   const seats = roster(tickets)
   const actors = new Set(seats.values())
   const server = new WebSocketServer({ ...options, noServer: true })
-  const { accept, controls } = bindRoom(server, room, seats, { auto, persistent, onStarted, onComplete })
+  const { accept, controls } = bindRoom(server, room, seats, {
+    auto,
+    persistent,
+    onStarted,
+    onComplete,
+    nextRoom,
+  })
   return {
     ...controls,
     upgrade(request, socket, head, actor) {
@@ -59,6 +70,9 @@ export function attachGateway(room, tickets, { persistent = true, auto = true, o
 
 function bindRoom(server, room, tickets, { auto, nextRoom, persistent, onStarted, onComplete }) {
   const clients = new Map()
+  // Stable seat assignment, including reconnects, keeps the per-client
+  // cadence at 15 Hz without queuing an entire large room on the same tick.
+  const phases = new Map([...tickets.values()].map((actor, i) => [actor, publicationPhase(i, tickets.size)]))
   let timer = null,
     startedAt = 0,
     started = false,
@@ -84,22 +98,22 @@ function bindRoom(server, room, tickets, { auto, nextRoom, persistent, onStarted
     for (const actor of clients.keys()) if (isConnected(actor)) n++
     return n
   }
-  function publish(client, reset = false) {
+  function publish(client, reset = false, batch) {
     const { socket, peer } = client
     if (socket.readyState !== WebSocket.OPEN) return
     if (!reset && client.previous?.finished) return
-    const current = peer.read()
-    if (!current) return
-    // A slow peer can catch up on the next full frame. There is no next
-    // frame after settlement, so always queue that final receipt.
-    if (!current.finished && socket.bufferedAmount > 256 * 1024) {
+    // Avoid even building an unsendable view. A terminal receipt cannot
+    // wait for a later tick and must bypass this backpressure check.
+    if (socket.bufferedAmount > 256 * 1024 && !room.settled(client.actor)) {
       client.previous = null
       return
     }
-    const packet = encodeFrame(reset ? null : client.previous, current)
-    socket.send(JSON.stringify(packet))
+    const current = peer.read(batch)
+    if (!current) return
+    const packet = serializeFrame(reset ? null : client.previous, current, batch?.edits, client.compact)
+    socket.send(packet.data)
     client.previous = current
-    if (packet.type === 'full') {
+    if (packet.full) {
       clearTimeout(client.resync)
       client.resync = null
       client.nextFull = performance.now() + 250
@@ -131,7 +145,12 @@ function bindRoom(server, room, tickets, { auto, nextRoom, persistent, onStarted
       onStarted?.()
     }
     const finished = room.active === 0
-    if (room.tick % 4 === 0 || finished) for (const client of clients.values()) publish(client)
+    let batch
+    for (const client of clients.values()) {
+      if (client.previous?.finished) continue
+      if (!finished && room.tick % PUBLICATION_TICKS !== client.phase && !room.settled(client.actor)) continue
+      publish(client, false, (batch ??= publicationBatch()))
+    }
     if (finished) {
       complete = true
       stopTimer()
@@ -219,7 +238,17 @@ function bindRoom(server, room, tickets, { auto, nextRoom, persistent, onStarted
         clearTimeout(deadline)
         const old = clients.get(actor)
         const peer = room.connect(actor)
-        client = { socket, peer, actor, previous: null, alive: true, nextFull: 0, resync: null }
+        client = {
+          socket,
+          peer,
+          actor,
+          phase: phases.get(actor),
+          compact: msg.actorMask === ACTOR_MASK,
+          previous: null,
+          alive: true,
+          nextFull: 0,
+          resync: null,
+        }
         clients.set(actor, client)
         old?.socket.close(4001, 'replaced')
         introduce(client)

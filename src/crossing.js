@@ -46,11 +46,11 @@ export function crossingBoards(root) {
   return (p)=>{
     const open=p.dispatch?.road
     for(const key of ['F','G']){
-      update(key,open===key?'本班通行   /   OPEN':'本局停运    改走 '+(open||'A')+' 点',open===key)
+      update(key,open===key?'本班通行':'本局停运    改走 '+(open||'A')+' 点',open===key)
     }
     if(p.z<110||p.x<230)return
     const kg=carriedMass(p)
     const clear=kg<=carryLimit
-    update('H',(clear?'通行':'超重')+'    '+kg.toFixed(2)+'  /  '+carryLimit+' kg',clear)
+    update('H',(clear?'通行':'超重')+'    '+kg.toFixed(2)+' kg　限重 '+carryLimit+' kg',clear)
   }
 }

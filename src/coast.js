@@ -25,9 +25,9 @@ export const landing = { id: 'J', mode: 'ferry', x: 372, z: 508, name: '海角�
 export const berthTime = 16 * 60
 export const approachSeconds = 60
 export const pierCargo=[
-  [353, 481.6, '行李箱'],
-  [358, 507.6, '工具箱'],
-  [390.5, 480, '补给箱'],
+  [349, 466, '行李箱'],
+  [351, 453, '工具箱'],
+  [392, 466, '补给箱'],
 ]
 export function inPort(x,z){
   return z>465 && z<560 && x>325 && x<418

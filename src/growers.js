@@ -32,7 +32,6 @@ function stall(f,hue,seed){
   awning(0,3.33,-.672,4.983,2.448,0,hue,.657)
   for(let j=-1;j<=1;j++)fruitCrate(f,j*1.314,1.053,.145,j===0?'redfruit':'citrus',seed+j)
   B(0,.71,.839,2.38,.572,.119,'teak')
-  L(0,.71,.914,2.343,.512,'沙洲   /   鲜 果','wood')
   bush(-2.983,0,-.414,1.18,.96,3)
 }
 function growBed(f,len,rand){
@@ -94,7 +93,6 @@ function greenhouse(f,id,rand){
     }
     const door=frame(0,half*k,k<0?pi:0)
     door.B(0,3.241,0,5.217,.938,.217,'forest')
-    door.L(0,3.243,.121,5.083,.792,'78   /   育苗   0'+id,'green')
     for(const s of sides) {
       door.B(s*2.58,2.906,0,.135,1.778,.137,'steel')
       door.B(s*2.589,1.112,0,.127,2.229,.126,'steel')
@@ -142,7 +140,6 @@ export function orchard(api,x,z){
     }
     row.B(0,3.371,0,6.814,.729,.375,'teak')
     row.B(0,3.817,0,7.326,.163,.936,'mint')
-    row.L(0,3.398,.211,3.971,.632,'沙洲柑橘园','wood')
     row.vine(2.623,3.794,.482,2.219,1.557)
     row.vine(-2.536,3.791,.48,2.317,1.282)
   }
@@ -189,7 +186,6 @@ export function barn(api,side){
     }
     face.S(0,3.44,0,6.793,h-3.44,.411,'teak')
     face.B(0,h-.456,.361,7.972,.971,.397,'teak')
-    face.L(0,h-.452,.591,7.639,.82,side?'78   /   农贸街':'78   /   分选仓','wood')
     const m=side?4:6
     for(let j=0;j<=m;j++){
       const v=b*(2*j/m-1)

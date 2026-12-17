@@ -227,8 +227,9 @@ export const recipes = [
   ['tech', 2, { part: 2, relay: 1 }, 'board', 1],
   ['tech', 3, { board: 1, wire: 1 }, 'pass', 2],
 ]
+export const craftLimit = (q) => 1 + q.baseLevels.work
 export const remainingCraft = (q) =>
-  1 + q.baseLevels.work - (q.production?.round === q.wins ? q.production.used : 0)
+  craftLimit(q) - (q.production?.round === q.wins ? q.production.used : 0)
 export function produce(q, index) {
   const row = recipes[index]
   if (!row || remainingCraft(q) < 1) return false
@@ -258,6 +259,7 @@ const requests = [
   ['展览筹备', { watch: 2, gold: 1 }],
   ['检修备料', { relay: 2, cable: 1 }],
 ]
+export const recoveryFactor = (q) => 1.65 + 0.15 * q.baseLevels.archive
 export function requisition(q, offset = 0) {
   const period = Math.floor(q.runs / 2) + offset
   const [name, cost] = requests[period % requests.length]
@@ -267,7 +269,7 @@ export function requisition(q, offset = 0) {
     name,
     cost,
     paid: q.orderPeriod === period,
-    amount: Math.round(value * (1.65 + 0.15 * q.baseLevels.archive)),
+    amount: Math.round(value * recoveryFactor(q)),
     can: !!allocate(q, cost, true),
   }
 }
@@ -301,16 +303,22 @@ export function collectMail(q, index) {
   q.inbox.splice(index, 1)
   return true
 }
-export function disposal(q, indices) {
+export function saleValue(q, indices) {
+  return worth(indices.map((i) => q.stash[i]), indices.map((i) => q.layout.stash[i]))
+}
+
+export function disposal(q, indices, confirmedTotal) {
   if (
     !indices.length ||
     new Set(indices).size !== indices.length ||
     indices.some(
-      (i) => !Number.isInteger(i) || !q.stash[i] || q.layout.stash[i]?.locked || q.layout.stash[i]?.attached,
+      (i) => !Number.isInteger(i) || !q.stash[i] || q.layout.stash[i]?.locked ||
+        (q.layout.stash[i]?.attached && confirmedTotal === undefined),
     )
   )
     return 0
-  const v = worth(indices.map((i) => q.stash[i]))
+  const v = saleValue(q, indices)
+  if (confirmedTotal !== undefined && v !== confirmedTotal) return 0
   indices
     .slice()
     .sort((a, b) => b - a)
@@ -348,14 +356,14 @@ export function fieldProgress(q, p) {
   const district = sites[goal.site][2]
   const registered = p.inspections?.includes(goal.site)
   const status =
-    q.stamps[goal.site] > 0 ? '已持验收单' : registered ? '已登记 · 撤离签发' : district + ' · V 登记'
+    q.stamps[goal.site] > 0 ? '已持验收单' : registered ? '已登记 · 撤离签发' : district + ' · F 搜索登记'
   const materials = Object.entries(goal.materials).map(([id, target]) => ({
     id,
     target,
     count: availableMaterial(q, id, p),
   }))
   const missing = materials.find((m) => m.count < m.target)
-  const progress = missing ? items[missing.id][0] + ' ' + missing.count + '/' + missing.target : '材料齐备'
+  const progress = missing ? items[missing.id][0] + ' 还缺 ' + (missing.target - missing.count) : '材料齐备'
   return { name: goal.name, status, materials, progress, complete: !missing }
 }
 

@@ -3,7 +3,7 @@ import { dispatch, loadCases, stream } from '../src/dispatch.js'
 import { currentMap } from '../src/content/maps/index.js'
 import { items, worth } from '../src/cargo.js'
 import { area, inside, elevation } from '../src/valley.js'
-import { entries, outlets, blocks } from '../src/basin.js'
+import { entries, outlets } from '../src/basin.js'
 
 const count = 1000
 const rng = stream(61214)
@@ -34,7 +34,7 @@ for (let i = 0; i < count; i++) {
   }
 }
 console.log('边界面积 m²', area, '网格最大地面高程 m', height)
-console.log('入场点', entries.length, '撤离点', outlets.length, '多层建筑', blocks.length)
+console.log('入场点', entries.length, '撤离点', outlets.length, '多层建筑', currentMap.buildings.filter((b) => b[6] > 1).length)
 console.log(
   '模拟局数',
   count,

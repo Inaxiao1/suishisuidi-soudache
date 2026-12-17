@@ -1,5 +1,6 @@
+import { loadWeapons } from './weaponSlots.js'
 import { characterOf } from '../content/characters.js'
-import { gearOf, armorBonus, magSize, itemForDesign } from '../kitCatalog.js'
+import { gearOf, armorBonus, itemForDesign } from '../kitCatalog.js'
 import { rackOf, selected } from '../armory.js'
 import { lookOf } from '../livery.js'
 import { actionState } from '../action.js'
@@ -26,6 +27,7 @@ export function newPlayer(profile, spawn = entries[0]) {
     vy: 0,
     height: character.height,
     ground: true,
+    traversal: null,
     hp: character.maxHp,
     maxHp: character.maxHp,
     gear,
@@ -35,8 +37,7 @@ export function newPlayer(profile, spawn = entries[0]) {
     armor: protection,
     maxArmor: protection,
     meds: 2 + heals,
-    magSize: magSize(gear),
-    ammo: magSize(gear),
+    ...loadWeapons(gear),
     reserve: 90 + ammo * 30,
     stamina: character.maxStamina,
     maxStamina: character.maxStamina,
@@ -63,7 +64,6 @@ export function newPlayer(profile, spawn = entries[0]) {
     kills: 0,
     clock: RAID_SECONDS,
     escape: 0,
-    slot: gear.weapon ? 0 : 1,
     aim: 0,
     sprint: 0,
     strafe: 0,

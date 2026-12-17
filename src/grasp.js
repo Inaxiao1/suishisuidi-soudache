@@ -71,7 +71,7 @@ function gloveGeometry(left) {
       const a = digit < 0 ? 0 : f < 0.405 ? 0 : f < 0.722 ? 1 : 2
       const mix = digit < 0 ? 0 : smoothstep(f, jointsAt[a], jointsAt[a] + 0.103)
       const fold = bell(f - 0.405, 0.066) + bell(f - 0.722, 0.05)
-      const shape = digit < 0 ? 1 : 1 + fold * (0.048 + 0.036 * Math.sin(f * 154))
+      const shape = digit < 0 ? 1 : 1 + fold * (0.037 + 0.02 * Math.sin(f * 154))
       for (let s = 0; s <= k; s++) {
         const phi = (s / k) * 2 * Math.PI,
           dx = Math.cos(phi),
@@ -98,27 +98,31 @@ function gloveGeometry(left) {
           ((edge && i % 3 !== 0) || ((i === 29 || i === 52) && s % 3 !== 1))
         const strips = band * smoothstep(Math.cos(12 * phi), -0.3, 0.55)
         const roll = digit < 0 ? 0.032 * Math.sin(f * 100 + dx * 5) * top * bell(f - 0.32, 0.08) : 0
-        const scale = shape * (1 + 0.158 * ridges + (edge ? 0.023 : 0))
-        const inset = roll + band * 0.122 + strips * (0.128 + 0.043 * Math.sin(f * 95))
+        const scale = shape * (1 + 0.085 * ridges + (edge ? 0.023 : 0))
+        const inset = roll + band * 0.086 + strips * (0.092 + 0.025 * Math.sin(f * 95))
         const nail = digit >= 0 ? top * smoothstep(f, 0.78, 0.813) * (1 - smoothstep(f, 0.929, 0.966)) : 0
         const pos = o
           .clone()
           .addScaledVector(u, dx * 0.001 * r.x * scale)
           .addScaledVector(v, dy * 0.001 * r.y * (scale + inset + 0.049 * nail))
         points.push(pos.x, pos.y, pos.z)
-        uv.push((s / k) * 0.85, f * 1.56)
-        let light = (0.44 + 0.56 * smoothstep(outer, -0.77, 0.5)) * (1 - 0.55 * pad - 0.21 * ridges)
+        // The same four atlas panels cover a free hand and a grip. The
+        // thumb's dorsal seam lies on the opposite side of its curve.
+        const across = out > 0 ? s / k : 1 - s / k
+        const uAtlas = digit < 0 ? 1.006 + 1.988 * across : (digit === 4 ? 3 : 0) + 0.005 + across * 0.99
+        uv.push(uAtlas / 4, f)
+        let light = (0.78 + 0.22 * smoothstep(outer, -0.77, 0.5)) * (1 - 0.10 * pad - 0.08 * ridges)
         if (digit < 0) {
-          light *= 0.81 + 0.067 * Math.sin(22 * phi + f * 19)
-          light *= 1 - 0.54 * band - 0.27 * strips + 0.09 * strips * Math.sin(f * 95)
-          if (stitch) light = 1.85
+          light *= 0.96 + 0.034 * Math.sin(22 * phi + f * 19)
+          light *= 1 - 0.065 * band - 0.08 * strips
+          if (stitch) light = 1.15
         } else {
-          light *= 1 - 0.28 * fold * (1 + Math.sin(f * 154)) * 0.5
-          light *= 1 - 0.48 * nail
-          if (edge && Math.cos(f * 162) > 0.15) light = 1.5
-          if (pad > 0.76 && Math.sin(f * 134) > 0.65) light = 0.72
+          light *= 1 - 0.12 * fold * (1 + Math.sin(f * 154)) * 0.5
+          light *= 1 - 0.18 * nail
+          if (edge && Math.cos(f * 162) > 0.15) light = 1.12
+          if (pad > 0.76 && Math.sin(f * 134) > 0.65) light = 0.95
         }
-        colors.push(light * 1.11, light * 1.04, light * 0.96)
+        colors.push(light, light, light)
         if (digit < 0) {
           joints.push(0, 0, 0, 0)
           weights.push(1, 0, 0, 0)
@@ -173,15 +177,17 @@ function gloveGeometry(left) {
     }
     panel(
       [
-        [-57, -43, -162, 14],
-        [-53, -30, -170, 18],
-        [-51, -16, -179, 15],
-        [-49, -3, -188, 13.2],
-        [-48, 10, -198, 12],
-        [-46, 21, -210, 11.4],
-        [-39, 29, -222, 11],
-        [-34, 34, -228, 8],
-        [-31, 36, -232, 0.1],
+        [-57, -46, -177, 11, 12],
+        [-54, -36, -186, 20.5, 18],
+        [-52, -26, -193, 19.4, 17],
+        [-50.5, -14, -199, 16, 14.6],
+        [-49, -2, -203, 13.6, 13.2],
+        [-48, 10, -209, 12.1, 11.8],
+        [-46.5, 20.7, -217, 10.6, 10.9],
+        [-40, 27.6, -226, 9.35, 9.55],
+        [-35, 31, -232, 8.15, 8.4],
+        [-31, 32.4, -236, 4.4, 4.4],
+        [-29, 33, -238, 0.1],
       ],
       guideZ,
       4,
@@ -240,13 +246,17 @@ function gloveGeometry(left) {
     }
     panel(
       [
-        [-9, -70, 103, 13],
-        [-22, -60, 90, 15],
-        [-30, -51, 72, 13],
-        [-31.2, -46, 51, 12],
-        [-31.4, -43, 34, 11],
-        [-31, -42, 21, 9],
-        [-34, -41, 14, 0.1],
+        [3, -72, 106, 12, 10],
+        [-9, -65, 97, 20, 17],
+        [-21, -56, 87, 18, 15.6],
+        [-29, -50, 75, 14.8, 13.4],
+        [-31.7, -47.5, 62, 12.8, 12.1],
+        [-32, -46, 49, 12, 11.55],
+        [-31.7, -44, 36, 10.15, 10.5],
+        [-31, -42.5, 25, 9.3, 9.5],
+        [-30.5, -42, 18, 7.05, 7.2],
+        [-30, -42, 14, 2.95, 3.0],
+        [-30, -42, 12, 0.1],
       ],
       guideY,
       4,

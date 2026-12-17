@@ -2,6 +2,20 @@ import { elevation, outer } from '../valley.js'
 import { transit } from '../transit.js'
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 export const nearRect = (x, z, r, b) => x > b.left - r && x < b.right + r && z > b.top - r && z < b.bottom + r
+// Water rectangles reserve shoreline, not platforms. The sublevel and
+// elevated bridges remain usable where they cross a channel.
+export function waterBarrier(b, feet, x, z, nearby) {
+  if (!(b.water || b.basin) || feet < -1) return false
+  // Some solid decks cross above the central channel. Mere altitude
+  // (jumping down from a roof) does not imply a bridge underfoot.
+  if (feet > b.y + b.h && nearby) {
+    for (const deck of nearby) {
+      const top = deck.y + deck.h
+      if ((deck.deck || deck.stairs) && top > b.y + b.h && top <= feet + 0.24 && nearRect(x, z, 0.32, deck)) return false
+    }
+  }
+  return true
+}
 export function move(s, dx, dz, boxes, r = 0.32, height = 1.67) {
   const oldX = s.x,
     oldZ = s.z,
@@ -10,13 +24,11 @@ export function move(s, dx, dz, boxes, r = 0.32, height = 1.67) {
     const d = axis === 'x' ? dx : dz
     if (!d) continue
     s[axis] += d
-    for (const b of boxes.local?.(s.x, s.z) ?? boxes) {
-      if (
-        b.y + b.h <= feet + (b.stairs && s.ground ? 0.24 : 0.04) ||
-        b.y > feet + height ||
-        !nearRect(s.x, s.z, r, b)
-      )
-        continue
+    const nearby = boxes.local?.(s.x, s.z) ?? boxes
+    for (const b of nearby) {
+      if (b.y > feet + height || !nearRect(s.x, s.z, r, b)) continue
+      if (b.y + b.h <= feet + (b.stairs && s.ground ? 0.24 : 0.04) &&
+          !waterBarrier(b, feet, s.x, s.z, nearby)) continue
       // Clamp along the attempted step. At a meeting of two strips the
       // previous sample can already overlap the second one's padded edge.
       // Snapping to its opposite side would send a player across the inlet.
@@ -28,19 +40,32 @@ export function move(s, dx, dz, boxes, r = 0.32, height = 1.67) {
   return Math.hypot(s.x - oldX, s.z - oldZ)
 }
 export function floorAt(s, boxes) {
-  let floor = boxes.terrain?.valley && outer(s.x, s.z) ? elevation(s.x, s.z) : boxes.terrain ? -6 : 0
-  for (const b of boxes.local?.(s.x, s.z) ?? boxes)
+  // The B1 extension passes under the exterior terrain mesh. Its own
+  // collision slabs are authoritative below the surface, as in the city.
+  let ground = boxes.terrain?.valley && !(s.y < -1) && outer(s.x, s.z) ? elevation(s.x, s.z) : boxes.terrain ? -6 : 0
+  let floor = -Infinity
+  for (const b of boxes.local?.(s.x, s.z) ?? boxes) {
+    if (b.water || b.basin) {
+      if (b.water && nearRect(s.x, s.z, 1e-7, b)) ground = -6
+      continue
+    }
     if (b.y + b.h <= s.y + (b.stairs && s.ground ? 0.24 : 0.05) && nearRect(s.x, s.z, 0.321, b))
       floor = Math.max(floor, b.y + b.h)
-  return floor
+  }
+  return Math.max(floor, ground)
 }
 // Slab test for walls and cover. Distances use normalized direction vectors.
-export function rayBlock(o, v, boxes, limit = 150) {
+export function rayBlock(o, v, boxes, limit = 150, destinationSocket, throughPanes = true) {
   const ix = 1 / (v.x || 1e-10),
     iy = 1 / (v.y || 1e-10),
     iz = 1 / (v.z || 1e-10)
   let nearest = !boxes.terrain && v.y < 0 ? Math.min(limit, -o.y * iy) : limit
   for (const b of boxes.range?.(o.x, o.z, v.x, v.z, limit) ?? boxes) {
+    // Invisible bank guards and panes never absorb a round. Physical
+    // checks (head clearance and looting) still respect closed glazing.
+    if (b.water || (throughPanes && b.pane)) continue
+    // A search ends inside its own solid. Other furniture and walls still occlude it.
+    if (destinationSocket && b.socket === destinationSocket) continue
     const x0 = (b.left - o.x) * ix,
       x1 = (b.right - o.x) * ix,
       z0 = (b.top - o.z) * iz,
@@ -53,7 +78,7 @@ export function rayBlock(o, v, boxes, limit = 150) {
     const t = Math.max(a, Math.min(y0, y1))
     if (t < nearest && t <= Math.min(end, Math.max(y0, y1))) nearest = t
   }
-  if (boxes.terrain?.valley && (outer(o.x, o.z) || outer(o.x + v.x * nearest, o.z + v.z * nearest))) {
+  if (boxes.terrain?.valley && o.y >= -1 && (outer(o.x, o.z) || outer(o.x + v.x * nearest, o.z + v.z * nearest))) {
     for (let t = 0.16; t < nearest; t += 0.56) {
       const x = o.x + v.x * t,
         z = o.z + v.z * t
@@ -71,12 +96,12 @@ export function rayBlock(o, v, boxes, limit = 150) {
   }
   return nearest
 }
-export function clearLine(a, b, boxes) {
+export function clearLine(a, b, boxes, throughPanes = false) {
   const x = b.x - a.x,
     y = b.y - a.y,
     z = b.z - a.z,
     d = Math.hypot(x, y, z)
-  return !d || rayBlock(a, { x: x / d, y: y / d, z: z / d }, boxes, d) >= d - 0.02
+  return !d || rayBlock(a, { x: x / d, y: y / d, z: z / d }, boxes, d, b.socket, throughPanes) >= d - 0.02
 }
 // One walkable grid for AI routing and reachability tests. Eight neighbors, no diagonal corner cutting.
 export function navigation(boxes) {

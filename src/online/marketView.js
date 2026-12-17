@@ -1,5 +1,7 @@
+import { num, currency } from '../currency.js'
 import { lootCatalog } from '../content/loot.js'
-import { canDeposit } from '../cargo.js'
+import { canDeposit, prices } from '../cargo.js'
+import { preferPlayer } from '../application/procurement.js'
 import {
   bandNames,
   blockedReason,
@@ -7,17 +9,15 @@ import {
   policy,
   priceRange,
   saleTerms,
-  selectLots,
   tradeGroups,
   tradeItems,
   tradeSlots,
 } from '../application/tradeRules.js'
 import { art, money, tint } from './lobbyStock.js'
-import { escapeHtml as text } from './lobbyText.js'
-import { currentBook, offersFor } from './market.js'
+import { escapeHtml as text, returnLabel } from './lobbyText.js'
+import { currentBook, offersFor, purchaseOptions } from './market.js'
 
 const { byId } = lootCatalog
-const num = (n) => n.toLocaleString('en-US')
 const tabs = { buy: '购买', sell: '寄售', orders: '我的委托', history: '交易记录' }
 const kinds = { listed: '上架', bought: '买入', sold: '售出', cancelled: '撤回', expired: '到期' }
 const picture = (id) => `<span class="mx-icon" style="--tone:${tint(id)}">${art(id)}</span>`
@@ -28,8 +28,8 @@ const valueRow = (label, amount, style = '') =>
 const muted = (title, detail = '', links = '') =>
   `<div class="mx-empty"><i aria-hidden="true">◇</i><h3>${title}</h3><p>${detail}</p>${links}</div>`
 const clock = new Intl.DateTimeFormat('zh-CN', {
-  month: '2-digit',
-  day: '2-digit',
+  month: 'short',
+  day: 'numeric',
   hour: '2-digit',
   minute: '2-digit',
   hour12: false,
@@ -47,6 +47,12 @@ function directory(m, q) {
     const entry = (available[row.item] ??= { price: row.price, quantity: 0 })
     entry.quantity += row.quantity
     entry.price = Math.min(entry.price, row.price)
+  }
+  if (!selling) {
+    for (const [id, price] of Object.entries(prices)) {
+      if (m.snapshot?.paused || !preferPlayer(available[id]?.price, id))
+        available[id] = { price, system: true }
+    }
   }
   const input = m.search.trim().toLowerCase()
   const favorites = m.snapshot?.favorites ?? []
@@ -79,11 +85,11 @@ function directory(m, q) {
       const selected = selling ? i === m.index : id === m.item
       const last = recent && purchased.find((row) => row.item === id)
       const extra = last
-        ? '上次买入 ' + num(last.price) + (hasConditions(id) ? ' · ' + bandNames[last.band] : '')
+        ? '上次买入 ' + currency(last.price) + (hasConditions(id) ? ' · ' + bandNames[last.band] : '')
         : selling
           ? `仓位 ${String.fromCharCode(65 + pos.x)}${pos.y + 1}${wear(id, pos.condition)}`
           : `${item.tradeGroup}　${item.area} 格`
-      const label = selling ? reason || '可寄售' : offer ? num(offer.quantity) + ' 件' : '暂无挂单'
+      const label = selling ? reason || '可寄售' : offer?.system ? '系统补给' : offer ? num(offer.quantity) + ' 件' : '暂无挂单'
       const tail = selling ? money(item.value) : offer ? money(offer.price) : '—'
       return btn(
         selling ? 'index' : 'item',
@@ -101,7 +107,7 @@ function directory(m, q) {
   const options = selling
     ? ''
     : `<div class="mx-groups" data-band="mx-groups">
-    ${['', 'favorites', 'recent', ...Object.keys(tradeGroups)].map((k) => btn('group', k, groups[k] ?? k, m.category === k)).join('')}</div>`
+    ${['', '补给', 'favorites', 'recent', ...Object.keys(tradeGroups).filter((key) => key !== '补给')].map((k) => btn('group', k, groups[k] ?? k, m.category === k)).join('')}</div>`
   const hint = selling ? '只看可寄售' : '只看有货'
   const reset = btn('clear', '', '浏览全部物资', undefined, false, 'sw-btn')
   const blank =
@@ -118,7 +124,7 @@ function directory(m, q) {
       <input type="search" name="mxQuery" value="${text(m.search)}" placeholder="搜索物资" aria-label="搜索物资" maxlength="40" autocomplete="off">
       ${btn('eligible', '', '<i></i>' + hint, m.eligible, false, 'mx-filter')}</div>
     ${options}
-    <div class="mx-labels"><span>物资名称</span><span>${selling ? '物资状态' : '可购数量'}</span><span>${selling ? '回收价' : '最低单价'}</span></div>
+    <div class="mx-labels"><span>物资名称</span><span>${selling ? '物资状态' : '货源及数量'}</span><span>${selling ? '回收价' : '最低单价'}</span></div>
     <div class="mx-rows" data-scroll="mx-${m.tab}-${text(m.category)}">${rows || blank}</div>
   </section>`
   return { visible, html }
@@ -181,17 +187,27 @@ function tradePanel(model) {
     : ''
   const starred = m.snapshot.favorites.includes(id)
   const star = btn('favorite', '', starred ? '★ 已收藏' : '☆ 收藏', starred, false, 'mx-favorite')
+  const { supplied, system, quote, limit } = purchaseOptions(m)
+  const choices = supplied && !selling
+    ? `<div class="mx-sources" role="group" aria-label="选择货源">
+        ${btn('source', 'player', `<span>玩家寄售${offer ? ' · ' + offer.quantity + ' 件' : ''}</span>${m.snapshot.paused ? '维护中' : first ? money(first.price) : book || !offer ? '暂无挂单' : '读取中'}`, !system, !first || m.snapshot.paused)}
+        ${btn('source', 'system', `<span>系统补给</span>${money(prices[id])}`, system)}
+      </div>`
+    : ''
+  const depth = choices
+    ? choices + (system ? '' : chart(m, book))
+    : `<div class="mx-depth"><div class="sw-line"><b>在售挂单　<small>${offer?.quantity ?? 0} 件</small></b>
+        <small>最低价　${first ? money(first.price) : '—'}</small></div>
+        ${chart(m, book)}</div>`
   const header = `<div class="mx-product">${picture(id)}
-    <div><small>${text(item.tradeGroup)}　/　${item.area} 格　·　${item.kg} kg</small><h2>${text(item.name)}</h2>${condition}</div>
+    <div><small>${text(item.tradeGroup)} · ${item.area} 格　·　${item.kg} kg</small><h2>${text(item.name)}</h2>${condition}</div>
     ${selling ? '' : star}
     </div>
-    <div class="mx-depth"><div class="sw-line"><b>在售挂单　<small>${offer?.quantity ?? 0} 件</small></b>
-      <small>最低价　${first ? money(first.price) : '—'}</small></div>
-      ${chart(m, book)}</div>`
+    ${depth}`
   const mode = model.locked
     ? '请先在大厅取消准备'
-    : m.snapshot.paused
-      ? '交易行维护中，可撤回委托'
+    : m.snapshot.paused && (selling || !system)
+      ? '寄售维护中，可撤回委托'
       : m.snapshot.policy.version !== policy.version
         ? '规则已更新，请重新载入网页'
         : ''
@@ -216,16 +232,14 @@ function tradePanel(model) {
       <div class="mx-step">${btn('price', Math.min(max, Math.max(min, price - step)), '−', undefined, price <= min)}
         <input id="mx-price" name="mxPrice" value="${text(m.price)}" aria-label="寄售单价" inputmode="numeric" autocomplete="off" maxlength="9">
         ${btn('price', Math.max(min, Math.min(max, price + step)), '＋', undefined, price >= max)}</div></div>
-      <div class="sw-line"><small>限价　${range}</small><small>回收价　${num(item.value)}</small></div>
-      <div class="mx-fees">${valueRow('上架即扣 · ' + policy.listingPercent + '%', terms ? '− ' + num(terms.listing) : '—')}
-      ${valueRow('成交手续费 · ' + policy.commissionPercent + '%', terms ? '− ' + num(terms.fee) : '—')}</div>
+      <div class="sw-line"><small>限价　${range}</small><small>回收价　${currency(item.value)}</small></div>
+      <div class="mx-fees">${valueRow('上架即扣 · ' + policy.listingPercent + '%', terms ? '− ' + currency(terms.listing) : '—')}
+      ${valueRow('成交手续费 · ' + policy.commissionPercent + '%', terms ? '− ' + currency(terms.fee) : '—')}</div>
       ${valueRow('预计净收入', terms ? money(terms.net) : '—', 'mx-total')}
       <small class="${diff < 0 ? 'mx-warn' : ''}">${terms ? '比直接回收' + (diff < 0 ? '少' : '多') + ' ' + num(Math.abs(diff)) + '　·　' : ''}上架费不退</small>
-      ${btn('list', '', reason || '上架寄售　/　' + policy.durationHours + ' 小时', undefined, !!reason, 'sw-cta')}</div>`
+      ${btn('list', '', reason || '上架寄售 ' + policy.durationHours + ' 小时', undefined, !!reason, 'sw-cta')}</div>`
     )
   }
-  const quote = book && selectLots(book, m.count)
-  const limit = book?.lots.length || 1
   const room = quote && canDeposit(q, id, m.count)
   const reason =
     mode ||
@@ -233,7 +247,7 @@ function tradePanel(model) {
   const stock = q.stash.filter((item) => item === id).length
   const last = m.snapshot.purchases.find((row) => row.item === id && row.band === band)
   const inventory = `<div class="sw-line mx-owned"><small>仓库已有　${stock} 件</small>
-    <small>${last ? '上次买入　' + num(last.price) : '回收价　' + num(item.value)}</small>
+    <small>${last ? '上次买入　' + currency(last.price) : '回收价　' + currency(item.value)}</small>
     <small>占用　${item.area * m.count} 格</small></div>`
   const details =
     hasConditions(id) && quote
@@ -248,8 +262,8 @@ function tradePanel(model) {
     `<div class="mx-action"><div class="sw-line"><b>购买数量</b><div class="mx-step">${pager('amount', m.count, limit)}</div></div>
     ${details}
     ${valueRow('合计', quote ? money(quote.total) : '—', 'mx-total')}
-    <small>先买最低价，同价按上架顺序成交。买入物资绑定，可自用或回收。</small>
-    ${btn('buy', '', reason || '确认购买　× ' + m.count, undefined, !!reason, 'sw-cta')}</div>`
+    <small>${system ? '系统固定价，直接入库。' : '先买最低价，同价按上架顺序成交。'}买入物资绑定，可自用或回收。</small>
+    ${btn('buy', '', reason || (system ? '购买系统补给' : '确认购买') + '　× ' + m.count, undefined, !!reason, 'sw-cta')}</div>`
   )
 }
 
@@ -286,9 +300,9 @@ function ledger(model) {
           expired: r.mailed ? '待收取' : '已退回仓库',
         }
         const content = active
-          ? `<b data-cell="${labels[1]}">${num(r.price)}</b><span data-cell="${labels[2]}">${num(r.listing)}</span><span data-cell="${labels[3]}">${money(r.price - r.fee - r.listing)}</span>
+          ? `<b data-cell="${labels[1]}">${currency(r.price)}</b><span data-cell="${labels[2]}">${currency(r.listing)}</span><span data-cell="${labels[3]}">${money(r.price - r.fee - r.listing)}</span>
           <span data-cell="${labels[4]}">${timeLeft(r, snapshot.now)}</span><span>${btn('cancel', r.order, '撤回', undefined, model.locked, 'sw-btn')}</span>`
-          : `<span data-cell="${labels[1]}">${kinds[r.kind]}</span><span data-cell="${labels[2]}">${num(r.price)}</span><b data-cell="${labels[3]}" class="${r.delta > 0 ? 'sw-mint' : r.delta < 0 ? 'mx-warn' : ''}">${r.delta > 0 ? '+' : ''}${num(r.delta)}</b>
+          : `<span data-cell="${labels[1]}">${kinds[r.kind]}</span><span data-cell="${labels[2]}">${currency(r.price)}</span><b data-cell="${labels[3]}" class="${r.delta > 0 ? 'sw-mint' : r.delta < 0 ? 'mx-warn' : ''}">${r.delta > 0 ? '+' : ''}${num(r.delta)}</b>
           <span data-cell="${labels[4]}">${clock.format(r.at)}</span><small>${note[r.kind]}</small>`
         return `<div class="mx-columns"><div>${byId[r.item] ? picture(r.item) : ''}<span><b>${text(name)}</b><small>#${r.order}${wear(r.item, r.life)}</small></span></div>${content}</div>`
       })
@@ -311,11 +325,11 @@ export function marketPane(model) {
     ? '维护中 · 可撤单'
     : history
       ? '最近 50 条　·　收支按实际入账显示'
-      : '寄售位　' + used + ' / ' + tradeSlots(q)
+      : '寄售位　' + used + ' 个，共 ' + tradeSlots(q) + ' 个'
   const tip = model.locked
     ? '准备或匹配中，仅可浏览'
     : m.snapshot?.paused
-      ? '已暂停新成交。到期退回、货款结算和撤回委托仍可用。'
+      ? '玩家寄售维护中，仍可购买系统补给或撤回委托。'
       : history
         ? '上架费和售出到账分别记账。'
         : m.tab === 'sell'
@@ -331,21 +345,24 @@ export function marketPane(model) {
       ${list ? ledger(model) : page.html + `<aside data-scroll="mx-box-${m.tab}">${panel}</aside>`}
     </div>
   </main>
-  <footer class="sw-rail"><div><button data-lobby="home">返回大厅</button>
-  <button data-lobby="stash">打开仓库</button></div><small>${tip}</small><span class="sw-mono">玩家寄售</span></footer>`
+  <footer class="sw-rail"><div><button data-lobby="back"><kbd>Esc</kbd>　${returnLabel(model.previous)}</button></div><small>${tip}</small><span class="sw-mono">${m.tab === 'buy' ? '交易行' : '玩家寄售'}</span></footer>`
 }
 
 export function marketDialog(model) {
   const { command: cmd, item, terms, lots, listing } = model.market.ticket
-  const label = { list: '确认上架', buy: '确认付款', cancel: '确认撤回' }[cmd.kind]
+  const label = { list: '确认上架', buy: '确认付款', cancel: '确认撤回', supply: '确认补购' }[cmd.kind]
   const detail =
-    cmd.kind === 'list'
-      ? `<p>单价 ${money(cmd.price)}，寄售 ${policy.durationHours} 小时。立即扣除上架费 ${num(terms.listing)}，成交时扣除手续费 ${num(terms.fee)}。上架费不退。</p>
+    cmd.kind === 'supply'
+      ? `<p>系统补给　${money(prices[item])} × ${cmd.quantity} 件</p>
+        <p>入库后绑定，可自用或回收。系统补给不计入玩家寄售记录。</p>
+        ${valueRow('合计付款', money(cmd.total))}`
+    : cmd.kind === 'list'
+      ? `<p>单价 ${money(cmd.price)}，寄售 ${policy.durationHours} 小时。立即扣除上架费 ${currency(terms.listing)}，成交时扣除手续费 ${currency(terms.fee)}。上架费不退。</p>
        ${valueRow('预计净收入', money(terms.net))}`
       : cmd.kind === 'buy'
-        ? `<p>购买 ${lots.length} 件，入库后绑定。${hasConditions(item) ? '实际耐久为 ' + lots.map((o) => o.life + '%').join('、') + '。' : ''}如挂单有变化，将取消本次付款。</p>
+        ? `<p>玩家寄售　购买 ${lots.length} 件，入库后绑定。${hasConditions(item) ? '实际耐久为 ' + lots.map((o) => o.life + '%').join('、') + '。' : ''}如挂单有变化，将取消本次付款。</p>
          ${valueRow('合计付款', money(cmd.total))}`
-        : `<p>物资将退回仓库。仓库满时转入待收取。已支付的 ${num(listing)} 上架费不退。</p>`
+        : `<p>物资将退回仓库。仓库满时转入待收取。已支付的 ${currency(listing)} 上架费不退。</p>`
   return `<div class="sw-modal"><section role="dialog" aria-modal="true" aria-label="${label}">
     <h2>${label}　·　${text(byId[item].name)}</h2>${detail}
     <div class="sw-controls"><button class="sw-btn" data-lobby="cancel">取消</button>

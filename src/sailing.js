@@ -100,7 +100,7 @@ function buildFerry(root, palette) {
       for(const side of [-1,1])B(1.79*s,4.24,z+.4*side,1.19,.65,.074,steel,.029)
     }
     label(cabin,s*2.517,3.392,.34,1.48,.216,'GATE   01','#fcfbf2','#055666',s*pi/2)
-    label(cabin,s*2.185,4.47,-2.91,3.3,.46,'   南湾   /   N 17   ','#f6f2df','#07586a',s*pi/2)
+    label(cabin,s*2.185,4.47,-2.91,3.3,.46,'   南湾   · N 17   ','#f6f2df','#07586a',s*pi/2)
     for(const a of [-.74,.74])tube([s*2.2,4.13,a+3.26],[s*1.09,6.14,3.26],.067,enamel)
   }
   // Wheelhouse with a rake on the forward panes, deck equipment and mast.
@@ -133,7 +133,7 @@ function buildFerry(root, palette) {
   }
   B(0,2.07,-6.17,3.54,.49,.078,marine,.026)
   label(cabin,0,2.09,-6.22,3.31,.42,'南 湾   0 7','#fff6ec',null,pi)
-  label(cabin,0,.49,9.44,3.67,.53,'NANWAN  /  07')
+  label(cabin,0,.49,9.44,3.67,.53,'NANWAN  · 07')
   for(let j=-2;j<=2;j++) B(j*.78,2.94,-6.14,.13,1.38,.14,steel)
   batch(cabin)
   // The vessel is moving relative to the cached sun map. Contact in the

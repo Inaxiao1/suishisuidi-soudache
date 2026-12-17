@@ -1,16 +1,20 @@
+import { heldTier } from './weaponSlots.js'
 import { gameStats, gameDamage, maxGameRange, damageFactor } from './gameStats.js'
 import { rayBlock } from './geometry.js'
 import { STEP } from './timing.js'
+import { shotNoise } from './recoil.js'
 
 const rad = Math.PI / 180
+const pitchLimit = Math.PI / 2 - 0.001
+export const sightPitch = (pitch) => Math.max(-pitchLimit, Math.min(pitchLimit, pitch))
 const clamp = (n) => Math.max(0, Math.min(1, n))
 const running = (p) => clamp(Math.hypot(p.vx || 0, p.vz || 0) / 2.3)
 
 // Only the display shake is scaled by the camera preference. The centre
 // shared with the room is simulation state, independent of frame rate.
 export function aimOffset(p) {
-  if (p.slot || !p.gear?.weapon) return { x: 0, y: 0 }
-  const s = gameStats(p.gear, p.moduleOn)
+  if (p.slot === 1 || !heldTier(p.gear,p.slot)) return { x: 0, y: 0 }
+  const s = gameStats(p.gear, p.moduleOn, p.slot)
   const focus = p.focus || 0,
     aim = p.aim || 0
   const phase = ((p.aimClock || 0) * Math.PI) / 30
@@ -25,32 +29,57 @@ export function aimOffset(p) {
   }
 }
 export function dispersion(p) {
-  if (p.slot || !p.gear?.weapon) return 0
-  const s = gameStats(p.gear, p.moduleOn)
+  if (p.slot === 1 || !heldTier(p.gear,p.slot)) return 0
+  const s = gameStats(p.gear, p.moduleOn, p.slot)
   const idle = s.spread + (s.movingSpread - s.spread) * running(p)
-  return (idle + (s.maxSpread - idle) * clamp(p.kick || 0)) * (1 - clamp(p.aim || 0))
+  return (idle + (s.maxSpread - idle) * clamp(p.bloom || 0)) * (1 - clamp(p.aim || 0))
+}
+// Clients send only a lean intention. Both sides move the eye by the same
+// bounded amount and check the path from the head before releasing a trace.
+export function sightOrigin(p, solids, yaw = p.yaw) {
+  const eye = { x: p.x, y: p.y + p.height, z: p.z }
+  const amount = Math.min(0.32, Math.abs(p.roll || 0) * 2.15)
+  if (amount < 0.0001) return eye
+  const side = Math.sign(p.roll)
+  const dir = { x: -side * Math.cos(yaw), y: 0, z: side * Math.sin(yaw) }
+  const gap = rayBlock(eye, dir, solids, amount + 0.06, undefined, false)
+  const step = Math.max(0, gap - 0.06)
+  eye.x += step * dir.x
+  eye.z += step * dir.z
+  return eye
 }
 // A spread sample is part of the game event, never a client-provided result.
 export function gameDirection(p, pose, ordinal) {
   const offset = aimOffset(p)
-  const phase = ordinal * 2.39996323
-  const scatter = rad * dispersion(p) * Math.sqrt(((ordinal * 53) % 97) / 97)
-  const pitch = pose.pitch + offset.y + Math.sin(phase) * scatter
-  const yaw = pose.yaw + offset.x + Math.cos(phase) * scatter
-  const c = Math.cos(pitch)
-  return { x: -Math.sin(yaw) * c, z: -Math.cos(yaw) * c, y: Math.sin(pitch) }
+  const pitch = sightPitch(pose.pitch + offset.y)
+  const yaw = pose.yaw + offset.x
+  const c = Math.cos(pitch), s = Math.sin(pitch)
+  const u = Math.sin(yaw), v = Math.cos(yaw)
+  const angle = dispersion(p)
+  if (!angle) return { x: -u * c, z: -v * c, y: s }
+  // Uniform area in a disk perpendicular to the sight line, including on
+  // steep slopes. Two independent lanes avoid a repeated spiral pattern.
+  const phase = shotNoise(p.shotKey, ordinal, 0) * Math.PI * 2
+  const radius = Math.tan(rad * angle) * Math.sqrt(shotNoise(p.shotKey, ordinal, 1))
+  const right = radius * Math.cos(phase), up = radius * Math.sin(phase)
+  const length = Math.sqrt(1 + radius * radius)
+  return {
+    x: (-u * (c - s * up) + v * right) / length,
+    z: (-v * (c - s * up) - u * right) / length,
+    y: (s + c * up) / length,
+  }
 }
 export function createTrace(p, origin, pose, solids, ordinal, radius = maxGameRange) {
   const dir = gameDirection(p, pose, ordinal)
-  const limit = Math.min(radius, p.slot ? 2.3 : maxGameRange)
-  const stats = p.slot ? null : gameStats(p.gear, p.moduleOn)
+  const limit = Math.min(radius, p.slot === 1 ? 2.3 : maxGameRange)
+  const stats = p.slot === 1 ? null : gameStats(p.gear, p.moduleOn, p.slot)
   return {
     from: p,
     origin: { x: origin.x, y: origin.y, z: origin.z },
     dir,
     stats,
     limit,
-    wall: rayBlock(origin, dir, solids, limit),
+    wall: rayBlock(origin, dir, solids, limit, undefined, p.slot !== 1),
     distance: 0,
   }
 }

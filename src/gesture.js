@@ -1,4 +1,6 @@
-import { advanceInspection, INSPECTION } from './action.js'
+import { inspectionEvents, clipLength, heldDesign } from './weaponPerformance.js'
+import { meleeCamera } from './meleeMotion.js'
+import { sample, advanceInspection, INSPECTION, SWING_SECONDS } from './action.js'
 import { ramp, track, reloadMotion } from './reload.js'
 
 // Only the movement tick can emit a sound. Repainting the same pose, pausing
@@ -11,10 +13,39 @@ const sleeve = [
   [4.218, 0.46, -0.25],
   [4.46, 0.26, -0.34],
 ]
+// Times after the first report on the two manual-action recordings.
+// The fixed tick emits each sound once. The render sampler can seek the
+// same mechanism freely without replaying it or altering ammunition.
+const cycleKeys = {
+  bolt: [[.392,22,.48,.26],[.792,23,.4,.19]],
+  pump: [[.343,20,.52,-.12],[.531,21,.49,-.17]],
+}
+function mechanism(p, now) {
+  if (p.lastShot <= 0 || now - p.lastShot > 1.12 || p.slot !== p.shotSlot ||
+      p.reload || p.heal || p.switching || p.inspectWeight || p.traversal) return
+  const id = heldDesign(p.gear,p.slot)
+  if (p.shotDesign!==id) return
+  if (id===16 || id===19) return 'pump'
+  if (id>=8 && id<=10) return 'bolt'
+}
+export function mechanismSound(p, now, dt, emit) {
+  const cues=cycleKeys[mechanism(p,now)]
+  if (!cues) return
+  const elapsed=now-p.lastShot
+  for(const [at,index,level,pan] of cues)
+    if(elapsed-dt+1e-9<at && elapsed+1e-9>=at)emit(14+index,level,pan)
+}
 export function inspectionSound(before, p, emit) {
   if (!(before > 0 && p.inspecting > 0)) return
-  for (const [at, gain, pan] of sleeve)
-    if (INSPECTION - before < at && p.inspectAge >= at) emit('cloth', gain, pan)
+  const cues = inspectionEvents[p.inspectKind]
+  const from = clipLength(p.inspectKind) - before
+  if (cues) {
+    for (const [at, sample, gain, pan] of cues)
+      if (from + 1e-9 < at && p.inspectAge + 1e-9 >= at) emit(14 + sample, gain, pan)
+  } else {
+    for (const [at, gain, pan] of sleeve)
+      if (from + 1e-9 < at && p.inspectAge + 1e-9 >= at) emit('cloth', gain, pan)
+  }
 }
 
 // The gaze trails the shoulder, taking a softer, shorter path. Long keys
@@ -49,9 +80,11 @@ export function createGestureSampler() {
   return (p, time, fraction, strideRate, scale) => {
     const q = { ...p }
     if (fraction > 0) {
+      if (p.shots?.length) sample(q, time + fraction, false)
       if (p.inspecting || p.inspectWeight) advanceInspection(q, fraction)
       if (p.reload && p.reloadTime) q.reload = Math.max(0, p.reload - fraction / p.reloadTime)
       if (p.switching > 0) q.switching = Math.max(0, p.switching - fraction / 0.34)
+      if (p.swing > 0) q.swing = Math.max(0, p.swing - fraction / SWING_SECONDS)
       q.phase += strideRate * fraction
     }
     q.bob *= scale
@@ -60,6 +93,7 @@ export function createGestureSampler() {
     q.swayX *= scale
     q.swayY *= scale
     q.viewTime = time + fraction
+    q.mechanism = mechanism(q,q.viewTime)
     if (!q.inspecting && q.inspectRelease) {
       // Preserve the original interruption/input gate in the simulation.
       q.inspectWeight = q.inspectRelease * ramp(q.inspectWeight, 0, q.inspectRelease)
@@ -72,7 +106,7 @@ export function createGestureSampler() {
       stow.reload = q.reload
       stow.reloadEmpty = q.reloadEmpty
       stow.reloadTime = q.reloadTime
-    } else if (q.switching > 0.5 && !q.slot && stow.owner === p) {
+    } else if (q.switching > 0.5 && q.slot !== 1 && stow.owner === p) {
       q.reloadBlend = ramp(q.switching, 0.56, 1)
       q.reload = stow.reload
       q.reloadEmpty = stow.reloadEmpty
@@ -98,10 +132,17 @@ export function createGestureSampler() {
     const inhale = Math.sin(1.69 * t) + 0.18 * Math.sin(3.38 * t - 0.54)
     q.drift = scale * shift
     q.breath = scale * inhale
+    const step = q.phase
+    if (q.slot === 1) {
+      const run = q.bob * q.sprint
+      meleeCamera(1 - (q.swing || 0), look)
+      impact[0] += scale * look[0] + 0.0026 * run * Math.sin(step * 2 - 0.64)
+      impact[1] += scale * look[1] + 0.0032 * run * Math.sin(step - 0.18)
+      impact[2] += scale * look[2] + 0.006 * run * Math.cos(step - 0.41)
+    }
     if (!weight) return q
     const shoulder = Math.cos(1.69 * t - 0.38)
     const sway = weight * (0.72 + 0.28 * inspecting)
-    const step = q.phase
     const stride = Math.cos(step - 0.18) * q.bob
     const fall = Math.sin(2 * step - 0.64) * q.bob
     body.x =
@@ -122,7 +163,16 @@ export function createGestureSampler() {
     body.reach = inspecting * q.inspectTurn
     q.shoulder = body
 
-    track(gaze, q.inspectAge || 0, look)
+    const age = q.inspectAge || 0
+    track(gaze, age * INSPECTION / clipLength(q.inspectKind), look)
+    const events = inspectionEvents[q.inspectKind]
+    if (events) for (const [at,, gain, pan] of events) {
+      const dt = age - at - 0.052
+      if (dt < 0 || dt > .26) continue
+      const force = gain * Math.exp(-16 * dt) * Math.sin(48 * dt)
+      look[0] += .0075 * force
+      look[2] += .02 * pan * force
+    }
     impact[0] += scale * (inspecting * look[0] + sway * 0.0037 * Math.sin(1.69 * t - 0.4))
     impact[1] += scale * (inspecting * look[1] + sway * 0.0035 * Math.sin(1.29 * t + 0.38))
     impact[2] += scale * (inspecting * look[2] + sway * 0.003 * shift)

@@ -1,5 +1,6 @@
 import { archiveShafts, atrium } from '../../blueprints.js'
-import { socketsFor, localFinds, fieldFinds } from '../../stowage.js'
+import { localFinds, fieldFinds, serviceCase } from '../../stowage.js'
+import { roomAllocator } from '../../roomPlans.js'
 import { lookouts } from '../../gorge.js'
 import { courtyardCases } from '../../market.js'
 import { pierCargo } from '../../coast.js'
@@ -44,14 +45,7 @@ export const entries = [
   { x: 146, z: 34, yaw: 0.18, name: '东区栈场', note: '近装配厂' },
   ...outerEntries,
 ]
-export const outlets = [
-  { id: 'A', x: -165, z: -130, name: '西峡公路' },
-  { id: 'B', x: 165, z: 112, name: '东岸货闸' },
-  { id: 'C', x: 163, z: -129, name: '坝顶接驳', mode: 'pass' },
-  { id: 'D', x: -155, z: 136, name: '南线列车' },
-  { id: 'E', x: 0, z: 75.8, base: depth, name: '地下升降台', mode: 'power' },
-  ...outerExits,
-]
+export const outlets = outerExits
 // Each pair shares a second-floor bridge. Two stairs inside each anchor building.
 export const blocks = [
   // x z width depth code title storeys use colour roof
@@ -96,7 +90,7 @@ export const links = [
 ]
 export const districts = [
   [-112, -143, '西峡泵站'],
-  [0, -144, '溢洪枢纽'],
+  [0, -144, '水务行政中心'],
   [111, -143, '水质研究区'],
   [-115, -45, '西岸医疗区'],
   [0, -45, '中央厂区'],
@@ -110,13 +104,18 @@ export function sector(x, z, y = 0) {
     return Math.abs(x) < 15 ? 'B1 水文档案库' : x < 0 ? 'B1 总署西梯' : 'B1 档案东梯'
   if (y < -1 && Math.abs(x) < 16 && z > -81 && z < -73) return 'B1 增压泵房'
   if (y < -1 && Math.abs(x + 24) < 16 && z > 5 && z < 17) return 'B1 通信机房'
-  if (y < -1) return z < -48 ? 'B1 北线引水廊' : z > 60 ? 'B1 南线升降厅' : 'B1 检修环廊'
+  if (y < -1 && z > 91) return z >= 177 ? 'B1 南界升降台' : 'B1 排洪检修支线'
+  if (y < -1) return z < -48 ? 'B1 北线引水廊' : z > 60 ? 'B1 南线换乘厅' : 'B1 检修环廊'
   if (x >= -171 && x < -141 && z > -91 && z < -73) return '西闸 · 绞车房'
   if (x >= -171 && x < -154 && z >= -73 && z <= -49 && y > 1) return '西闸 · 启闭机廊'
   if (x > -32 && x < -10 && z >= -92 && z < -74) return '泄洪渠 · 水位广场'
   if (x > 139 && x < 166 && z >= -93 && z < -73) return '东闸 · 取样站'
   if (x > -52 && x < -9 && z > -150 && z < -133) return y > 2 ? '总署 · 北露台' : '总署 · 吊装廊'
-  if (x > -8 && x < 9 && z > -130 && z < -125 && y > 7) return '总署 · 钟楼天桥'
+  if (x >= -8 && x <= 9 && z >= -133 && z <= -107) {
+    if (y >= level * 3 - 0.2) return '行政中心 · 屋面'
+    if (y > 7) return z < -125 ? '行政中心 · 3F 钟楼北廊' : '行政中心 · 3F 董事会议室'
+    return y > 3 ? '行政中心 · 2F 联合办公区' : '行政中心 · 1F 接待大厅'
+  }
   for (const [a, b, w, d, , name, n] of blocks)
     if (Math.abs(a - x) < w / 2 && Math.abs(b - z) < d / 2)
       return (
@@ -131,19 +130,19 @@ export function sector(x, z, y = 0) {
 }
 const yard = [
   ['yard.south-supply', -3.05, 26.22, '补给箱'],
-  ['yard.east-tools', 9, 17.95, '工具箱'],
+  ['yard.east-tools', -9.16, 15.8, '工具箱'],
   ['yard.transfer-panel', -16, 9, '配电柜'],
   ['yard.transfer-med', -24, 15, '医疗箱'],
-  ['yard.west-supply', -31, 28, '补给箱'],
+  ['yard.west-supply', -19.97, 5.13, '补给箱'],
   ['yard.west-safe', -36, 0, '保险箱'],
-  ['yard.west-equipment', -12, -14, '设备箱'],
-  ['yard.pipe-supply', 9, -8, '补给箱'],
-  ['yard.tank-med', 29, 10.4, '医疗箱'],
-  ['yard.tank-equipment', 35, -6, '设备箱'],
+  ['yard.west-equipment', -30.81, -13.55, '设备箱'],
+  ['yard.pipe-supply', -38.82, -2.64, '补给箱'],
+  ['yard.tank-med', 31.44, -18.68, '医疗箱'],
+  ['yard.tank-equipment', 32.71, -31.45, '设备箱'],
   ['yard.control-safe', 22, -27, '保险箱'],
   ['yard.north-panel', 4, -31, '配电柜'],
-  ['yard.north-safe', -17, -31, '保险箱'],
-  ['yard.west-tools', -25, -11, '工具箱'],
+  ['yard.north-safe', -20.87, 16.84, '保险箱'],
+  ['yard.west-tools', -37.14, -13.55, '工具箱'],
   ['yard.south-tools', 18, 32, '工具箱'],
   ['yard.pipe-equipment', 1, 7.7, '设备箱'],
   ['yard.gallery-equipment', -4, -2.96, '设备箱', 6.86],
@@ -153,6 +152,13 @@ const yard = [
 // The iteration order is part of the seed contract. Authored slots retain their
 // names if moved. Fixed survey sockets use the site coordinates, never an ordinal.
 const additional = []
+const allocate = roomAllocator(blocks)
+const furnishings = new Map()
+function roomCase(id, building, floor, name, bonus) {
+  const { x, z, room, reverse } = allocate(building, floor, name)
+  furnishings.set(id, { room, reverse })
+  cache(x, z, name, floor * level, bonus, id)
+}
 export const patrolRoutes = []
 function cache(x, z, type, y = 0, bonus, id = `field.${x}:${z}:${y}`) {
   additional.push([id, x, z, type, y, bonus])
@@ -168,14 +174,13 @@ const types = {
 }
 const vaults = ['01', '03', '21', '31', '51', '61', '71', '72', '74', '76', '77', '80', '82']
 for (const [x, z, w, d, id, , n, use, , roof] of blocks) {
-  const [ground, store, gallery, upper, top] = socketsFor(id)
-  const place = (socket, [u, v], name, f = 0, bonus) =>
-    cache(x + u, z + v, name, f * level, bonus, `block.${id}.${socket}`)
-  place('ground', ground, types[use], 0, ['12', '24', '32', '42', '62'].includes(id) ? 'pass' : undefined)
-  place('store', store, use === 'ward' ? '医疗箱' : use === 'home' || id === '77' ? '随行包' : '补给箱')
-  place('gallery', gallery, vaults.includes(id) ? '保险箱' : types[use], 1)
-  if (n === 3) place('upper', upper, ['01', '31'].includes(id) ? '机密箱' : '保险箱', 2)
-  if (roof) place('top', top, '设备箱', n)
+  const place = (socket, name, f = 0, bonus) => roomCase(`block.${id}.${socket}`, id, f, name, bonus)
+  place('ground', types[use], 0, ['12', '24', '32', '42', '62'].includes(id) ? 'pass' : undefined)
+  place('store', use === 'ward' ? '医疗箱' : use === 'home' || id === '77' ? '随行包' : '补给箱')
+  place('gallery', vaults.includes(id) ? '保险箱' : types[use], 1)
+  if (n === 3) place('upper', ['01', '31'].includes(id) ? '机密箱' : '保险箱', 2)
+  // Preserve saved socket IDs when relocating rooftop equipment to the top storey.
+  if (roof) place('top', '设备箱', n - 1)
   if (vaults.includes(id) || ['12', '33', '41'].includes(id)) {
     const well = atrium(id, 1)
     patrolRoutes.push(
@@ -195,35 +200,37 @@ for (const [x, z, w, d, id, , n, use, , roof] of blocks) {
     )
   }
 }
-for (const [x, z, t] of [
-  [-153, 50, '医疗箱'],
-  [146, 28, '补给箱'],
-  [-123, 38, '工具箱'],
-  [118, 41, '补给箱'],
-  [0, 70, '医疗箱'],
-  [-159, 117, '补给箱'],
-  [-69, 133, '配电柜'],
-  [64, 123, '医疗箱'],
-  [152, 128, '工具箱'],
-  [-42, 71, '补给箱'],
-  [-156, -85, '补给箱'],
-  [155, -86, '工具箱'],
-  [-50, -104, '设备箱'],
-  [49, -106, '医疗箱'],
-  [-121, -63, '补给箱'],
-  [6, -63, '工具箱'],
-  [109, -63, '医疗箱'],
-  [-60, -35, '工具箱'],
-  [57, -25, '补给箱'],
-  [0, -120, '设备箱'],
-  [0, 101, '补给箱'],
-  [-143, -6, '医疗箱'],
-  [142, -6, '工具箱'],
+// Move the former street and footbridge caches into the premises they serve.
+// The key encodes the original socket and remains stable for saves and tasks.
+for (const [key, block, floor, type] of [
+  ['-153:50:0', '22', 1, '医疗箱'],
+  ['146:28:0', '34', 0, '补给箱'],
+  ['-123:38:0', '24', 0, '工具箱'],
+  ['118:41:0', '32', 0, '补给箱'],
+  ['0:70:0', '51', 0, '医疗箱'],
+  ['-159:117:0', '41', 0, '补给箱'],
+  ['-69:133:0', '42', 1, '配电柜'],
+  ['64:123:0', '61', 0, '医疗箱'],
+  ['152:128:0', '62', 1, '工具箱'],
+  ['-42:71:0', '51', 1, '补给箱'],
+  ['-156:-85:0', '11', 0, '补给箱'],
+  ['155:-86:0', '06', 0, '工具箱'],
+  ['-50:-104:0', '01', 1, '设备箱'],
+  ['49:-106:0', '03', 0, '医疗箱'],
+  ['-121:-63:0', '12', 0, '补给箱'],
+  ['6:-63:0', '05', 1, '工具箱'],
+  ['109:-63:0', '05', 0, '医疗箱'],
+  ['-60:-35:0', '23', 0, '工具箱'],
+  ['57:-25:0', '31', 0, '补给箱'],
+  ['0:-113.85:4.2', '02A', 1, '设备箱'],
+  ['0:107.15:4.2', '52', 1, '补给箱'],
+  ['-141.68:-6:4.2', '22', 1, '医疗箱'],
+  ['143.32:-6:4.2', '33', 1, '工具箱'],
 ]) {
-  const eastWest = z === -120 || z === 101,
-    northSouth = z === -6
-  // Stage supplies against the bridge rails, leaving a continuous central lane.
-  cache(x + (northSouth ? 1.32 : 0), z + (eastWest ? 6.15 : 0), t, eastWest || northSouth ? level : 0)
+  if (block === '02A') {
+    furnishings.set('field.' + key, { room: 'office', reverse: true })
+    cache(7.62, -107.95, type, level, undefined, 'field.' + key)
+  } else roomCase('field.' + key, block, floor, type)
 }
 for (const [x, z, t] of [
   [-80, -56, '设备箱'],
@@ -312,14 +319,16 @@ for (const [i, [x, z, , id, use, , kind]] of sites.entries()) {
     ...annex(i, 1).point(dir * 5, -7),
     ['bus', 'village'].includes(kind) ? '行李箱' : '补给箱',
   )
-  cache(x - dir * 53, z + 12, '配电柜')
-  cache(
-    x + dir * 53,
-    z + 12,
+  const floor = i % 3 === 0 ? 2 : 1
+  roomCase(`field.${x - dir * 53}:${z + 12}:0`, id, 0, '配电柜')
+  roomCase(
+    `field.${x + dir * 53}:${z + 12}:0`,
+    id,
+    1,
     ['radio', 'wind'].includes(kind) ? '数据终端' : use === 'shop' ? '工具箱' : '医疗箱',
   )
-  cache(x - 9, z + 47, '补给箱')
-  cache(x + 48 * dir, z - 52, i % 4 === 1 ? '机密箱' : '设备箱')
+  roomCase(`field.${x - 9}:${z + 47}:0`, id, 0, '补给箱')
+  roomCase(`field.${x + 48 * dir}:${z - 52}:0`, id, floor, i % 4 === 1 ? '机密箱' : '设备箱')
   patrolRoutes.push([
     [x - dir * 33, z - 13],
     [x - dir * 17, z - 29],
@@ -332,12 +341,20 @@ for (const [i, [x, z, , id, use, , kind]] of sites.entries()) {
     [x + dir * 54, z - 23],
   ])
 }
-for (const p of localFinds) cache(...p)
-for (const [x, z] of fieldFinds) cache(x, z, '勘测包')
+for (const [x, z, type, base] of localFinds) {
+  const building = blocks.find(([a, b, w, d]) => Math.abs(a - x) < w / 2 && Math.abs(b - z) < d / 2)
+  if (building) roomCase(`field.${x}:${z}:${base}`, building[4], Math.round(base / level), type)
+  else cache(x, z, type, base)
+}
+for (const [x, z, socket] of fieldFinds) cache(x, z, '勘测包', 0, undefined, socket)
 for (const p of courtyardCases) cache(...p)
 for (const [i, [x, z]] of services.entries()) {
-  cache(x - 6, z - 6, i % 4 === 0 ? '医疗箱' : i % 4 === 1 ? '设备箱' : '工具箱')
-  cache(x + 7, z + 6, '补给箱')
+  const kinds = ['医疗箱', '设备箱', '工具箱', '工具箱']
+  for (const slot of [0, 1]) {
+    const key = slot ? `field.${x + 7}:${z + 6}:0` : `field.${x - 6}:${z - 6}:0`
+    cache(...serviceCase(services[i], slot), slot ? '补给箱' : kinds[i % 4], 0, undefined, key)
+    furnishings.set(key, { room: 'service', reverse: services[i][4] === 2 })
+  }
   if (i % 2 === 0)
     patrolRoutes.push([
       [x + 5, z - 9],
@@ -371,7 +388,8 @@ const halls = [
   [27, -25, 19, 15, '04', '控制中心'],
   [-34, -6, 12, 17, '02', '变电所'],
 ]
-const buildings = [...halls, ...blocks]
+export const administration = [0.5, -120, 17, 26, '02A', '水务行政中心', 3, 'office', 'mint', true]
+const buildings = [...halls, ...blocks, administration]
 export function zone(x, z, y = 0) {
   if (y < -0.8 || Math.abs(x) > 46 || Math.abs(z) > 42) return sector(x, z, y)
   if (y > 3) return '高架栈道'
@@ -421,15 +439,19 @@ const readers = {
   81: 'block.81.store',
   82: 'block.82.ground',
 }
+// These follow the existing sockets so legacy quest and manifest indices stay stable.
+cache(-5.95, -128.7, '行李箱', 0, undefined, 'admin.reception')
+cache(3.72, -121.3, '数据终端', 4.2, undefined, 'admin.accounts')
+cache(3.7, -117.2, '档案匣', 8.4, undefined, 'admin.boardroom')
 const sockets = [...yard, ...additional]
 export const extraPoints = additional.map(([, ...point]) => point)
 export const spillway = {
   id: 'spillway-17',
-  version: 1,
+  version: 8,
   geometry: {
-    boxes: 33892,
-    steps: 127,
-    sha256: '8c4ecbd92b602d38fea226931103d2dce8c822384753d5dd5b0c455ae94f0670',
+    boxes: 38527,
+    steps: 129,
+    sha256: '0345fe07cdc1add2b7e1411bc296516f2ef592e19954da8598b4552a86c5a42d',
   },
   bounds,
   perimeter,
@@ -444,7 +466,20 @@ export const spillway = {
   shafts,
   relays,
   districts,
-  containers: sockets.map(([id, x, z, name, base = 0, bonus]) => ({ id, x, z, name, base, bonus })),
+  containers: sockets.map(([id, x, z, name, base = 0, bonus]) => {
+    const c = { id, x, z, name, base, bonus }
+    if (furnishings.has(id)) Object.assign(c, furnishings.get(id))
+    else if (id.startsWith('annex.')) c.room = 'annex'
+    else if (id.startsWith('admin.') || (Math.abs(x) < 8 && z < -107 && z > -133 && base >= 0))
+      c.room = 'office'
+    else if (
+      id.startsWith('yard.') &&
+      halls.some(([a, b, w, d]) => Math.abs(a - x) < w / 2 && Math.abs(b - z) < d / 2)
+    )
+      c.room = 'depot'
+    else if (base < 0) c.room = 'vault'
+    return c
+  }),
   points: [...yard.map(([, ...point]) => point), ...extraPoints],
   guaranteed: yard.map(([id]) => id),
   quest: { pass: 'yard.transfer-panel', core: 'yard.control-safe' },

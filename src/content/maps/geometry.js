@@ -1,5 +1,7 @@
+import { caseBounds } from './furnishing.js'
+
 const dimensions = ['x', 'z', 'y', 'w', 'd', 'h', 'left', 'right', 'top', 'bottom', 'kind']
-const flags = new Set(['water', 'ground', 'deck', 'stairs', 'slope', 'boundary'])
+const flags = new Set(['water', 'basin', 'pane', 'ground', 'deck', 'stairs', 'slope', 'boundary'])
 const stairFields = ['x', 'z', 'y', 'dir', 'length', 'width', 'rise']
 function check(ok, message) {
   if (!ok) throw new Error(message)
@@ -13,7 +15,7 @@ export function validateGeometry(snapshot, map) {
   check(Object.keys(snapshot).length === 4, '碰撞快照存在额外字段')
   check(Array.isArray(boxes) && boxes.length === map.geometry.boxes, `应有 ${map.geometry.boxes} 个碰撞盒`)
   check(Array.isArray(steps) && steps.length === map.geometry.steps, `应有 ${map.geometry.steps} 段楼梯`)
-  const sockets = new Set(map.containers.map((c) => [c.x, c.z, c.base].join(':')))
+  const sockets = new Map(map.containers.map((c) => [c.id, caseBounds(c)]))
   for (const [i, b] of boxes.entries()) {
     const valid =
       dimensions.every((k) => Number.isFinite(b[k])) &&
@@ -29,14 +31,18 @@ export function validateGeometry(snapshot, map) {
       Math.abs(b.bottom - b.z - b.d / 2) < 1e-7
     check(valid, `碰撞盒 ${i} 的位置或范围无效`)
     for (const key of Object.keys(b)) {
-      if (dimensions.includes(key)) continue
+      if (dimensions.includes(key) || key === 'socket') continue
       const allowed = flags.has(key)
         ? typeof b[key] === 'boolean'
         : key === 'verge' && ['sign', 'rail', 'wire'].includes(b[key])
       check(allowed, `碰撞盒 ${i} 的字段 ${key} 无效`)
     }
-    if (b.w === 1.32 && b.d === 0.69 && b.h === 0.56)
-      check(sockets.delete([b.x, b.z, b.y].join(':')), `碰撞盒 ${i} 对应的物资箱位置重复或未知`)
+    if (Object.hasOwn(b, 'socket')) {
+      const expected = sockets.get(b.socket)
+      const actual = [b.x, b.z, b.w, b.d, b.h, b.y, b.kind]
+      check(expected && actual.every((v, j) => v === expected[j]), `碰撞盒 ${i} 对应的物资箱位置或尺寸错误`)
+      sockets.delete(b.socket)
+    }
   }
   check(sockets.size === 0, `缺少 ${sockets.size} 个物资箱碰撞体`)
   for (const [i, s] of steps.entries()) {

@@ -2,10 +2,9 @@
    Keep the container column stationary when equipment or value changes. */
 #ops[data-fitting]:is(.sw-lobby, .screen-loadout) {
   --fu: min(0.78125vw, 1.38888889vh);
-  --green: #46e4af;
+  --green: var(--ui-accent);
   --edge: 1px solid #b1c0cf4d;
   --hair: 1px solid #d3dcea38;
-  --glass: linear-gradient(105deg, #595e6980, #40434e75);
   --fg: #e0e4e7;
   font:
     500 var(--fu) / 1.24 'PingFang SC',
@@ -142,31 +141,6 @@
   object-fit: contain;
   display: block;
 }
-.ft-coin {
-  display: inline-block;
-  width: 1em;
-  height: 1em;
-  border: 1px solid #bcbec5;
-  border-radius: 50%;
-  background: radial-gradient(ellipse at 30% 30%, #f1f0e8 0%, #aaaeb4 36%, #62666a 70%, #d5d1cf);
-  box-shadow:
-    inset 0 0 0 1px #5b5f6b78,
-    0 0.1em 0.24em #030910;
-  vertical-align: middle;
-  transform: rotate(30deg) scaleX(0.9);
-  margin-right: 0.38em;
-  flex: none;
-}
-.ft-coin:before {
-  content: '';
-  display: block;
-  border-left: 1px solid #737884;
-  border-right: 1px solid #e2e4ea;
-  height: 72%;
-  width: 16%;
-  margin: 14% auto;
-  transform: skew(-20deg);
-}
 .ft-orbit {
   position: absolute;
   inset: -35vh -45vw;
@@ -200,7 +174,7 @@
   display: flex;
   align-items: center;
   gap: 0.4em;
-  color: #d2d8de;
+  color: var(--ui-funds);
 }
 .ft-bank strong {
   font-size: 1.12em;
@@ -251,7 +225,7 @@
 #ops[data-fitting] .ft-plans button:hover:not(:disabled) {
   border-color: #e4e8ecae;
   color: #f1f4f5;
-  background: var(--glass);
+  background: var(--ui-selected);
 }
 #ops[data-fitting] .ft-plans .ft-empty-plan span {
   opacity: 0.65;
@@ -413,8 +387,9 @@
 #ops[data-fitting] .ft-grid .ft-tile {
   z-index: 1;
   cursor: grab;
-  background: linear-gradient(118deg, #1a2227, color-mix(in srgb, var(--shade) 16%, #17191d));
-  border-color: #adb5bc4d;
+  --tone: var(--shade);
+  background: var(--loot-surface);
+  border-color: var(--quality-edge);
 }
 #ops[data-fitting] .ft-grid .ft-tile:disabled {
   opacity: 1;
@@ -458,10 +433,10 @@
   font-size: 1.15em;
 }
 .ft-grid.drop {
-  outline: 1px solid #5ec8a9;
+  outline: 1px solid var(--ui-accent);
 }
 #ops[data-fitting] .ft-grid button.drop {
-  background: #55877ec9;
+  background: #557887c9;
 }
 .ft-pair {
   display: flex;
@@ -580,8 +555,7 @@
 #ops[data-fitting] .ft-slot:is(:hover, :focus-within) .ft-quick-edit {
   opacity: 1;
 }
-.ft-order,
-.ft-choice-actions {
+.ft-order {
   position: absolute;
   right: 5.85em;
   bottom: 7em;
@@ -591,7 +565,6 @@
   gap: 0.92em;
 }
 #ops[data-fitting] .ft-order button,
-#ops[data-fitting] .ft-choice-actions button,
 #ops[data-fitting] .ft-actions button {
   border: 1px solid #d8e0e264;
   background: linear-gradient(112deg, #1017209c, #11172078);
@@ -600,16 +573,16 @@
   font-weight: 580;
 }
 #ops[data-fitting] .ft-page button.ft-accent {
-  color: #4febbb;
-  background: linear-gradient(#091415ba, #0a1d1aa1);
-  border: 1px solid #43e9ae87;
-  border-bottom-color: #56f5c7;
+  color: var(--ui-accent);
+  background: linear-gradient(#091415ba, #061832a1);
+  border: 1px solid #43b6e987;
+  border-bottom-color: var(--ui-accent);
   font-weight: 680;
-  box-shadow: inset 0 -0.26em 1.15em #1ad89f16;
+  box-shadow: inset 0 -0.26em 1.15em #1a9dd816;
 }
 #ops[data-fitting] .ft-page button.ft-accent:hover:not(:disabled) {
-  background: #154637cb;
-  border-color: #7ff7c9;
+  background: #153746cb;
+  border-color: var(--ui-accent);
 }
 .ft-accent span {
   font:
@@ -651,6 +624,7 @@
   background: #bbbfc493;
   border: 0;
   box-shadow: none;
+  text-shadow: none;
   border-radius: 0;
   font: 600 0.88em/1.6 monospace;
 }
@@ -709,7 +683,7 @@
 }
 #ops[data-fitting] .ft-products button[aria-pressed='true'] {
   border-color: #f0f2f3;
-  background: linear-gradient(110deg, #7986956e, #6776862b);
+  background: var(--ui-selected);
 }
 .ft-products button:before,
 .ft-products button:after {
@@ -859,10 +833,10 @@
   position: absolute;
   display: flex;
   align-items: stretch;
-  top: 3.5em;
-  height: 3.35em;
-  left: 5.9em;
-  width: 74.6em;
+  top: 7.65em;
+  height: 3.65em;
+  left: 5.8em;
+  width: 81.5em;
   gap: 0.2em;
 }
 .ft-categories kbd {
@@ -872,21 +846,22 @@
   color: #1c2226;
   border: 0;
   padding: 0 0.45em;
-  margin-right: 1.2em;
-  font-size: 0.89em;
+  text-shadow: none;
+  font-size: 1.02em;
 }
 #ops[data-fitting] .ft-categories button {
   flex: 1;
-  font-size: 1.08em;
+  font-size: 1.19em;
+  white-space: nowrap;
   border-bottom: 1px solid #f2f3f658;
 }
 #ops[data-fitting] .ft-categories button[aria-pressed='true'] {
-  background: linear-gradient(transparent, #7cdfc132);
-  border-bottom: 2px solid #5af0bd;
+  background: var(--ui-tab);
+  border-bottom: 2px solid var(--ui-accent);
 }
 .ft-presets {
   position: absolute;
-  top: 10.4em;
+  top: 12.9em;
   right: 5.85em;
   width: 19.9em;
 }
@@ -918,32 +893,25 @@
   border: 1px solid transparent;
 }
 #ops[data-fitting] .ft-presets > div button[aria-pressed='true'] {
-  border-color: white;
+  background: var(--ui-selected);
+  border-color: var(--ui-accent);
 }
 .ft-presets button .kt-art {
   display: flex;
   width: 86%;
   height: 70%;
 }
-.ft-choice-actions {
-  bottom: 7.8em;
-}
 .ft-hint {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 0.75em);
   font-size: 1.14em;
-  text-align: center;
   letter-spacing: 0.04em;
   color: #d5d8df;
+  text-shadow: 0 1px 4px #000;
 }
 .ft-choice-actions .ft-hint:empty {
   display: none;
-}
-#ops[data-fitting] .ft-choice-actions button.ft-select-life {
-  position: absolute;
-  right: calc(100% + 0.8em);
-  bottom: 0.33em;
-  width: 3.35em;
-  height: 2.6em;
-  gap: 0.2em;
 }
 .ft-mask {
   position: absolute;
@@ -1060,7 +1028,7 @@
 .ft-goods {
   width: 6.5em;
   height: 6.5em;
-  background: linear-gradient(130deg, #03080c8c, color-mix(in srgb, var(--tone) 12%, #060b11b5));
+  background: var(--loot-surface);
   border: 1px solid #8c949a66;
   display: grid;
   place-items: center;
@@ -1153,7 +1121,8 @@
   padding: 0 2.9em 0 1.54em;
 }
 .ft-grade-row[data-selected='true'] {
-  border-color: #eee;
+  background: var(--ui-selected);
+  border-color: var(--ui-accent);
 }
 .ft-grade-row > span {
   font-size: 1.23em;
@@ -1204,7 +1173,7 @@
 }
 #ops[data-fitting] .ft-save-list button[aria-pressed='true'] {
   border-color: #dedfe4;
-  background: var(--glass);
+  background: var(--ui-selected);
 }
 .ft-save-list button span,
 .ft-save-list button small {
@@ -1310,7 +1279,7 @@
 #ops[data-fitting] .ft-grid .ft-cell.drop,
 #ops[data-fitting] .ft-grid .ft-cell:hover:not(:disabled) {
   border-color: var(--green);
-  background: #459d7b2b;
+  background: #45829d2b;
 }
 #ops[data-fitting] .ft-grid .ft-tile:hover:not(:disabled) {
   border-color: #eee;
@@ -1337,9 +1306,7 @@
   height: 1.12em;
   width: 1.12em;
 }
-#ops[data-fitting='weapon'] .ft-label {
-  left: 1.18em;
-}
+
 #ops[data-fitting] .ft-categories kbd {
   color: #d5d7dfb5;
   background: #d0e7fd13;
@@ -1389,8 +1356,7 @@
     top: 5.7em;
     width: 16.7em;
   }
-  .ft-order,
-  .ft-choice-actions {
+  .ft-order {
     right: 1.5em;
     bottom: 61.6em;
   }
@@ -1540,8 +1506,8 @@
   border-color: transparent;
 }
 #ops[data-fitting] .ft-grid:has(> .ft-bin) .ft-cell:is(.drop, :hover, :focus-visible) {
-  background: #8bf9bc17;
-  border-color: #57fcd1a6;
+  background: #8bd7f917;
+  border-color: #57c9fca6;
 }
 .ft-shape:has(.ft-bin) {
   grid-auto-rows: 2.28em;
@@ -1551,23 +1517,8 @@
 }
 
 /* The inventory pass reads WebGL pixels from the bottom row up. */
-.ft-page canvas:is([data-dress], [data-mini]) {
+.ft-page canvas[data-mini] {
   transform: scaleY(-1);
-}
-#ops .ft-page .ft-tailoring canvas[data-dress] {
-  position: static;
-  display: none;
-  width: 100%;
-  height: 100%;
-  max-width: 100%;
-  object-fit: contain;
-  filter: none;
-}
-#ops .ft-page .ft-tailoring canvas[data-ready] {
-  display: block;
-}
-#ops .ft-page .ft-tailoring canvas[data-ready] ~ svg {
-  display: none;
 }
 #ops .ft-page .ft-products .ft-tailoring {
   inset: 10% 14%;
@@ -1611,8 +1562,8 @@
   background: linear-gradient(101deg, #9eabb237, #efeff218);
 }
 #ops[data-fitting] .ft-issue .ft-grid .ft-cell[aria-pressed='true'] {
-  border-color: #90e4c6;
-  background: #3d786975;
+  border-color: var(--ui-accent);
+  background: var(--ui-selected);
 }
 .ft-shelf {
   position: absolute;

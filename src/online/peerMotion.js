@@ -1,3 +1,6 @@
+import { meleeArc } from '../meleeMotion.js'
+import { SWING_SECONDS } from '../action.js'
+import { traversalPose } from '../simulation/traversal.js'
 import { TICK_HZ } from '../simulation/timing.js'
 
 const clamp = (n, a, b) => Math.min(b, Math.max(a, n))
@@ -72,7 +75,7 @@ export function createTimeline() {
       const elapsed = (presented - a.tick) * stepMs
       const t = span > 0 ? clamp(elapsed / span, 0, 1) : 1
       const beyond = clamp(elapsed - span, 0, extrapolation)
-      const carry = !b.moving || !span ? 0 : beyond / span
+      const carry = !b.moving || !span || b.climbPhase != null ? 0 : beyond / span
       const blend = (u, v, k = t) => u + (v - u) * k
       const state = t < 1 ? a : b
       out.push({
@@ -82,6 +85,9 @@ export function createTimeline() {
         z: blend(a.z, b.z, t + carry),
         yaw: a.yaw + clampAngle(b.yaw - a.yaw) * t,
         pitch: blend(a.pitch ?? 0, b.pitch ?? 0),
+        grip: b.grip ?? a.grip,
+        climbPhase: blend(a.climbPhase ?? 0, b.climbPhase ?? (a.climbPhase ? 1 : 0)),
+        slide: blend(a.slide ?? 0, b.slide ?? 0),
         crouch: blend(a.crouch ?? 0, b.crouch ?? 0),
         sprint: blend(a.sprint ?? 0, b.sprint ?? 0),
         action: elapsed - span >= extrapolation ? 'idle' : state.action,
@@ -96,18 +102,15 @@ export function createTimeline() {
 // Drive footsteps by metres covered, not the number of received snapshots.
 // Resolve world travel in the animated avatar's +Z forward reference frame.
 export function createGait() {
-  let prev,
-    time,
-    air = 0,
-    land = 0,
-    gait = 0,
-    stride = 0,
-    lateral = 0,
-    forward = 1
-  let search = 0,
-    kick = 0,
-    healing = 0,
-    reload = 0
+  // Anchors belong to the individual, never to the shared skeleton driver.
+  const feet = [{}, {}]
+  let prev, time, gait = 0, stride = 0, lateral = 0, forward = 1
+  let air = 0, fall = 0, land = 0, descent = 0, slide = 0
+  const arc = new Float64Array(6)
+  let meleeAge = 1, meleeEvent
+  let fired, shotTime = -Infinity
+  let search = 0, kick = 0, healing = 0, reload = 0, flinch = 0, attention = 0
+  let turn = 0, pivot = 0, speed = 0, surge = 0, cycle = 1.35
   return (p, now) => {
     const dt = clamp((now - (time ?? now)) / 1000, 0, 0.18)
     const smooth = (a, b, rate) => a + (b - a) * (1 - Math.exp(-dt * rate))
@@ -115,23 +118,77 @@ export function createGait() {
       dz = p.z - (prev?.z ?? p.z)
     const distance = Math.hypot(dx, dz)
     const onGround = p.ground !== false
-    if (prev?.ground === false && onGround) land = 1
-    const moving = onGround && p.moving && distance > 0.0001 && distance < 2
-    const turn = p.yaw + Math.PI
-    if (moving) {
-      lateral = smooth(lateral, (Math.cos(turn) * dx - Math.sin(turn) * dz) / distance, 22)
-      forward = smooth(forward, (Math.sin(turn) * dx + Math.cos(turn) * dz) / distance, 22)
-      gait = (gait + distance * (3.85 - 1.38 * p.sprint + 1.52 * p.crouch)) % (2 * Math.PI)
+    const climbing = !!(p.climbPhase && p.grip)
+    const heading = p.yaw + Math.PI
+    const angle = clampAngle(p.yaw - (prev?.yaw ?? p.yaw))
+    const elapsed = Math.max(0.002, dt)
+    const vy = (p.y - (prev?.y ?? p.y)) / elapsed
+    if (!onGround) descent = Math.max(descent, -vy)
+    if (prev?.ground === false && onGround) {
+      land = descent > 0.5 ? clamp(descent * 0.14, 0.42, 1.5) : 1
+      descent = 0
     }
-    stride = smooth(stride, moving ? clamp(distance / Math.max(0.002, dt * 2), 0, 1) : 0, 16)
+    const sliding = (p.slide ?? 0) > 0.001
+    const moving = onGround && !sliding && p.moving && distance > 0.0001 && distance < 2
+    const velocity = moving ? Math.min(8, distance / elapsed) : 0
+    const change = velocity - speed
+    speed = smooth(speed, velocity, 15)
+    surge = smooth(surge, clamp(change * 0.24, -1, 1), 13)
+    turn = smooth(turn, clamp(angle / elapsed / 4.5, -1, 1), 14)
+    pivot = smooth(pivot, onGround && !moving && !sliding ? clamp((Math.abs(angle) / elapsed - 0.4) / 2.5, 0, 1) : 0, 18)
+    if (moving) {
+      lateral = smooth(lateral, (Math.cos(heading) * dx - Math.sin(heading) * dz) / distance, 22)
+      forward = smooth(forward, (Math.sin(heading) * dx + Math.cos(heading) * dz) / distance, 22)
+      // One cycle is two steps. The stride grows with speed, then shortens in a crouch.
+      cycle = (1.03 + velocity * 0.265) * (1 - 0.22 * p.crouch)
+      gait += distance * 2 * Math.PI / cycle
+    } else if (onGround && !sliding && Math.abs(angle) / elapsed > 0.4) {
+      gait += Math.abs(angle) * 3.8
+    }
+    gait %= 2 * Math.PI
+    stride = smooth(stride, moving ? clamp(velocity / 1.24, 0, 1) : 0, 17)
+    slide = smooth(slide, +sliding, sliding ? 19 : 14)
     air = smooth(air, onGround ? 0 : 1, 19)
+    fall = smooth(fall, !onGround && !climbing ? clamp(-vy / 4, 0, 1) : 0, 14)
     land = smooth(land, 0, 10)
+    if (p.hurtTick && p.hurtTick !== prev?.hurtTick) flinch = 1
+    flinch = smooth(flinch, 0, 13)
+    attention = smooth(attention, p.attentive ? 1 : 0, 8)
     search = smooth(search, p.action === 'search' ? 1 : 0, 12)
     healing = smooth(healing, p.action === 'heal' ? 1 : 0, 8)
-    kick = smooth(kick, p.action === 'fire' ? 1 : 0, 24)
+    const melee = p.slot === 1
+    if (melee && p.action === 'fire' && (p.actionTick !== meleeEvent || prev?.action !== 'fire')) {
+      meleeEvent = p.actionTick
+      meleeAge = 0
+    } else meleeAge = melee ? Math.min(1, meleeAge + dt / SWING_SECONDS) : 1
+    const [sweep, extend, raise, roll, retreat, turnBody] = meleeArc(meleeAge, arc)
+    let flash = 0
+    if (p.bot) {
+      // Patrols only advance actionTick when firing. A snapshot may skip
+      // the brief fire label, or repeat it for several rendered frames.
+      const event = p.actionTick
+      const started = !event && p.action === 'fire' && prev?.action !== 'fire'
+      if (started || (event && event !== fired && (p.action === 'fire' ||
+          (prev && event > (prev.actionTick ?? 0) && p.tick - event < TICK_HZ * 0.2)))) {
+        shotTime = now
+        fired = event
+      }
+      const age = now - shotTime
+      flash = Math.max(0, 1 - age / 65)
+      kick = age < 260 ? Math.exp(-age / 82) * (1 - 0.63 * Math.cos(age * 0.086)) : 0
+      if (age < 250) attention = 1
+    } else kick = smooth(kick, !melee && p.action === 'fire' ? 1 : 0, 24)
     reload = smooth(reload, p.action === 'reload' ? 1 : 0, 9)
     prev = p
     time = now
-    return { gait, stride, air, land, lateral, forward, search, healing, kick, reload }
+    const climb = climbing ? traversalPose(p.climbPhase) : null
+    if (climb) {
+      climb.height = p.grip.y - p.y
+      climb.depth = (p.grip.x - p.x) * Math.sin(heading) + (p.grip.z - p.z) * Math.cos(heading)
+    }
+    return {
+      gait, stride, cycle, feet, dt, now, turn, pivot, surge, speed, slide, fall, air, land,
+      lateral, forward, search, healing, kick, flash, reload, climb, flinch, attention, melee, sweep, extend, raise, roll, retreat, turnBody,
+    }
   }
 }

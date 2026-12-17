@@ -277,6 +277,12 @@ export class Relief {
       bounds.union(geometry.boundingBox)
       pieces.push({ geometry, region, pigment: pigmentNames.indexOf(name) })
     }
+    // Asymmetric controls must not move the bore off the view axis.
+    if (this.id === 0 || this.id === 1) {
+      const half = Math.max(-bounds.min.z, bounds.max.z)
+      bounds.min.z = -half
+      bounds.max.z = half
+    }
     const size = bounds.getSize(new T.Vector3())
     const [a, b, s, t] = this.mark || fallback
     const sy = this.stretch[1]

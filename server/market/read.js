@@ -1,3 +1,4 @@
+import { accessorySlots, gunSlots } from '../../src/kitCatalog.js'
 import { lootCatalog } from '../../src/content/loot.js'
 import {
   bandOf,
@@ -107,14 +108,15 @@ export function marketReader(db) {
   }
 }
 
-// Supply previews need only the first available copy per equipment band
-// and a bounded prefix of stackable supplies. Never send escrow metadata.
+// A single cart can include the same model or accessory once per long gun.
+// Read the corresponding price prefix without exposing escrow metadata.
 export function supplyReader(db) {
   // Seek into each price-time index prefix instead of materialising every
   // active order in JavaScript. The work is bounded by the catalogue size.
   const keys = tradeItems.flatMap((item) => {
-    const limit = lootCatalog.byId[item].slot
-      ? 1
+    const { slot } = lootCatalog.byId[item]
+    const limit = slot
+      ? (slot === 'weapon' || accessorySlots.includes(slot) ? gunSlots.length : 1)
       : Object.hasOwn(lootCatalog.prices, item)
         ? policy.maxPurchase
         : 0

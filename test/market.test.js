@@ -8,10 +8,14 @@ import { DatabaseSync } from 'node:sqlite'
 import { openProfiles } from '../server/profiles.js'
 import { openLobby } from '../server/onlineLobby.js'
 import { createRoom } from '../server/room.js'
+import { approachBox } from '../src/atlas.js'
+import { transit } from '../src/transit.js'
 import { spillwayWorld } from '../server/map.js'
 import { command } from '../src/simulation/protocol.js'
 import { TICK_HZ, EXIT_SECONDS } from '../src/simulation/timing.js'
-import { walletOnly, settlementNotice } from '../src/online/market.js'
+import {
+  walletOnly, settlementNotice, startMarket, acceptMarket, purchaseOptions, chooseCatalogueItem, marketTicket,
+} from '../src/online/market.js'
 import { marketSchemaVersion } from '../server/market/schema.js'
 import { auditMarket, controlMarket } from '../server/market/admin.js'
 import { deposit } from '../src/cargo.js'
@@ -85,6 +89,50 @@ function fixture(t) {
     },
   }
 }
+
+test('交易行补给只有一个条目，同价优先玩家，主动选定的货源与确认金额不随刷新变化', (t) => {
+  const { visit, quote, list, send } = fixture(t)
+  const data = visit(b)
+  const market = startMarket(data.profile)
+  const model = { market, data }
+  const refresh = () => acceptMarket(market, { market: quote(b, 'aid') }, false)
+  chooseCatalogueItem(market, 'aid')
+  refresh()
+  const supply = { key: 'aid', quantity: 1, total: 1450 }
+  assert.deepEqual(purchaseOptions(market).quote, supply)
+  list(a, 1600, 'aid')
+  refresh()
+  assert.equal(purchaseOptions(market).system, true)
+  market.source = 'player'
+  assert.equal(marketTicket(model, 'buy').command.total, 1600)
+  market.source = null
+  list(a, 1450, 'aid')
+  refresh()
+  assert.equal(purchaseOptions(market).system, false)
+  market.ticket = marketTicket(model, 'buy')
+  assert.equal(market.ticket.command.kind, 'buy')
+  assert.equal(market.ticket.command.total, 1450)
+  list(a, 1300, 'aid')
+  refresh()
+  assert.equal(purchaseOptions(market).quote.total, 1300)
+  assert.equal(market.ticket.command.total, 1450)
+  market.source = 'system'
+  market.count = 2
+  refresh()
+  assert.deepEqual(marketTicket(model, 'buy').command, {
+    kind: 'supply', revision: data.revision, key: 'aid', quantity: 2, total: 2900,
+  })
+  assert.equal(marketTicket({ ...model, locked: true }, 'buy'), null)
+  chooseCatalogueItem(market, 'aid')
+  assert.equal(market.source, null)
+  assert.equal(market.count, 1)
+  market.snapshot.paused = true
+  assert.equal(marketTicket(model, 'buy').command.kind, 'supply')
+  market.snapshot.paused = false
+  const receipt = send(b, marketTicket(model, 'buy').command).receipt
+  assert.equal(receipt.kind, 'buy')
+  assert.equal(receipt.total, 1300)
+})
 
 test('目录与规则对齐，价格、费用和实物成色均有明确定义', () => {
   assert.equal(priceRange('unknown'), null)
@@ -386,7 +434,7 @@ test('准备和排队均不可交易，撤销准备后恢复，状态心跳不�
   const command = request('buy', market.revision, selectLots(market.market.book, 1))
   assert.equal(action('state').market, undefined)
   action('create', { mode: 'squad', capacity: 1 })
-  action('ready', { ready: true })
+  action('ready', { ready: true, revision: action('state').revision })
   assert.throws(() => action('trade', command), /准备/)
   action('queue')
   assert.throws(() => action('trade', command), /匹配/)
@@ -419,6 +467,21 @@ function supplyFixture(t) {
   }
   return { ...db, act, preview, ticket }
 }
+
+test('主副武器各补购一件同型号配件，依次成交并保留两件独立的市场编号', (t) => {
+  const { list, preview, ticket, act } = supplyFixture(t)
+  const main = token(), second = token()
+  const one = list(a, 1810, 'modoptic1', { uid: main }).receipt
+  const two = list(c, 1820, 'modoptic1', { uid: second }).receipt
+  const cart = preview()
+  Object.assign(cart.draft.gear, { secondary: 1, optic: 1, 'secondary.optic': 1 })
+  const purchase = ticket(cart)
+  assert.deepEqual(purchase.orders, [one.order, two.order])
+  const { profile } = act('kit', purchase)
+  assert.equal(profile.gearUids.optic, main)
+  assert.equal(profile.gearUids['secondary.optic'], second)
+  assert.equal(profile.credits, cart.q.credits - purchase.cost)
+})
 
 test('整套补购混用两名卖家和系统补给，保留实际耐久、实物编号、卖家应收和最终价格', (t) => {
   const { list, act, visit, preview, ticket, quote, restart } = supplyFixture(t)
@@ -647,10 +710,17 @@ test('南线列车实局搜取、撤离、托管和跨账号成交，原件编�
   t.after(() => store.close())
   const world = spillwayWorld()
   const id = 'market-return'
-  const room = createRoom({ id, world, seed: 40, persist: store.commit, persistAll: store.commitAll })
+  // A regular supply case in the freight hall contains a tradable rig on this seed.
+  const room = createRoom({ id, world, seed: 35, persist: store.commit, persistAll: store.commitAll })
   const loaded = store.acquire(a)
   const previous = loaded.stash.length
-  const peer = room.admit(a, loaded, 0, { x: -159, z: 118.6 })
+  const box = 'field.-159:117:0'
+  const nav = transit(world.solids)
+  const crates = world.map.containers
+  const target = crates.find(c => c.id === box)
+  const start = approachBox({ world, nav, crates, p: world.map.entries[1] }, target)
+  assert.ok(start)
+  const peer = room.admit(a, loaded, 0, { x: start.x, z: start.z, yaw: Math.atan2(start.x-target.x,start.z-target.z) })
   let seq = 0
   function step(n = 1) {
     while (n-- > 0) room.step()
@@ -660,7 +730,6 @@ test('南线列车实局搜取、撤离、托管和跨账号成交，原件编�
     step()
     assert.deepEqual(peer.read().receipts.at(-1), { seq, code: 'ok' })
   }
-  const box = 'field.-159:117:0'
   const item = 'modrig1'
   act('open', { box })
   step(270)
@@ -671,11 +740,17 @@ test('南线列车实局搜取、撤离、托管和跨账号成交，原件编�
   act('close')
   assert.deepEqual(peer.read().self.bag, [item])
   const gate = world.map.exits.find((e) => e.id === 'D')
-  for (let i = 0; i < 35; i++) {
-    const { x, z } = peer.read().self
-    if (Math.hypot(x - gate.x, z - gate.z) < 1.8) break
-    act('move', { yaw: Math.atan2(x - gate.x, z - gate.z), dx: 0, dz: 1, run: true, crouch: false })
-    step(11)
+  const route = nav.route(peer.read().self, { ...gate, y: 0 })
+  assert.ok(route.length)
+  for (const target of route) {
+    for (let i = 0; i < 30; i++) {
+      const { x, z } = peer.read().self
+      const distance = Math.hypot(x - target.x, z - target.z)
+      if (distance < 0.14) break
+      assert.ok(i < 29, JSON.stringify({ x, z, target }))
+      act('move', { yaw: Math.atan2(x - target.x, z - target.z), dx: 0, dz: 1, run: false, crouch: false })
+      if (distance > 0.5) step(2)
+    }
   }
   step(TICK_HZ * (EXIT_SECONDS + 1))
   assert.equal(peer.read().result.reason, 'extracted')

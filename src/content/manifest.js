@@ -1,5 +1,5 @@
 import { gameBalance } from './gameBalance.js'
-import { supportsDesign } from './attachmentData.js'
+import { slotLayout, supportsDesign } from './attachmentData.js'
 import { buildCharacters, characterSource, defaultCharacter } from './characters.js'
 import { equipment as activeEquipment } from './equipment.js'
 import { lootCatalog } from './loot.js'
@@ -93,6 +93,12 @@ export function validateContent({
     const entry = balance.gameBases[p.tier]
     check(entry && entry.capacity > 0 && entry.speed > 0 && entry.rpm > 0, 'invalid base profile ' + p.id)
   }
+  const sidearms = Object.values(parts).filter((p) => p.slot === 'sidearm')
+  check(sidearms.length === Object.keys(balance.sidearmBases).length, 'sidearm profile count')
+  for (const p of sidearms) {
+    const entry = balance.sidearmBases[p.tier]
+    check(entry && entry.capacity > 0 && entry.speed > 0 && entry.rpm > 0, 'invalid sidearm profile ' + p.id)
+  }
   for (const p of addons) {
     const row = balance.itemBonuses[p.slot]?.[p.tier - 1]
     check(
@@ -105,7 +111,13 @@ export function validateContent({
   }
   const fits = library
     .filter((d) => d.slot === 'primary')
-    .map((d) => [d.id, addons.filter((p) => supportsDesign(d, p.slot, p.tier)).map((p) => p.id)])
+    .map((d) => {
+      const layout = slotLayout(d)
+      check(layout && new Set(layout.all).size === layout.all.length, 'missing or duplicate slots ' + d.id)
+      const allowed = addons.filter((p) => supportsDesign(d, p.slot, p.tier))
+      for (const k of layout.all) check(allowed.some((p) => p.slot === k), 'empty slot ' + d.id + '/' + k)
+      return [d.id, allowed.map((p) => p.id)]
+    })
   const contentVersion = fingerprint({
     characters: roster,
     balance,

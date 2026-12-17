@@ -1,3 +1,4 @@
+import { searchPoint } from '../content/maps/furnishing.js'
 import { clearLine, distance } from './geometry.js'
 
 export const LOOT_RADIUS = 2.85
@@ -12,7 +13,7 @@ export function inReach(p, box, solids, radius = LOOT_RADIUS, d = box && distanc
   const base = box.base ?? 0
   return (
     Math.abs(p.y - base) < LOOT_HEIGHT &&
-    clearLine({ x: p.x, z: p.z, y: p.y + p.height }, { x: box.x, z: box.z, y: base + 0.68 }, solids)
+    clearLine({ x: p.x, z: p.z, y: p.y + p.height }, searchPoint(box), solids)
   )
 }
 
@@ -26,8 +27,10 @@ export const hasLoot = (box) => box.available ?? !!box.contents?.length
 // Resolve overlapping pickup zones by preferring the object in view. Range
 // and occlusion are still checked independently by the authoritative room.
 export function interactionPriority(p, box, d = distance(p, box)) {
-  const dy = (box.base ?? 0) + (box.dynamic ? 0.26 : 0.54) - (p.y + p.height)
-  const forward = (p.x - box.x) * Math.sin(p.yaw) + (p.z - box.z) * Math.cos(p.yaw)
-  const cosine = (forward * Math.cos(p.pitch) + dy * Math.sin(p.pitch)) / Math.max(0.001, Math.hypot(d, dy))
+  const target = searchPoint(box)
+  const dy = target.y - (p.y + p.height)
+  const forward = (p.x - target.x) * Math.sin(p.yaw) + (p.z - target.z) * Math.cos(p.yaw)
+  const cosine = (forward * Math.cos(p.pitch) + dy * Math.sin(p.pitch)) /
+    Math.max(0.001, Math.hypot(p.x - target.x, p.z - target.z, dy))
   return d + 1.85 * (1 - cosine)
 }

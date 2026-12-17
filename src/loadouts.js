@@ -46,10 +46,10 @@ function cosmeticPair(rack) {
 }
 function pairCode(rack) {
   const pair = cosmeticPair(rack)
-  return pair ? library[pair.special].code + ' / ' + library[pair.melee].code : ''
+  return pair ? library[pair.special].code + ' · ' + library[pair.melee].code : ''
 }
 function readPair(text) {
-  const codes = text.split(' / ')
+  const codes = text.split(/ [·\/] /u)
   if (codes.length !== 2) return null
   const [special, melee] = codes.map((code) => library.find((item) => item.code === code)?.id)
   return cosmeticPair({ special, melee })
@@ -69,8 +69,8 @@ const notebook = (q) =>
     : []
 // Plain-text interchange deliberately excludes stock ownership, currency,
 // placements, item metadata, and the protected compartment.
-const header = gameName + ' / 配装清单 V1'
-const roomy = gameName + ' / 扩容清单 V1'
+const header = gameName + ' · 配装清单 V1'
+const roomy = gameName + ' · 扩容清单 V1'
 export function formatPlan(name, ids, look, collection) {
   if (!validName(name) || !validIds(ids)) return ''
   const lines = supply.filter((id) => ids.includes(id)).map((id) => items[id][0] + ' × ' + count(ids, id))
@@ -187,7 +187,7 @@ function manifest({ q, draft, order }) {
     '</strong>' +
     '<small>' +
     used +
-    ' / ' +
+    ' 格，共 ' +
     room +
     ' 格</small><span class="space"></span>' +
     button('loCurrent', '按当前携带', 'lo-minor') +
@@ -378,7 +378,7 @@ function dialog(data) {
   } else
     switch (d.type) {
       case 'book':
-        title = '我的方案　' + book.length + ' / ' + limit
+        title = '我的方案　' + book.length + ' 套，共 ' + limit + ' 套'
         body = personalBook(data)
         close = '返回'
         break
@@ -389,7 +389,7 @@ function dialog(data) {
           d.value ??
           (saving ? (draft.name === '当前携带' ? '自定义 ' + (book.length + 1) : draft.name) : entry.name)
         body =
-          '<label for="lo-data">名称　/　最多 16 个字符</label><input id="lo-data" type="text" maxlength="16" autocomplete="off" value="' +
+          '<label for="lo-data">名称（最多 16 个字符）</label><input id="lo-data" type="text" maxlength="16" autocomplete="off" value="' +
           safe(value) +
           '">' +
           (saving
@@ -416,7 +416,7 @@ function dialog(data) {
         submit = '确认删除'
         break
       case 'apply':
-        title = '核对整备　/　' + safe(draft.name)
+        title = '核对整备 · ' + safe(draft.name)
         body = receipt(data)
         submit = order.price ? '确认补购 ' + money(order.price) : '确认整备'
         break
@@ -474,7 +474,7 @@ export function loadoutPane(s) {
     '<div class="lo-scroll op-scroll">' +
     templateCards(data) +
     '<div class="lo-menu">' +
-    button('loBook', '我的方案　' + data.book.length + ' / ' + limit) +
+    button('loBook', '我的方案　' + data.book.length + ' 套，共 ' + limit + ' 套') +
     '<span class="space"></span>' +
     button('loImport', '导入') +
     button('loShare', '分享') +

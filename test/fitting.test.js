@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { loadProfile } from '../src/application/profile.js'
 import { beginRun, finishRun } from '../src/application/expedition.js'
 import { newPlayer } from '../src/simulation/player.js'
-import { prices, personal, personalCapacity, fits, insert, deposit } from '../src/cargo.js'
+import { inventoryChange } from '../server/inventoryChanges.js'
+import { prices, worth, warehouse, personal, personalCapacity, fits, insert, deposit } from '../src/cargo.js'
 import { slotCount, dividedCarrier } from '../src/compartments.js'
 import { planMoves, packingList, validPacking } from '../src/packingList.js'
 import { planEntries, writeTemplate } from '../src/planLibrary.js'
@@ -19,7 +20,16 @@ import {
 } from '../src/kit.js'
 import { gearId } from '../src/kitCatalog.js'
 import { library } from '../src/armory.js'
-import { metrics, modifySupply, recall, saveRow, choices, tryChoice } from '../src/fitting/data.js'
+import { sortInventory, moveInventory } from '../src/packingRoom.js'
+import {
+  metrics,
+  modifySupply,
+  rebaseDraft,
+  recall,
+  saveRow,
+  choices,
+  tryChoice,
+} from '../src/fitting/data.js'
 import { checkout } from '../src/fitting/receipt.js'
 import { snapshot } from '../server/view.js'
 function fresh(divided = false) {
@@ -229,14 +239,15 @@ test('实物选择区分成色与格位，换回原件的复核不产生第二�
 test('外观变化在确认清单中可撤回，不会凭空写入仓库', () => {
   const q = fresh(),
     worn = appearanceOf(q),
-    other = library.find((s) => s.slot === 'special')
-  const draft = { ...outfit(q), appearance: { ...worn, special: other.id } }
-  assert.equal(check(q, draft, ['special']).report.changed, false)
+    other = library.find((s) => s.slot === 'melee' && s.id !== worn.melee)
+  const draft = { ...outfit(q), appearance: { ...worn, melee: other.id } }
+  assert.equal(check(q, draft, ['melee']).report.changed, false)
   const order = check(q, draft)
   assert.equal(order.lines[0].design.id, other.id)
   const before = [q.credits, q.stash.length]
   assert.ok(applyKit(q, draft, order.report))
-  assert.equal(appearanceOf(q).special, other.id)
+  assert.equal(appearanceOf(q).melee, other.id)
+  assert.equal(appearanceOf(q).special, null)
   assert.deepEqual([q.credits, q.stash.length], before)
   for (const bad of [
     { special: other.id, melee: 0 },
@@ -275,6 +286,25 @@ test('分区形状及格位同步至局内和网络快照，结算后可重建�
   const staged = previewKit(reload, previous)
   assert.deepEqual(sorted(staged.next), before)
   assert.equal(staged.next.carrierLayout, dividedCarrier)
+})
+
+test('个人背包跟随出战外观，旧背挂展示开关失效，涂装不改变物资', () => {
+  const q = fresh()
+  q.collection.special = library.filter((v) => v.slot === 'special').at(-1).id
+  q.collection.melee = library.filter((v) => v.slot === 'melee').at(-1).id
+  q.finish = 'graphite'
+  q.livery = { pattern: 2, accent: 1 }
+  for (const enabled of [true, false]) {
+    q.showSpecial = enabled
+    const p = newPlayer(q)
+    const area = { around: () => [] }
+    const { self } = snapshot({ p, receipts: [] }, { actors: area, crates: area, tick: 1, id: 'room' })
+    assert.deepEqual(self.cosmetics, appearanceOf(q))
+    assert.equal(self.finish, q.finish)
+    assert.deepEqual(self.livery, q.livery)
+    assert.deepEqual(self.bag, q.prepared)
+    assert.ok(!('collection' in self))
+  }
 })
 
 test('不能通过切换小型携具隐式搬动锁定物资', () => {
@@ -391,4 +421,93 @@ test('全满容器整套切换可在一张订单中退回全部随身物资并�
       before.stash.filter((id) => id === 'aid').length + list.length,
     )
   }
+})
+
+test('未应用的草稿在整理、移入物资后仍指向原件，不会因为同名物品错位而增加采购', () => {
+  const q = fresh()
+  deposit(q, gearId('helmet', 1))
+  const plan = outfit(q)
+  selectCopy(q, plan, 'helmet', 1, q.stash.length - 1)
+  plan.moves = [{ from: 'stash', i: q.stash.indexOf('ammo'), to: 'pocket' }]
+  const copy = q.layout.stash[plan.pick.helmet].uid
+  const sorted = structuredClone(q)
+  assert.equal(sortInventory(sorted), '')
+  assert.deepEqual(rebaseDraft(q, sorted, plan), plan)
+  const moved = structuredClone(sorted)
+  assert.equal(moveInventory(moved, { from: 'stash', index: 0, to: 'pack' }), '')
+  const next = rebaseDraft(sorted, moved, plan)
+  assert.equal(moved.layout.stash[next.pick.helmet].uid, copy)
+  assert.equal(moved.stash[next.moves[0].i], 'ammo')
+  assert.equal(kitQuote(moved, next).cost, 0)
+  assert.equal(q.stash[plan.moves[0].i], 'ammo')
+  const locked = structuredClone(moved)
+  locked.layout.stash[next.pick.helmet].locked = true
+  assert.equal(rebaseDraft(moved, locked, next), null)
+  const taken = structuredClone(moved)
+  assert.equal(moveInventory(taken, { from: 'stash', index: next.moves[0].i, to: 'pack' }), '')
+  assert.equal(rebaseDraft(moved, taken, next), null)
+  const finished = structuredClone(moved)
+  finished.runs++
+  assert.equal(rebaseDraft(moved, finished, next), null)
+})
+
+for (const slot of ['rig', 'pack']) {
+  test(slot + ' 卸下和出售只转移本容器内容，仓满或锁定整笔撤销', () => {
+    const q = fresh(true)
+    const plan = outfit(q)
+    plan.gear[slot] = 1
+    apply(q, plan)
+    const zones = personal(q)
+    const src = zones.find((z) => z.zone === slot)
+    assert.ok(insert(src, 'aid', { x: 0, y: 0, bound: true, source: 'shop' }))
+    assert.ok(insert(src, 'ammo', { x: 1, y: 0 }))
+    assert.ok(insert(zones[1], 'ammo'))
+    assert.ok(insert(zones[3], 'aid'))
+    const uid = q.gearUids[slot]
+    const id = gearId(slot, 1)
+    const total = worth([id])
+    const stow = { kind: 'stow', uid, slot }
+    const sale = { kind: 'sellWorn', uid, slot, total }
+    for (const command of [stow, sale]) {
+      const next = structuredClone(q)
+      assert.equal(inventoryChange(next, command), '')
+      assert.equal(next.gear[slot], 0)
+      assert.equal(next.credits, q.credits + (command === sale ? total : 0))
+      assert.deepEqual(next.prepared, ['ammo'])
+      assert.equal(next.layout.prepared[0].zone, 'pocket')
+      assert.deepEqual(next.layout.secured, q.layout.secured)
+      assert.deepEqual(next.stash.slice(-2), ['ammo', 'aid'])
+      assert.equal(next.layout.stash.at(-1).bound, true)
+      assert.equal(next.layout.stash.at(-1).source, 'shop')
+      assert.equal(
+        next.layout.stash.some((p) => p.uid === uid),
+        command === stow,
+      )
+      const locked = structuredClone(q)
+      locked.layout.prepared[0].locked = true
+      const snapshot = structuredClone(locked)
+      assert.ok(inventoryChange(locked, command))
+      assert.deepEqual(locked, snapshot)
+    }
+    while (insert(warehouse(q), 'aid')) {}
+    const full = structuredClone(q)
+    for (const command of [stow, sale]) {
+      assert.ok(inventoryChange(q, command))
+      assert.deepEqual(q, full)
+    }
+  })
+}
+
+test('仓库卸下当前装备后，未提交的其他栏位保持原选择，确认时不会自动买回或穿回', () => {
+  const q = fresh()
+  const prev = structuredClone(q)
+  const draft = outfit(q)
+  draft.gear.helmet = 2
+  assert.equal(inventoryChange(q, { kind: 'stow', slot: 'weapon', uid: q.gearUids.weapon }), '')
+  const result = rebaseDraft(prev, q, draft)
+  assert.equal(result.gear.weapon, 0)
+  assert.equal(result.gear.helmet, 2)
+  assert.ok(kitQuote(q, result).lines.every((v) => v.k !== 'weapon'))
+  draft.gear.mag = 1
+  assert.equal(rebaseDraft(prev, q, draft), null)
 })

@@ -4,12 +4,12 @@ import { modelSource } from '../render.js'
 import { peerDetail } from './peerDetail.js'
 import { createGait, createTimeline } from './peerMotion.js'
 import { createPeerRig } from './peerRig.js'
-// Patrols have a visual prop independent of the loot their server agent drops.
+import { lookKey } from '../collectionArt.js'
 const patrolAppearance = Object.freeze({ weapon: 1 })
 
 // Pose budgets are independent of network delivery. Every frame interpolates
 // the root transform; distant or offscreen avatars spend less on bone updates.
-export function createPeers(scene, camera) {
+export function createPeers(scene, camera, solids) {
   const timeline = createTimeline()
   const actors = new Map(),
     drivers = new Map()
@@ -72,23 +72,27 @@ export function createPeers(scene, camera) {
       p.priority = p.distance - (actor.near ? 1.5 : 0)
     }
     rows.sort((a, b) => a.priority - b.priority)
+    // Body detail follows apparent size, so magnification can bring back
+    // facial detail without rebuilding outfits on every scope transition.
+    const projectionScale = Math.min(4, Math.max(1, (camera?.projectionMatrix.elements[5] || 1) / 1.85))
     let rank = 0
     for (const p of rows) {
       if (!p.visible) continue
       const actor = actors.get(p.id)
       const character = characterOf(p)
       const key = p.bot ? 'patrol:' + character.id : character.id
-      const gear = p.bot ? patrolAppearance : (p.appearance ?? { weapon: 1 })
-      const near = rank < 4 && p.priority < 14
-      const lod = rank < 2 && p.distance < 7 ? 0 : p.distance < 35 ? 1 : 2
+      const gear = p.bot && !p.appearance?.weapon ? patrolAppearance : (p.appearance ?? patrolAppearance)
+      const near = rank < 2 && p.priority < 9
+      const distance = p.distance / projectionScale
+      const lod = rank < 2 && distance < 4.5 ? 0 : distance < (rank < 6 ? 35 : 13) ? 1 : 2
       rank++
-      const outfit = [key, near, gear.weapon, gear.sidearm, gear.helmet, gear.vest, gear.rig, gear.pack].join(
+      const outfit = [key, near, p.slot === 2, gear.weapon, gear.sidearm, gear.melee, gear.helmet, gear.vest, gear.rig, gear.pack, near && gear.mods ? lookKey(gear.mods) : ''].join(
         '/',
       )
       if (outfit !== actor.outfit) {
         actor.view?.dispose()
-        if (!drivers.has(key)) drivers.set(key, createPeerRig(character, !!p.bot))
-        actor.view = drivers.get(key).make(gear, near)
+        if (!drivers.has(key)) drivers.set(key, createPeerRig(character, !!p.bot, solids))
+        actor.view = drivers.get(key).make(gear, near, p.slot === 2)
         actor.view.root.name = 'peer-' + p.id
         scene.add(actor.view.root)
         actor.near = near

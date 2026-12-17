@@ -6,8 +6,8 @@ const sides=[-1,1],pi=Math.PI
 
 // Mount the dish high enough that the low point of its rim always sweeps
 // above the handrail. Its fork and pedestal turn around the same pivot.
-function antenna(f,h,r,heading,label){
-  const {B,C,L,dish,S}=f
+function antenna(f,h,r,heading){
+  const {B,C,dish,S}=f
   const span=r*.594
   const tray=span+2.16
   tower(f,span,h,'steel',Math.ceil(h/3.644))
@@ -26,13 +26,12 @@ function antenna(f,h,r,heading,label){
   }
   for(const k of sides){
     B(0,h-.356,k*tray*.502,tray*.674,1.244,.294,'paint')
-    L(0,h-.352,k*(tray*.502+.166),tray*.649,1.093,label,'blue',k===1?0:pi)
     B(k*tray*.5,h+1.19,tray*.5,.105,2.48,.11,'steel')
     C(k*tray*.5,h+2.442,tray*.5,.128,.331,'beacon')
   }
 }
 function station(f,id){
-  const {S,B,C,L,frame}=f
+  const {S,B,C,frame}=f
   S(0,0,0,7.53,3.839,5.16,'slab')
   B(0,3.294,0,7.61,.55,5.26,'paint')
   B(0,3.91,0,8.244,.295,5.782,'steel')
@@ -41,7 +40,6 @@ function station(f,id){
     B(s*3.437,2,s*2.656,.061,3.982,.07,'aluminum')
     B(s*3.767,1.97,0,.177,3.829,4.881,'cement')
     B(s*3.839,2.658,0,.149,1.081,3.412,'paint')
-    L(s*3.934,2.653,0,3.31,.873,id+'   /   调 度','blue',s*pi/2)
     for(let j=-2;j<=2;j++)B(-1.421,1.363+j*.123,s*2.69,.291,.075,.159,'steel')
     B(.411,3.387,s*3.034,4.813,.139,1.192,'pearl',0,s*.06)
     B(.499,3.261,s*2.927,1.52,.137,.231,'light')
@@ -60,9 +58,9 @@ function station(f,id){
 }
 function observation(f) {
   const {B,frame,wire}=f
-  antenna(frame(6.312,-3.246),12.54,10.67,.818,'72   /   N 01')
-  antenna(frame(-10.818,-7.31),6.618,5.563,1.92,'N · 02')
-  antenna(frame(-11.492,8.248),7.339,5.82,-1.492,'N · 03')
+  antenna(frame(6.312,-3.246),12.54,10.67,.818)
+  antenna(frame(-10.818,-7.31),6.618,5.563,1.92)
+  antenna(frame(-11.492,8.248),7.339,5.82,-1.492)
   station(frame(5.847,12.824,pi/2),'72')
   for(const i of [-1,1]){
     wire([6.312,6.48,-3.246],[-11.49,7.216,8.248+i*.123],1.34,.061)
@@ -73,7 +71,7 @@ function observation(f) {
   for(let i=0;i<8;i++)B(-3.72,.049,6+i*1.306,3.694,.023,.449,'gold',.225)
 }
 function relay(f){
-  const {B,C,L,S,frame,wire}=f
+  const {B,C,S,frame,wire}=f
   const base=frame(-4.146,-1.802)
   const foot=4.048,top=.862,h=42.66
   const width=t=>foot*(1-t)+top*t
@@ -115,7 +113,6 @@ function relay(f){
     side.C(0,17.32,3.941,1.32,.12,'steel','z')
     side.C(0,17.32,4.021,1.231,.056,'cream','z')
     side.B(0,5.93,3.803,6.34,2.408,.217,'sunset')
-    side.L(0,5.935,3.94,6.146,2.24,'82  /  中 继','rust')
   }
   for(const s of sides){
     const a=-13.443,v=14.548*s
@@ -125,7 +122,7 @@ function relay(f){
     for(let j=0;j<4;j++)B(a-.966+.621*j,1.33,v+.906,.241,.806,.101,'gold',0,0,-.441)
   }
   station(frame(9.966,10.262,.27),'82')
-  antenna(frame(10.564,-7.606),8.43,6.371,1.714,'W · 08')
+  antenna(frame(10.564,-7.606),8.43,6.371,1.714)
   wire([-4.146,11,-1.802],[10.564,8.398,-7.606],1.39,.053)
 }
 function turbines(api,f){
@@ -156,7 +153,6 @@ function turbines(api,f){
     B(a+.375,1.73,b+r+.251,.059,.385,.098,'aluminum')
     B(a,2.813,b+r+.253,.73,.112,.083,'light')
     B(a,7.332,b+r-.035,1.341,1.409,.336,'paint')
-    f.L(a,7.339,b+r+.156,1.249,1.257,'0'+(j+2),'blue')
   }
   const works=frame(9.361,-9.958)
   for(const s of sides){
@@ -191,7 +187,7 @@ export function highlands(api,x,z,id){
 
 export function loadingCrane(api,x,z){
   const f=localFrame(api,x,z,.523)
-  const {B,S,C,L,wire}=f
+  const {B,S,C,wire}=f
   const h=26.898
   tower(f,3.595,h,'safety',8)
   S(0,0,0,2.92,2.311,2.96,'steel')
@@ -223,7 +219,6 @@ export function loadingCrane(api,x,z){
       if(s===1)B(a,h+1.764,0,.147,.169,2.081,'safety')
     }
     B(-5.916,h+2.56,1.076*s,4.123,1.557,.13,'steel')
-    L(-5.916,h+2.56,1.169*s,4.02,1.401,'东 线  /  81','gold',s>0?0:pi)
   }
   B(-reach*.5,h+3.399,0,reach,.25,.215,'safety')
   B(-reach,h+2.496,0,.354,1.969,2.133,'sunset')

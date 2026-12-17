@@ -89,8 +89,8 @@ async function runner(name) {
   return {
     post,
     async ready() {
-      await post('state')
-      return post('ready', { ready: true, stamp: room.stamp })
+      const { revision } = await post('state')
+      return post('ready', { ready: true, stamp: room.stamp, revision })
     },
     async connect(matchId) {
       const { ticket } = await post('seat', { matchId })
@@ -125,6 +125,7 @@ try {
   await preload.click()
   await a.waitForFunction(() => document.querySelector('[data-preload]')?.disabled === true)
   log('地图预载完成')
+  await a.locator('.sw-party > summary').click()
   await a.locator('[data-lobby=squad][data-size="3"]').click()
   const code = await a.locator('[data-room-code]').textContent()
   const b = await register('北辰', code)
@@ -132,8 +133,12 @@ try {
   await c.post('join', { code })
   await c.ready()
   await Promise.all(pages.map((p) => p.locator('.sw-formation [data-stand]').nth(2).waitFor()))
+  assert.equal(await a.locator('.sw-players').count(), 0)
+  assert.equal(await a.locator('[data-lobby=copyInvite]').count(), 0)
+  assert.match(await a.locator('.sw-plates').innerText(), /千屿/)
   await click(a, 'ready')
   await click(b, 'ready')
+  await Promise.all([a, b].map((p) => p.locator('[data-fit=acceptKit]').click()))
   await a.locator('[data-lobby=queue]:enabled').waitFor()
   await screenshot(a, 'team')
   log('三人小队已准备')
@@ -197,11 +202,18 @@ try {
   assert.equal(ally.send('abandon'), 1)
   await a.locator('.squad-member').filter({ hasText: '已放弃' }).waitFor({ timeout: 6000 })
   await screenshot(a, 'mate')
-  for (const p of pages) {
+  for (const [index, p] of pages.entries()) {
     await p.keyboard.press('p')
-    await action(p, 'abandon')
-    await action(p, 'confirm')
-    await p.locator('.rp-results').waitFor()
+    await p.locator('[data-room-action=abandon], .rp-results').first().waitFor({ timeout: 8000 })
+    if (await p.locator('.rp-results').isVisible()) {
+      // Patrols are live. A player eliminated during a reconnect has already settled.
+      assert.match(await p.locator('.rp-results h1').innerText(), /行动失利/)
+    } else {
+      await action(p, 'abandon')
+      await action(p, 'confirm')
+    }
+    await p.locator('.rp-results').waitFor({ timeout: 10000 })
+    log('成员结算', index, await p.locator('.rp-results h1').innerText())
   }
   await screenshot(a, 'result')
   await pause(1250)
@@ -219,6 +231,12 @@ try {
   assert.equal((await rivals[0].post('state')).room.code, other)
   assert.deepEqual(errors, [])
   log('整队匹配、取消、队友识别、重连、分别结算和原队返回通过')
+} catch (error) {
+  for (const [index, p] of pages.entries()) {
+    log('所在界面', index, await p.locator('#online-panel').getAttribute('data-mode'))
+    if ((await p.locator('[name=personal]').count()) === 0) await screenshot(p, 'error-' + index)
+  }
+  throw error
 } finally {
   for (const p of peers) p.close()
   await Promise.all(browsers.map((b) => b.close()))

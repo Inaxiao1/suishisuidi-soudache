@@ -1,6 +1,7 @@
 // Exercise both route-planning modes for one reproducible manifest per yard.
 // This is a geometry check. Gate requirements and rewards have separate tests.
 import assert from 'node:assert/strict'
+import { searchPoint } from '../src/content/maps/furnishing.js'
 import { collisionMap } from './collision-map.mjs'
 import { entries, outlets, relays } from '../src/basin.js'
 import { currentMap } from '../src/content/maps/index.js'
@@ -46,7 +47,7 @@ function follow(player, path, goal, raid) {
     for (const box of raid.crates) {
       const d = distance(box, player)
       if (!box.contents.length || d >= best || Math.abs(player.y - box.base) >= 1.6) continue
-      if (!clearLine({ ...player, y: player.y + 1.69 }, { x: box.x, y: box.base + 0.68, z: box.z }, solids))
+      if (!clearLine({ ...player, y: player.y + 1.69 }, searchPoint(box), solids))
         continue
       best = d
       nearest = box

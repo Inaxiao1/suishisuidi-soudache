@@ -2,16 +2,31 @@ import { createReadStream, readdirSync, readFileSync, statSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { extname, join } from 'node:path'
 import { pipeline } from 'node:stream'
+import { createBrotliDecompress } from 'node:zlib'
 import { setTimeout as wait } from 'node:timers/promises'
 const types = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.html': 'text/html; charset=utf-8',
   '.jpg': 'image/jpeg',
+  '.webp': 'image/webp',
   '.png': 'image/png',
   '.glb': 'model/gltf-binary',
   '.bin': 'application/octet-stream',
   '.hdr': 'application/octet-stream',
+}
+
+// One prebuilt representation per resource. An explicit q=0 wins over
+// a wildcard. Clients without a match receive the original bytes.
+function accepts(header, coding) {
+  let wildcard = false
+  for (const token of (header ?? '').toLowerCase().split(',')) {
+    const [name, quality] = token.trim().split(/\s*;\s*/)
+    const allowed = quality === undefined || (quality.startsWith('q=') && Number(quality.slice(2)) > 0)
+    if (name === coding) return allowed
+    if (name === '*') wildcard = allowed
+  }
+  return wildcard
 }
 
 // Resolve an exact set of public files once on boot. Never map URL components
@@ -31,15 +46,22 @@ export function createStatic(folder, assetKiB = 0) {
     }
   }
   const files = new Map()
-  function put(url, name) {
+  function put(url, name, packed) {
     const path = join(folder, name)
-    const type = types[extname(name)]
+    const type = types[extname(url === '/' ? name : url)]
     const meta = statSync(path)
-    const hash = createHash('sha256').update(readFileSync(path)).digest('hex').slice(0, 16)
+    const hash = packed?.hash ?? createHash('sha256').update(readFileSync(path)).digest('hex').slice(0, 16)
+    const script = url.startsWith('/game-')
+    const variant = packed ? path : script ? path + '.gz' : path + '.' + hash + '.br'
+    const encoded = statSync(variant, { throwIfNoEntry: false })
     files.set(url, {
+      alternate: encoded?.isFile()
+        ? { path: variant, size: encoded.size, coding: script ? 'gzip' : 'br' }
+        : null,
       path,
       type,
-      size: meta.size,
+      size: packed?.size ?? meta.size,
+      decompress: !!packed,
       etag: 'W/"' + hash + '"',
       versioned: url + '?v=' + hash,
     })
@@ -48,14 +70,25 @@ export function createStatic(folder, assetKiB = 0) {
   for (const f of readdirSync(folder)) {
     if (/^game-[a-f0-9]+\.(css|js)$/.test(f)) put('/' + f, f)
   }
-  for (const f of readdirSync(join(folder, 'assets'))) {
-    if (/^[a-zA-Z0-9_-]+\.(jpg|png|glb|bin|hdr)$/.test(f)) put('/assets/' + f, 'assets/' + f)
+  const listing = readdirSync(join(folder, 'assets'))
+  for (const f of listing) {
+    if (/^[a-zA-Z0-9_-]+\.(jpg|png|webp|glb|bin|hdr)$/.test(f)) put('/assets/' + f, 'assets/' + f)
+  }
+  // The asset is stored once. Its name binds the decoded hash and byte
+  // length so serving HEAD and cold-start indexing require no decompression.
+  for (const f of listing) {
+    const match = /^([a-zA-Z0-9_-]+\.(?:glb|bin|hdr))\.([0-9a-f]{16})\.([1-9]\d{0,8})\.br$/.exec(f)
+    if (!match) continue
+    const url = '/assets/' + match[1]
+    if (files.has(url)) throw Error('存在多个版本的发布资源 ' + url)
+    put(url, 'assets/' + f, { hash: match[2], size: Number(match[3]) })
   }
   return function serve(req, res) {
     const url = req.url.split('?')[0]
     const entry = files.get(url)
     if (!entry) return false
-    const encoded = url.startsWith('/game-') && /\bgzip\b/.test(req.headers['accept-encoding'] || '')
+    const { alternate } = entry
+    const file = alternate && accepts(req.headers['accept-encoding'], alternate.coding) ? alternate : entry
     res.setHeader(
       'Cache-Control',
       url === '/'
@@ -81,13 +114,15 @@ export function createStatic(folder, assetKiB = 0) {
       res.end()
       return true
     }
-    if (encoded) res.setHeader('Content-Encoding', 'gzip')
-    else res.setHeader('Content-Length', entry.size)
+    if (file.coding) res.setHeader('Content-Encoding', file.coding)
+    res.setHeader('Content-Length', file.size)
     if (req.method === 'HEAD') res.end()
     else {
-      const stream = createReadStream(entry.path + (encoded ? '.gz' : ''), { highWaterMark: 32768 })
-      if (assetKiB && url.startsWith('/assets/')) pipeline(stream, pace, res, () => {})
-      else pipeline(stream, res, () => {})
+      const stream = createReadStream(file.path, { highWaterMark: 32768 })
+      const stages = [stream]
+      if (file.decompress) stages.push(createBrotliDecompress())
+      if (assetKiB && url.startsWith('/assets/')) stages.push(pace)
+      pipeline(stages.concat(res), () => {})
     }
     return true
   }

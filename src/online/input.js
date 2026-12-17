@@ -1,27 +1,18 @@
+import { combatInput } from './combatInput.js'
+import { mobile, resolveCode } from './controls.js'
 import { el } from '../hud.js'
 
-export function bindOnlineInput({
-  canvas,
-  state,
-  controls,
-  play,
-  show,
-  search,
-  mapAction,
-  takeAll,
-  calibrate,
-  info,
-}) {
+export function bindOnlineInput({ canvas, state, controls, play, show, search, mapAction, calibrate, info, dismiss }) {
   const { raid } = state
   let fallback = false
   const active = () => state.page === 'play'
   function unlocked() {
-    if (!active()) return
+    if (mobile() || !active()) return
     fallback = true
     info('点击场景锁定鼠标　·　Esc 打开行动菜单')
   }
   function lock() {
-    if (!active() || document.pointerLockElement === canvas) return
+    if (mobile() || !active() || document.pointerLockElement === canvas) return
     try {
       canvas.requestPointerLock()?.catch(unlocked)
     } catch {
@@ -35,65 +26,70 @@ export function bindOnlineInput({
     } else if (active()) show('pause')
   })
   document.addEventListener('pointerlockerror', unlocked)
-  document.addEventListener('keydown', (event) => {
-    if (event.metaKey || event.altKey || event.isComposing) return
-    const k = event.code
-    const page = state.page
-    if (page === 'map' && controls.keys(event)) return
-    if (event.target.closest?.('input,textarea,select')) {
-      if (k === 'Escape') event.target.blur()
-      return
-    }
-    if (['Tab', 'Space', 'ControlLeft'].includes(k)) event.preventDefault()
-    if (event.repeat) return
-    if (page === 'ready' && k === 'Enter') {
-      event.preventDefault()
-      return play()
-    }
-    if (page === 'decode') {
-      if (k === 'Space') calibrate()
-      if (k === 'Escape') play()
-      return
-    }
-    if (page === 'bag' && k === 'KeyG') return takeAll()
-    if (!active()) {
-      if (
-        (page === 'map' && ['KeyM', 'Escape'].includes(k)) ||
-        (page === 'bag' && ['Tab', 'KeyF', 'Escape'].includes(k)) ||
-        (page === 'pause' && ['Escape', 'Enter'].includes(k))
-      ) {
-        event.preventDefault()
-        play()
-      }
-      return
-    }
-    if (k === 'KeyF' || k === 'KeyG') return search(k === 'KeyG')
+  function command(k) {
     if (k === 'Tab') return show('bag')
     if (k === 'KeyM') return show('map')
-    if (k === 'Escape' || k === 'KeyP') return show('pause')
-    raid.pressed.add(k)
+    if (k === 'KeyP') return show('pause')
+    if (k === 'KeyF' || k === 'KeyG') return search(k === 'KeyG')
     state.field.command(k)
+  }
+  const input = combatInput({
+    raid,
+    canvas,
+    active,
+    command,
+    lock,
+    stop: () => state.field.stop(),
+    canLook: (e) => document.pointerLockElement === canvas || (fallback && (!e || e.target === canvas)),
   })
-  document.addEventListener('keyup', (e) => raid.pressed.delete(e.code))
-  document.addEventListener('mousemove', (e) => {
-    if (active() && (document.pointerLockElement === canvas || (fallback && e.target === canvas)))
-      raid.rotate(e.movementX, e.movementY)
-  })
-  document.addEventListener('mousedown', (e) => {
-    if (!active() || e.target !== canvas) return
-    if (document.pointerLockElement !== canvas && !fallback) {
-      lock()
+  function shortcut(k) {
+    const page = state.page
+    if (page === 'bag' && k === 'Escape' && dismiss?.()) return
+    if (page === 'decode' && k === 'Space') return calibrate()
+    if (page === 'settings') {
+      if (k === 'Escape') show('pause')
       return
     }
-    if (e.button === 0) raid.firing = raid.queued = true
-    if (e.button === 2) raid.aiming = true
+    if (page === 'bag' && (k === 'KeyF' || k === 'KeyG')) return search(k === 'KeyG')
+    if (
+      (page === 'map' && k === 'KeyM') ||
+      (page === 'bag' && k === 'Tab') ||
+      (page === 'pause' && (k === 'KeyP' || k === 'Enter')) ||
+      (k === 'Escape' && ['map', 'bag', 'pause', 'decode'].includes(page))
+    )
+      play()
+  }
+  document.addEventListener('keydown', (event) => {
+    if (
+      document.querySelector('dialog[open]') ||
+      event.defaultPrevented ||
+      event.metaKey ||
+      event.altKey ||
+      event.isComposing
+    )
+      return
+    const raw = event.code
+    const k = raw === 'Escape' ? raw : resolveCode(raw)
+    if (event.target.closest?.('input,textarea,select')) {
+      if (raw === 'Escape') event.target.blur()
+      return
+    }
+    if (state.page === 'map' && k !== 'KeyM' && controls.keys(event)) return
+    if (active() || (k && state.page !== 'settings')) event.preventDefault()
+    if (!k || event.repeat) return
+    if (!active()) return shortcut(k)
+    if (k === 'Escape') return show('pause')
+    input.down(k, raw)
   })
-  document.addEventListener('mouseup', (e) => {
-    if (e.button === 0) raid.firing = false
-    if (e.button === 2) raid.aiming = false
-  })
-  document.addEventListener('wheel', () => {
-    if (active()) state.field.command(raid.p.slot ? 'Digit1' : 'Digit2')
+  document.addEventListener('mousedown', (e) => {
+    if (
+      active() ||
+      mobile() ||
+      e.button === 0 ||
+      e.target.closest('button,input,select,textarea,[data-index]')
+    )
+      return
+    shortcut(resolveCode('Mouse' + e.button))
   })
   document.addEventListener('contextmenu', (e) => e.preventDefault())
   document.addEventListener('click', (e) => {
@@ -108,16 +104,13 @@ export function bindOnlineInput({
     if (!active() || !el('hud').contains(e.target)) return
     if (action === 'bag' || action === 'map') show(action)
     else if (action === 'heal') state.field.command('KeyH')
+    else if (action === 'secondary') state.field.command('Digit4')
+    else if (action === 'sidearm') state.field.command('Digit3')
     else if (action === 'blade') state.field.command('Digit2')
   })
-  window.addEventListener('blur', () => {
-    if (active()) state.field.stop()
-  })
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
-      if (active()) state.field.stop()
-      raid.sound.ctx?.suspend()
-    } else raid.sound.ctx?.resume()
+    if (document.hidden) raid.sound.ctx?.suspend()
+    else raid.sound.ctx?.resume()
   })
-  return { lock }
+  return { lock, sync: input.sync, frame: input.frame }
 }

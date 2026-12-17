@@ -1,7 +1,7 @@
+import { findTraversal, advanceTraversal } from './traversal.js'
 import { move, floorAt } from './geometry.js'
 import { characterOf } from '../content/characters.js'
 import { carriedMass } from '../cargo.js'
-import { wading } from '../valley.js'
 import { advancePose, SPRINT_GATE } from '../action.js'
 
 const damp = (a, b, s, dt) => {
@@ -12,10 +12,15 @@ const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n))
 // Exponential release from a full run reaches the shared input gate at
 // sprintMs. Peers replay the same curve even before the first action arrives.
 const release = -1000 * Math.log(SPRINT_GATE)
-export function jump(p) {
+export function jump(p, boxes) {
   if (!p.ground || p.stamina < 10) return false
+  const ledge = findTraversal(p, boxes)
+  if (ledge) {
+    p.traversal = { ...ledge, startCrouch: p.crouch }
+    p.vx = p.vz = p.vy = 0
+    p.fireBuffer = 0
+  } else p.vy = 5.82
   p.ground = false
-  p.vy = 5.82
   p.slide = 0
   p.stamina -= 10
   return true
@@ -31,6 +36,7 @@ export function advanceMovement(
     crouch = false,
     canAim = false,
     hold = false,
+    lean = 0,
     run = false,
     busy = false,
     firing = false,
@@ -38,9 +44,16 @@ export function advanceMovement(
   },
 ) {
   const character = characterOf(p)
-  let landed = false
+  if (p.traversal) {
+    advancePose(p, dt, false, true, false)
+    p.sprint = damp(p.sprint, 0, 20, dt)
+    p.strafe = damp(p.strafe, 0, 16, dt)
+    p.landV = p.land = 0
+    advanceTraversal(p, dt)
+    return false
+  }
   const stats = advancePose(p, dt, canAim, busy || run || p.slide > 0, hold)
-  const decay = stats?.sprintMs && !p.slot ? release / stats.sprintMs : firing || p.fireBuffer ? 19 : 14
+  const decay = stats?.sprintMs && p.slot !== 1 ? release / stats.sprintMs : firing || p.fireBuffer ? 19 : 14
   p.sprint = damp(p.sprint, +run, run ? 10 : decay, dt)
   p.strafe = damp(p.strafe, dx * (run ? 0.68 : 1), 12, dt)
   p.glide = damp(p.glide, Number(p.slide > 0), p.slide ? 19 : 12, dt)
@@ -48,9 +61,10 @@ export function advanceMovement(
   p.land += p.landV * dt
   p.crouch = damp(p.crouch, +crouch, 14, dt)
   p.stamina = clamp(p.stamina + dt * (run ? -12 : p.slide || !p.ground ? 0 : 10), 0, p.maxStamina)
+  const tilt = lean * 0.114 - p.strafe * 0.019 * (1 - 0.6 * p.aim) - p.glide * 0.09
+  p.roll = damp(p.roll || 0, tilt, 11, dt)
   const load = carriedMass(p)
   const speed =
-    (wading(p) ? 0.72 : 1) *
     (run
       ? character.sprint
       : crouch
@@ -58,7 +72,7 @@ export function advanceMovement(
         : canAim
           ? (stats?.walkSpeed ?? 2.38)
           : character.walk) *
-    (p.slot ? 1.16 : 1) *
+    (p.slot === 1 ? 1.16 : 1) *
     (p.heal ? 0.53 : 1) *
     (1 - Math.min(0.19, 0.0042 * load))
   const c = Math.cos(p.yaw),
@@ -76,6 +90,21 @@ export function advanceMovement(
   p.vx = damp(p.vx, desiredX, push, dt)
   p.vz = damp(p.vz, desiredZ, push, dt)
   const traveled = move(p, p.vx * dt, p.vz * dt, boxes, 0.32, p.height)
+  const landed = advanceVertical(p, boxes, dt)
+  p.height = character.height - 0.58 * p.crouch - p.glide * 0.23
+  p.phase += traveled * (2.83 - 0.73 * p.sprint) * (1 - p.glide * 0.85)
+  p.bob = damp(
+    p.bob,
+    p.ground && traveled > 0.001 && !p.slide ? (0.56 + 0.44 * p.sprint) * (1 - p.aim * 0.83) : 0,
+    12,
+    dt,
+  )
+  return landed
+}
+
+// The landing surface, gravity and ceiling response are shared with autonomous actors.
+export function advanceVertical(p, boxes, dt) {
+  let landed = false
   const floor = floorAt(p, boxes)
   p.vy -= 17 * dt
   let ceiling = Infinity
@@ -103,13 +132,5 @@ export function advanceMovement(
     }
     p.vy = 0
   }
-  p.height = character.height - 0.58 * p.crouch - p.glide * 0.23
-  p.phase += traveled * (2.83 - 0.73 * p.sprint) * (1 - p.glide * 0.85)
-  p.bob = damp(
-    p.bob,
-    p.ground && traveled > 0.001 && !p.slide ? (0.56 + 0.44 * p.sprint) * (1 - p.aim * 0.83) : 0,
-    12,
-    dt,
-  )
   return landed
 }

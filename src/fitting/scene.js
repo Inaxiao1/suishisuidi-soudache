@@ -106,12 +106,13 @@ export function fittingBay(scene) {
   }
 }
 
-export const isItem = (slot) => ['weapon', 'special', 'sidearm', 'melee'].includes(slot)
+export const isItem = (slot) => ['weapon', 'secondary', 'sidearm', 'melee'].includes(slot)
 export function fittingCamera() {
   // Screen centre, focus height and distance. In the source the crop ends
   // at the thighs, with a separate near view for each fitting room.
   const shots = {
     supplies: [0.194, 1.261, 1.49],
+    briefing: [0.50, 1.279, 2.12],
     body: [0.809, 1.222, 2.306],
     profile: [0.62, 1.249, 2.13],
     helmet: [0.688, 1.565, 0.824],
@@ -123,7 +124,7 @@ export function fittingCamera() {
     cx,
     y,
     d
-  return (camera, frame, slot, dt, zoom, angle, yaw, prop, table) => {
+  return (camera, frame, slot, dt, zoom, angle, yaw, prop, table, catalog = false) => {
     if (!frame) {
       active = ''
       return
@@ -138,14 +139,16 @@ export function fittingCamera() {
     if (item) {
       const size = prop.extent
       const fov = 2 * Math.tan(T.MathUtils.degToRad(camera.fov / 2))
+      // Leave the whole silhouette clear of the catalogue's fixed details column.
+      const width = slot === 'melee' && catalog ? .394 : .555
       distance = Math.max(
         size.length() * 0.52 + 0.08,
-        (Math.max((size.z * h) / (w * 0.555), (size.y + size.z * 0.1) / 0.49) / fov) * (1.05 - zoom * 0.58),
+        (Math.max((size.z * h) / (w * width), (size.y + size.z * 0.1) / 0.49) / fov) * (1.05 - zoom * 0.58),
       )
       aim = table.position.y
-      table.rotation.set(-angle, yaw, 0.174, 'ZXY')
+      table.rotation.set(-angle, yaw, catalog ? -0.16 : 0.174, 'ZXY')
     }
-    const want = item ? 0.688 : x
+    const want = item ? (catalog && innerWidth > innerHeight ? (slot === 'melee' ? .74 : .703) : 0.688) : x
     cx = mix === 1 ? want : cx + mix * (want - cx)
     y = mix === 1 ? aim : y + mix * (aim - y)
     d = mix === 1 ? distance : d + mix * (distance - d)

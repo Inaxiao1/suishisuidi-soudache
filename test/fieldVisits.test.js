@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { collisionMap } from '../tools/collision-map.mjs'
 import { transit } from '../src/transit.js'
 import { entries } from '../src/basin.js'
-import { points } from '../src/world.js'
+import { containers } from '../src/content/maps/index.js'
+import { searchPoint } from '../src/content/maps/furnishing.js'
 import { sites } from '../src/valley.js'
 import { approachBox } from '../src/atlas.js'
 import { base, distance, move, floorAt, clearLine } from '../src/rules.js'
@@ -11,7 +12,7 @@ import { desks, initOutpost, visit } from '../src/outpost.js'
 
 const solids = collisionMap()
 const nav = transit(solids)
-const crates = points.map(([x, z, name, base = 0]) => ({ x, z, name, base, contents: [] }))
+const crates = containers.map(c => ({ ...c, contents: [] }))
 
 test('外围十二个地点使用独立登记箱，每个登记箱均在其所属区域内', () => {
   assert.equal(desks.length, sites.length)
@@ -45,7 +46,7 @@ for (const [site, id] of desks.entries()) {
         assert.ok(distance(p, node) < 0.13 && Math.abs(node.y - p.y) < 0.8, entry.name + JSON.stringify(node))
       }
       assert.ok(distance(p, box) < 2.85 && Math.abs(p.y - box.base) < 1.15, entry.name)
-      assert.ok(clearLine({ ...p, y: p.y + 1.69 }, { ...box, y: box.base + 0.68 }, solids), entry.name)
+      assert.ok(clearLine({ ...p, y: p.y + 1.69 }, searchPoint(box), solids), entry.name)
       assert.equal(visit(q, { ...p, y: p.y + 4.2 }, site, box), false)
       assert.equal(visit(q, { ...p, x: box.x + 4 }, site, box), false)
       assert.ok(visit(q, p, site, box), entry.name)

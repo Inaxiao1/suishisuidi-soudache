@@ -4,107 +4,11 @@ import { localFrame } from './oasis.js'
 const pi = Math.PI,
   sides = [-1, 1]
 
-// The upper link lies above the northbound lane. It uses the other ends
-// of the two stair cores, so the southern 2F bridge can be bypassed.
-const crownX = 0.5,
-  crownZ = -127.65
-export const towerFaces = sides.map((s) => ({ x: crownX, z: crownZ + s * 2.57, y: 12.731, s }))
-function clockLink(api) {
-  const { B, C, S, L, floor } = api
-  const h = 8.4,
-    foot = -8,
-    end = 9,
-    len = end - foot,
-    mid = (end + foot) / 2,
-    z = crownZ
-  floor(foot, end, z - 2.27, z + 2.27, h, 'checker')
-  for (const s of sides) {
-    const v = z + s * 2.144
-    S(mid, h, v, len, 0.926, 0.241, 'teal')
-    B(mid, h + 0.96, v, len, 0.091, 0.281, 'safety')
-    B(mid, h - 0.318, v, len, 0.575, 0.278, 'steel')
-    B(mid, h - 0.393, v + 0.148 * s, len, 0.149, 0.078, 'gold')
-    B(mid, h + 3.168, v, len, 0.598, 0.286, 'teal')
-    for (let i = 0; i <= 6; i++) {
-      const x = mid + (i - 3) * 2.66
-      S(x, h + 0.926, v, 0.175, 1.98, 0.184, 'steel')
-      B(x, h + 1.74, v - s * 0.136, 0.162, 3.63, 0.122, 'bronze')
-      B(x, h + 0.922, v, 0.31, 0.317, 0.318, 'steel')
-      if (i === 6) continue
-      if (i === 0 || i === 5) S(x + 1.33, h + 0.926, v, 2.52, 1.967, 0.113, 'glass')
-      if (i === 1 || i === 4) {
-        for (const u of sides)
-          brace(
-            api,
-            [x + 1.33 + 1.21 * u, h + 0.923, v + 0.113 * s],
-            [x + 1.33 - 1.21 * u, h + 2.927, v + 0.113 * s],
-            0.122,
-            'bronze',
-          )
-      }
-    }
-    for (let j = 0; j < 12; j++)
-      B(mid + (j - 5.5) * 1.33, h + 2.777, v, 0.68, 0.099, 0.11, j % 2 ? 'teak' : 'ivory')
-    // A pair of catenary ribs carry hangers for the clock box.
-    const Y = (t) => 12.14 + 2.47 * (1 - t * t)
-    for (let i = 0; i < 18; i++) {
-      const a = i / 9 - 1,
-        b = a + 1 / 9
-      const x = mid + 8.5 * a
-      brace(api, [x, Y(a), v], [mid + 8.5 * b, Y(b), v], 0.225, 'bronze', 0.249)
-      if (i % 2 === 1) B(x, (Y(a) + 11.88) * 0.5, v, 0.081, Y(a) - 11.88, 0.11, 'steel')
-    }
-    B(mid, 12.924, v, 3.34, 3.31, 0.341, 'teal')
-    for (let i = 0; i < 4; i++) {
-      const a = (i + 0.5) * pi * 0.5
-      B(
-        mid + Math.cos(a) * 1.495,
-        12.731 + Math.sin(a) * 1.495,
-        v + s * 0.19,
-        0.406,
-        0.406,
-        0.073,
-        'bronze',
-        0,
-        0,
-        a,
-      )
-    }
-    B(mid, 14.608, v, 3.781, 0.216, 0.83, 'bronze')
-    B(mid, 14.752, v, 3.473, 0.117, 0.713, 'gold')
-    for (const [k, title] of [
-      [-1, '水  务  总  署'],
-      [1, '流  域  档  案'],
-    ]) {
-      const x = mid + 4.97 * k
-      B(x, h - 0.497, v + s * 0.187, 5.451, 1.09, 0.216, 'steel')
-      L(x, h - 0.482, v + s * 0.306, 5.284, 0.897, title, 'teal', s < 0 ? pi : 0)
-      L(mid + k * 7.056, h + 1.54, v - 0.131 * s, 1.161, 0.511, k === 1 ? '03' : '01', 'teal', s < 0 ? 0 : pi)
-    }
-    B(mid, 11.825, v, len, 0.329, 0.414, 'safety')
-  }
-  B(mid, 11.787, z, len, 0.216, 4.43, 'teal')
-  for (let i = -3; i <= 3; i++) {
-    const x = mid + i * 2.66
-    B(x, 11.63, z, 0.199, 0.337, 4.46, 'steel')
-    B(x, 11.486, z, 0.173, 0.088, 1.631, 'light')
-    B(x, h + 0.008, z, 0.037, 0.012, 4.18, 'steel')
-  }
-  for (const s of sides) {
-    C(mid, 11.457, z + 0.941 * s, 0.064, len, 'safety', 'x')
-    L(
-      mid + 7.169 * s,
-      h + 0.023,
-      z,
-      2.274,
-      1.358,
-      s === 1 ? '03   ›' : '01   ›',
-      'blue',
-      s > 0 ? pi * 0.5 : -pi * 0.5,
-      true,
-    )
-  }
+// Working clocks face both entrances on the administration roofline.
+export const towerFaces = sides.map((s) => ({ x: 0.5, z: -120 + s * 13.62, y: 14.43, s }))
+function administrationClocks({B,C}) {
   for (const { x, y, z, s } of towerFaces) {
+    B(x, y, z - s*.75, 4.1, 3.95, 1, 'teal')
     for (const [offset, r, thick, m] of [
       [-0.163, 1.563, 0.194, 'bronze'],
       [-0.079, 1.474, 0.077, 'gold'],
@@ -165,9 +69,6 @@ function loadingBays(api) {
   }
   for (const z of [-147.07, -139.32]) B(-29.76, 3.714, z, 28.42, 0.493, 0.422, 'teal')
   for (const s of sides) C(-30, 3.524, -146.36 + s * 0.17, 0.117, 27.94, s < 0 ? 'teal' : 'safety', 'x')
-  L(-33.07, 3.493, -147.344, 5.313, 0.762, '水务总署  /  吊装廊', 'teal', pi)
-  L(-18.991, 3.51, -147.344, 4.663, 0.688, '01   货物交接', 'gold', pi)
-  L(-12.418, 3.304, -139.936, 4.71, 0.712, '↑   2F    北露台', 'teal', pi)
   // Suspended transfer track, empty hooks, slots and a work desk.
   for (const z of [-144.75, -141.19]) {
     B(-35.09, 3.451, z, 13.454, 0.251, 0.167, 'steel')
@@ -212,9 +113,10 @@ function glassOffice(api) {
   for (const z of [-147.371, -139.421]) {
     for (const [x, w] of z < -144 ? [[-36.251, 13.074]] : [[-36.25, 4.406]]) {
       S(x, y, z, w, 0.89, 0.31, 'ivory')
-      S(x, y + 0.89, z, w, 2.512, 0.123, 'glass')
+      S(x, y + 2.65, z, w, 0.752, 0.123, 'glass', 'pane')
+      B(x, y + 2.679, z, w, 0.086, 0.215, 'bronze')
       B(x, y + 0.882, z, w, 0.144, 0.406, 'teal')
-      for (let i = 0; i <= 6; i++) B(x + w * (i / 6 - 0.5), y + 2.062, z, 0.078, 2.529, 0.214, 'bronze')
+      for (let i = 0; i <= 6; i++) B(x + w * (i / 6 - 0.5), y + 3.026, z, 0.078, 0.752, 0.214, 'bronze')
     }
     B(-36.25, y + 3.409, z, 13.124, 0.312, 0.319, 'steel')
   }
@@ -224,12 +126,11 @@ function glassOffice(api) {
       // Full-height opening beside the outside stair, including clearance
       // for the player capsule between the jamb and the handrail.
       B(x, 7.071, -145.38, 0.304, 0.768, 3.814, 'teal')
-      L(x - 0.168, 7.076, -145.38, 3.211, 0.553, '水 情 值 班 室', 'teal', -pi * 0.5)
       B(x, 6.65, -145.4, 0.393, 0.094, 2.373, 'light')
     } else {
       S(x, y, -145.38, 0.31, 1.182, 3.79, 'ivory')
       B(x, y + 1.234, -145.38, 0.483, 0.096, 3.931, 'bronze')
-      for (let j = 0; j < 6; j++) B(x, 6.551, -146.87 + j * 0.587, 0.267, 2.389, 0.131, 'teak', 0.426)
+      for (let j = 0; j < 6; j++) B(x, 7.29, -146.87 + j * 0.587, 0.267, 0.633, 0.131, 'teak', 0.426)
     }
     B(x, 7.579, -143.46, 0.317, 0.334, 8.09, 'steel')
   }
@@ -247,7 +148,6 @@ function glassOffice(api) {
   B(-36.219, 8.134, -143.86, 15.784, 0.184, 9.69, 'teal')
   for (let j = 0; j < 16; j++) B(-43.334 + j * 0.945, 7.643, -143.864, 0.113, 0.175, 9.408, 'teak')
   for (const x of [-40.136, -32.675]) B(x, 7.441, -143.829, 0.173, 0.174, 4.363, 'light')
-  L(-36.24, 6.812, -139.317, 4.125, 0.679, '水  情  值  班  室', 'teal')
   for (let i = 0; i < 3; i++) {
     const x = -41.076 + 3.849 * i
     S(x, 8.246, -145.774, 2.67, 1.134, 1.781, 'teal')
@@ -257,7 +157,7 @@ function glassOffice(api) {
 }
 export function northWorks(api) {
   const { floor, rail, B, S, L, stair } = api
-  clockLink(api)
+  administrationClocks(api)
   floor(-44, -15.5, -148, -133, 4.2, 'pavers', [[-28, -24, -144, -140]])
   floor(-15.5, -9.5, -140, -133, 4.2, 'pavers')
   floor(-51, -44, -148, -143, 4.2, 'pavers')
@@ -276,7 +176,9 @@ export function northWorks(api) {
   stair(-47.47, 0, -134.6, -1, 4.2, 8.4, 3.56)
   for (const [x, z, n, across] of [
     [-51, -145.5, 5, false],
-    [-33.25, -148, 35.5, true],
+    // Leave the outside of the office windows clear, including the drop to the yard.
+    [-46.865, -148, 8.27, true],
+    [-22.642, -148, 14.284, true],
     [-15.5, -144, 8, false],
     [-44, -138, 10, false],
     [-9.5, -136.5, 7, false],
@@ -294,7 +196,6 @@ export function northWorks(api) {
   }
   B(-33.25, 4.019, -148.106, 35.77, 0.546, 0.411, 'teal')
   B(-33.25, 4.193, -148.344, 35.79, 0.143, 0.121, 'gold')
-  L(-26, 7.427, -133.507, 4.36, 0.597, '↓  01    办公区', 'gold', pi)
   glassOffice(api)
   loadingBays(api)
   railingGarden(localFrame(api, -20.189, -147.19, pi), 6.613)

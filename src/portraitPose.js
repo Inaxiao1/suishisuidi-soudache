@@ -31,8 +31,16 @@ const landmarks = [
   [293, 86],
 ]
 
+// Shared clips can have different rear grip centres in the illustration.
+const rearSeats = {
+  41: [484, 98, 1.12],
+  43: [484, 98, 1.12],
+  59: [484, 98, 1.12],
+  60: [484, 98, 1.12],
+  70: [355, 71, 1.07],
+}
 export function portraitPose(frame) {
-  const point = landmarks[frame?.style?.id]
+  const point = rearSeats[frame?.style?.id] ?? landmarks[frame?.rig?.id ?? frame?.style?.id]
   if (!point || !frame.mark) return null
   const [u, v, breadth = 1] = point
   return {
@@ -131,7 +139,7 @@ export function inspectClip(model, camera) {
       poses = [start, pivot, end].map((r) => inspectFrame(model, r, aspect, fov))
       // Keep room for the elbow dip and the moving silhouette between
       // poses. All framing offsets are cached, independent of frame rate.
-      for (const pose of poses) pose.z -= 0.028 + 0.044 * narrow + 0.035 * wide
+      for (const pose of poses) pose.z -= 0.022 + 0.044 * narrow + 0.035 * wide
       poses[1].y += 0.049 * (1 - narrow)
       poses[1].z -= 0.035 + 0.106 * narrow
     }

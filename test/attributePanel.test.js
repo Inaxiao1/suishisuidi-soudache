@@ -22,12 +22,13 @@ test('每种在库主装备的属性摘要都包含六条主属性和六项附�
     const html = attributeSummary({ weapon })
     assert.equal((html.match(/class="ga-line"/g) || []).length, 6)
     assert.equal((html.match(/class="ga-secondary"/g) || []).length, 6)
-    assert.ok(html.includes('>' + stats.rpm + ' 发/分</span>'))
+    assert.ok(html.includes('>' + stats.rpm + ' RPM</span>'))
     assert.ok(html.includes('>' + stats.capacity + '</span>'))
     assert.equal(html.includes('data-attr-module'), false)
     assert.equal(html.includes('data-attr-reset'), true)
     assert.equal(html.includes('class="ga-delta"'), false)
     assert.doesNotMatch(html, /NaN|undefined|Infinity/)
+    assert.doesNotMatch(html.replace(/<[^>]+>/g, ''), /[\/／]/u)
   }
 })
 test('属性摘要仅复制型号，不会泄露交易或仓库信息，原组合比较仅限同型号', () => {
@@ -69,6 +70,7 @@ test('预改装台显示原件对比，仓库按同款实物分别呈现已装�
   for (const tier of [1, 2]) {
     deposit(q, gearId('weapon', 1), { attached: { optic: { id: gearId('optic', tier) } } })
     model.index = q.stash.length - 1
+    model.drawer = 'item'
     const state = stateOf(storage(model))
     assert.equal(state.gear.optic, tier)
     assert.equal(state.folded, true)

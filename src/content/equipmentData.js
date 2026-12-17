@@ -1,3 +1,4 @@
+import { additions, meleeAdditions } from './armoryExpansion.js'
 // Published IDs and slot tiers belong to saves and shared plans. Append new ones.
 // Family and entry order control presentation only. Index selects an existing art variant.
 import { attachmentNames } from './attachmentNames.js'
@@ -8,18 +9,18 @@ const model = (id, index, code, subtitle) => ({ id, index, code, name: code, sub
 export const equipmentData = {
   defaultRack: { primary: 0, special: 24, sidearm: 28, melee: 32 },
   grades: [
-    { label: '白', color: '#c0cbd1' },
-    { label: '绿', color: '#7dde9e' },
-    { label: '蓝', color: '#71b6ff' },
-    { label: '紫', color: '#c5a1ff' },
-    { label: '金', color: '#ffcb74' },
-    { label: '红', color: '#ff8075' },
+    { label: '白', color: '#c4c8ca' },
+    { label: '绿', color: '#46bb88' },
+    { label: '蓝', color: '#55a8ed' },
+    { label: '紫', color: '#a381e8' },
+    { label: '金', color: '#f59b42' },
+    { label: '红', color: '#f55456' },
   ],
   inventoryArt: { icon: 'shield', tile: 10 },
   slots: {
     ...extensionSchema,
     weapon: { label: '主武器', category: 'equipment', width: 4, height: 2, kg: 3.1, designSlot: 'primary' },
-    sidearm: { label: '副武器', category: 'equipment', width: 2, height: 1, kg: 0.9, designSlot: 'sidearm' },
+    sidearm: { label: '手枪', category: 'equipment', width: 2, height: 1, kg: 0.9, designSlot: 'sidearm' },
     mag: { label: '弹匣', category: 'accessory', width: 1, height: 1, kg: 0.2, baseCapacity: 30 },
     muzzle: { label: '枪口', category: 'accessory', width: 1, height: 1, kg: 0.15 },
     support: { label: '支架', category: 'accessory', width: 1, height: 1, kg: 0.26 },
@@ -93,7 +94,7 @@ export const equipmentData = {
       ],
     },
     {
-      family: 'sidearm', label: '副武器', abbr: 'PST', slotName: '腰挂', slot: 'sidearm',
+      family: 'sidearm', label: '手枪', abbr: 'PST', slotName: '腰挂', slot: 'sidearm',
       entries: [
         model(28, 0, 'Glock 17', '手枪'),
         model(29, 1, 'M1911', '手枪'),
@@ -167,3 +168,12 @@ export const equipmentData = {
     { id: 'modpack3', slot: 'pack', tier: 3, grade: 4, value: 16200, name: '大型背包' },
   ],
 }
+
+// Append to the visible family, retaining the published wire IDs.
+for (const { id, family, code, tier, grade, value, slot } of additions) {
+  const group = equipmentData.families.find((row) => row.family === family)
+  const subtitle = id === 37 ? '左轮手枪' : group.label
+  group.entries.push(model(id, group.entries.length, code, subtitle))
+  equipmentData.items.push({ id: 'mod' + slot + tier, slot, tier, grade, value, designId: id })
+}
+equipmentData.families.find((row) => row.slot === 'melee').entries.push(...meleeAdditions)

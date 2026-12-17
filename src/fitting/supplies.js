@@ -1,7 +1,8 @@
 import { items } from '../cargo.js'
 import { goodsOffer } from '../application/procurement.js'
-import { gradeColors, partName, magSize } from '../kitCatalog.js'
-import { coin, icon, imageFor, supplyArt } from './art.js'
+import { gunSlots, asWeapon, gradeColors, partName, magSize } from '../kitCatalog.js'
+import { currency } from '../currency.js'
+import { icon, imageFor, supplyArt } from './art.js'
 import { containers } from './overview.js'
 import { num } from './data.js'
 
@@ -35,7 +36,7 @@ function product(ctx, id) {
     <span style="--shade:${gradeColors[item[3]]}">${item[0]}</span>
     ${supplyArt(id)}
     <small>${available ? icon('pack') + num(available * unit) : ''}</small>
-    <strong>${coin}${num(goodsOffer(ctx.q, id, ordered).cost)}</strong>
+    <strong>${currency(goodsOffer(ctx.q, id, ordered).cost)}</strong>
    </button>
    ${
      held.length
@@ -56,21 +57,22 @@ export function supplies(ctx) {
     ${rows
       .map(
         (group) => `<section>
-      <header><h2>${group.title}</h2>
-       ${
-         group.key === 'ammo'
-           ? `<span>${gear.weapon ? partName('weapon', gear.weapon) : '未装备'}</span>
-        ${gear.weapon ? imageFor('weapon', gear.weapon) + '<small>' + icon('rounds') + magSize(gear) + '/' + magSize(gear) + '</small>' : ''}`
-           : ''
-       }
-      </header>
+      ${group.key === 'ammo'
+        ? gunSlots.filter((k) => gear[k] || (k === 'weapon' && !gear.secondary)).map((k) => {
+          const rifle = asWeapon(gear,k)
+          return `<header><h2>${k === 'secondary' ? '副武器' : group.title}</h2>
+            <span>${partName(k, gear[k])}</span>
+            ${gear[k] ? imageFor(k, gear[k]) + '<small>' + icon('rounds') + magSize(rifle) + ' 发</small>' : ''}
+          </header>`
+        }).join('')
+        : `<header><h2>${group.title}</h2></header>`}
       <div class="ft-offers">${group.ids.map((id) => product(ctx, id)).join('')}</div>
     </section>`,
       )
       .join('')}
    </section>
    <div class="ft-order">
-     <button class="ft-accent" data-fit="acceptSupply" title="带回配装台，确认整套清单后扣款" aria-label="确认带回，本类待补购 ${num(cost)}">${cost ? coin + num(cost) : '确认'}</button>
+     <button class="ft-accent" data-fit="acceptSupply" title="带回配装台，确认整套清单后扣款" aria-label="确认带回，本类待补购 ${num(cost)}">${cost ? currency(cost) : '确认'}</button>
    </div>
  </div>`
 }

@@ -1,6 +1,8 @@
+import { civicWing, ventilationHouse } from './civicFacade.js'
 import { blocks, level } from './basin.js'
 
-export function landmarks({ B, S, C, L, asset }) {
+export function landmarks(api) {
+  const { B, S, C, asset } = api
   const pi = Math.PI
   for (const [x, z, w, d, id, , n, use, tone, roof] of blocks) {
     const y = n * level
@@ -44,20 +46,16 @@ export function landmarks({ B, S, C, L, asset }) {
       }
       for (const j of [-1, 1]) B(x - 3 + j * 1.05, y + 0.052, z + 4.3, 0.49, 0.019, 3.46, 'gold')
       B(x - 3, y + 0.052, z + 4.3, 2.13, 0.019, 0.49, 'gold')
-    } else if (['01', '03', '61'].includes(id)) {
-      const cx = id === '01' ? x - 2 : x
-      const l = id === '01' ? 16 : 12
+    } else if (civicWing(id)) {
+      ventilationHouse(api, id === '01' ? x - 2 : x, y, z - 7.63, id === '01' ? 16 : 12, id === '03')
+    } else if (id === '61') {
+      const cx = x
+      const l = 12
       const z0 = z - 7.63
       S(cx, y, z0, l, 2.39, 3.52, 'glass')
       B(cx, y + 2.55, z0, l + 0.66, 0.34, 4.42, tone)
       B(cx, y + 2.96, z0, l + 0.66, 0.51, 4.42, 'slab')
       for (let j = -l / 2; j <= l / 2; j += 2) B(cx + j, y + 1.27, z0, 0.17, 2.55, 3.73, 'steel')
-      if (id === '01') {
-        B(cx, y + 4.93, z0, 3.7, 3.5, 3.84, 'teal')
-        L(cx, y + 4.98, z0 + 1.96, 3.48, 2.6, '01', 'gold')
-        C(cx, y + 8.22, z0, 0.13, 3.56, 'cream')
-        C(cx, y + 10.02, z0, 0.25, 0.4, 'beacon')
-      }
     }
   }
   // Lattice line towers and sagging conductors along the eastern edge.
@@ -102,7 +100,7 @@ export function landmarks({ B, S, C, L, asset }) {
       C(x, 26.68, z, 0.22, 0.41, 'beacon')
     }
   }
-  // Passenger platform with a pitched canopy and rail signs over the southern siding.
+  // Passenger platform with a pitched canopy  over the southern siding.
   for (const x of [-141, -76, 43]) {
     B(x, 0.03, 139.3, 31, 0.1, 3.3, 'slab')
     B(x, 0.091, 140.6, 31, 0.04, 0.27, 'gold')
@@ -111,7 +109,6 @@ export function landmarks({ B, S, C, L, asset }) {
       for (const s of [-1, 1]) B(x + j * 7, 3.81, 139.75 + s * 0.95, 0.21, 0.16, 2.29, 'steel', 0, -s * 0.55)
     }
     for (let s of [-1, 1]) B(x, 4.68, 139.75 + s * 1.79, 31.43, 0.16, 3.9, 'teal', 0, -s * 0.21)
-    L(x, 3.66, 138.9, 5.23, 1.09, x === -141 ? '←   D    /    撤离' : '南线    /   RAIL  41', 'teal', pi)
     for (const s of [-1, 1]) {
       B(x + s * 4, 0.57, 139.5, 3.19, 0.14, 0.61, 'wood')
       B(x + s * 4, 0.93, 139.86, 3.19, 0.58, 0.1, 'wood')

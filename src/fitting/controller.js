@@ -1,8 +1,12 @@
-import {isAttributesOpen} from './attributes.js'
+import { briefing, briefingFooter } from './briefing.js'
+import { catalogSearch, inspectionView } from '../armoryUI.js'
+import { bindCatalog, catalogSlot, inGroup, sidearmGroup, meleeGroup } from './catalog.js'
+import { wornStamp } from '../packingRoom.js'
+import { isAttributesOpen } from './attributes.js'
 import { outfit, decodeKit, previewKit, selectedCopies } from '../kit.js'
-import { primaryGroups, accessorySlots } from '../kitCatalog.js'
+import { accessorySlots, designOf, isGun, asWeapon, socket, baseSlot } from '../kitCatalog.js'
 import { planEntries } from '../planLibrary.js'
-import { overview, footer } from './overview.js'
+import { overview, planFooter } from './overview.js'
 import { coin } from './art.js'
 import { dialogs, selector } from './panels.js'
 import { supplies } from './supplies.js'
@@ -29,7 +33,21 @@ export function createFitting(root, scene, host) {
     revision,
     afterWorkshop
   const defaults = {}
-  let returnFocus
+  let returnFocus,
+    confirmed,
+    bar = ''
+  const pending = () =>
+    !!host.draft() && !!host.profile() && !!previewKit(host.profile(), host.draft())?.report.changed
+  function accepted() {
+    if (!confirmed || !host.profile() || !host.draft() || confirmed !== wornStamp(host.profile()))
+      return false
+    const report = previewKit(host.profile(), host.draft())?.report
+    return !!report && !report.reason && !report.changed
+  }
+  function approve() {
+    confirmed = wornStamp(host.profile())
+    return host.approved()
+  }
   const keyboardTarget = () => {
     const node = document.activeElement
     if (!root.contains(node) || !node?.matches('button[data-fit]:focus-visible')) return
@@ -53,15 +71,23 @@ export function createFitting(root, scene, host) {
     host.setDraft(draft)
     ui.dirty = dirty
   }
-  function reset() {
+  function reset(resumeWorkshop = false) {
+    scene.gallery = null
     ui = fresh()
     revision = undefined
     returnFocus = undefined
-    afterWorkshop = null
+    if (!resumeWorkshop) afterWorkshop = null
     drag = null
   }
-  function hide() {
+  function hide(suspend = false) {
+    if (suspend) {
+      const row = ctx.selection?.row
+      afterWorkshop = { ui: { ...ui }, row, uid: ctx.q.layout.stash[row?.i]?.uid }
+    }
     active = false
+    scene.gallery = null
+    ui.fromLobby = false
+    if (!afterWorkshop) ui.plans = false
     root.removeAttribute('data-fitting')
     returnFocus = undefined
     scene.fittingStage = null
@@ -84,55 +110,113 @@ export function createFitting(root, scene, host) {
       change(outfit(q), false)
       base = metrics(q, host.draft())
     }
-    const result = { ...base, q, ui, draft: host.draft(), offline: !!host.offline, locked: !!host.locked?.() }
+    const result = {
+      ...base,
+      q,
+      ui,
+      draft: host.draft(),
+      preparing: host.preparing?.(),
+      locked: !!host.locked?.(),
+    }
     if (ui.slot) {
       const list = options(q, result.draft, ui.slot)
       const row = list[ui.index] ?? list[0]
       const trial = tryChoice(q, result.draft, ui.slot, row)
-      if (ui.slot === 'weapon' && ui.preset >= 0) {
+      if (isGun(ui.slot) && ui.preset >= 0) {
         const saved = planEntries(q, row.t)[ui.preset]
         if (saved)
           for (const k of accessorySlots) {
-            if (trial.pick && trial.gear[k] !== saved.gear[k]) delete trial.pick[k]
-            trial.gear[k] = saved.gear[k]
+            const key = socket(ui.slot,k)
+            if (trial.pick && trial.gear[key] !== saved.gear[k]) delete trial.pick[key]
+            trial.gear[key] = saved.gear[k]
           }
       }
       result.selection = { row, list, trial, preview: metrics(q, trial) }
     }
     return result
   }
-  function paint({ focus = false } = {}) {
+  function revealTabs() {
+    if (!active || !catalogSlot(ui.slot)) return
+    for (const tab of root.querySelectorAll(
+      '.sw-nav [aria-current=page], .ft-categories [aria-pressed=true]',
+    ))
+      tab.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }
+  window.addEventListener('resize', revealTabs)
+  function paint({ focus = false, header } = {}) {
+    if (header !== undefined) bar = header
     active = true
     const token = host.revision?.()
     if (revision !== undefined && revision !== token) reset()
     revision = token
     if (afterWorkshop) {
-      if (JSON.stringify(host.draft()) !== afterWorkshop) ui.dirty = true
+      const { ui: saved, row, uid } = afterWorkshop
       afterWorkshop = null
+      ui = saved
+      if (row && ui.slot) {
+        // A successful edit may have consumed a lower warehouse index.
+        // Restore the originating copy by identity, never by its old index.
+        const q = host.profile()
+        const list = options(q, host.draft(), ui.slot)
+        const same = list.findIndex(
+          (r) =>
+            r.t === row.t &&
+            (uid ? q.layout.stash[r.i]?.uid === uid : r.worn === row.worn && r.market === row.market),
+        )
+        ui.index =
+          same < 0
+            ? Math.max(
+                0,
+                list.findIndex((r) => r.t === row.t),
+              )
+            : same
+      }
     }
     ctx = state()
     const offsets = new Map(
       [...root.querySelectorAll('[data-fscroll]')].map((node) => [node.dataset.fscroll, node.scrollTop]),
     )
     const previous = keyboardTarget()
-    const spin = ui.profile ? 'profile' : ui.beforeSupply ? 'supplies' : ui.slot || 'body'
+    const spin = ui.profile
+      ? 'profile'
+      : ui.beforeSupply
+        ? 'supplies'
+        : ui.slot || (ui.plans ? 'body' : 'briefing')
+    ctx.briefing = spin === 'briefing'
+    const catalog = catalogSlot(spin)
+    if (!catalog) scene.gallery = null
     const carrier = ctx.selection?.preview?.stage.next ?? ctx.stage.next
-    root.dataset.fitting = spin
+    root.dataset.fitting = baseSlot(spin)
     root.hidden = false
-    const chrome = ui.profile ? '' : ui.beforeSupply ? supplies(ctx) : ui.slot ? selector(ctx) : overview(ctx)
+    const search = catalog ? catalogSearch() : ''
+    if (scene.gallery) {
+      root.innerHTML = inspectionView(scene.gallery, designOf(ui.slot, ctx.selection.row.t).id) + search
+      return
+    }
+    const chrome = ui.profile
+      ? ''
+      : ui.beforeSupply
+        ? supplies(ctx)
+        : ui.slot
+          ? selector(ctx)
+          : ctx.briefing
+            ? briefing(ctx)
+            : overview(ctx)
     const modal = dialogs(ctx)
-    root.innerHTML = `<main class="ft-page">
+    const top = catalog ? host.catalogHeader() : ctx.briefing ? bar : ''
+    root.innerHTML = `${top ? '<div class="bf-bar"' + (modal ? ' inert' : '') + '>' + top + '</div>' : ''}<main class="ft-page">
      <div class="ft-orbit" data-orbit aria-label="拖动旋转，滚轮缩放，双击复位"></div>
      <div class="ft-world"></div>
      <div class="ft-layout" ${modal ? 'inert' : ''}>
        <div class="ft-label" aria-hidden="true">${ui.beforeSupply ? (ui.type === 'ammo' ? '弹药配置' : ui.type === 'med' ? '药品配置' : '物资配置') : '预配装'}</div>
        <div class="ft-bank" aria-label="账户余额">${coin}<strong>${num(ctx.q.credits)}</strong></div>
-       ${chrome}${footer(ctx)}
+       ${chrome}${spin === 'body' ? planFooter() : briefingFooter(ctx)}
      </div>
      ${modal}
      <div class="ft-disconnected" hidden>与服务器的连接已中断</div>
-    </main>`
-    scene.fittingStage = { profile: carrier, slot: spin, viewport: root.querySelector('.ft-world') }
+    </main>${search}`
+    if (catalog) revealTabs()
+    scene.fittingStage = { profile: spin === 'secondary' ? { ...carrier, gear: asWeapon(carrier.gear, spin) } : carrier, slot: baseSlot(spin), viewport: root.querySelector('.ft-world') }
     for (const node of root.querySelectorAll('[data-fscroll]'))
       node.scrollTop = offsets.get(node.dataset.fscroll) ?? 0
     if (ui.focusPack || ui.focusSafe) {
@@ -169,6 +253,7 @@ export function createFitting(root, scene, host) {
   }
   function back() {
     if (ui.dialog) return close()
+    if (ui.fromLobby) return host.navigate('back')
     if (ui.beforeSupply && !ui.profile) return cancelSupplies()
     if (ui.slot || ui.profile) {
       ui.slot = null
@@ -176,7 +261,11 @@ export function createFitting(root, scene, host) {
       paint()
       return
     }
-    host.navigate('home')
+    if (ui.plans) {
+      ui.plans = false
+      return paint()
+    }
+    host.navigate('back')
   }
   function open(type, extra = {}) {
     if (!ui.dialog) returnFocus = keyboardTarget()
@@ -226,6 +315,7 @@ export function createFitting(root, scene, host) {
         return info('原有容器或锁定状态已变化，当前配装已保留')
       change(candidate, false)
     }
+    ui.plans = true
     ui.active = key
     ui.packOpen = false
     ui.dialog = ''
@@ -250,14 +340,15 @@ export function createFitting(root, scene, host) {
     const life = trial.orderLife?.[slot] ?? 100
     open('condition', { lifeSlot: slot, life, preferred: defaults[slot] ?? life })
   }
-  function inspect(slot, tier) {
+  function inspect(slot, tier, group = slot === 'melee' ? meleeGroup : slot === 'sidearm' ? sidearmGroup : -1) {
+    if (isGun(slot)) ui.gun = slot
     const list = choices(ctx.q, ctx.draft, slot)
     ui.slot = slot
-    ui.group = -1
+    ui.group = group
     ui.presets = false
     ui.preset = -1
-    const exact = (row) => row.t === tier
-    const activeRow = list.findIndex(row => row.active && (!tier || exact(row)))
+    const exact = (row) => (!tier || row.t === tier) && inGroup(group, row.t)
+    const activeRow = list.findIndex((row) => row.active && exact(row))
     const target = activeRow >= 0 ? activeRow : list.findIndex(exact)
     if (tier && target < 0) {
       ui.slot = null
@@ -267,18 +358,40 @@ export function createFitting(root, scene, host) {
     ui.dialog = ''
     paint({ focus: true })
   }
+  const catalogKey = bindCatalog(root, scene, {
+    current: () =>
+      host.bench?.current() ?? (active && canEdit() && !ui.dialog && catalogSlot(ui.slot) ? ctx : null),
+    select(item) {
+      if (host.bench?.current()) return host.bench.select(item)
+      if (!item) return
+      if (item.k === 'weapon' && ui.gun === 'secondary') item = { ...item, k: 'secondary' }
+      const group = item.k === ui.slot && inGroup(ui.group, item.t) ? ui.group : undefined
+      if (item.k === ui.slot && item.t === ctx.selection.row.t) return paint({ focus: true })
+      inspect(item.k, item.t, group)
+    },
+    repaint: () => (host.bench?.current() ? host.bench.paint(true) : paint({ focus: true })),
+  })
   function equip(draft) {
     const result = previewKit(ctx.q, draft)
     if (!result?.refs) return info(result?.report.reason || '物资超出容量，请先整理容器')
     change(draft)
+    ui.fromLobby = false
     ui.slot = null
     ui.dialog = ''
     paint()
   }
-  function edit(draft, slot) {
-    if (!draft.gear.weapon) return info('请先选择主武器')
-    afterWorkshop = JSON.stringify(ctx.draft)
-    host.edit(draft, slot)
+  function edit(draft, slot, gun = ui.slot) {
+    if (!draft.gear[gun]) return info('请先选择武器')
+    const row = ctx.selection?.row
+    const target =
+      ui.fromLobby && row && ui.preset < 0
+        ? row.worn
+          ? 'current'
+          : row.market
+            ? row.id
+            : ctx.q.layout.stash[row.i]?.uid
+        : 'draft'
+    host.edit(draft, slot, target, gun)
   }
   async function save() {
     const index = ui.bookIndex
@@ -305,6 +418,7 @@ export function createFitting(root, scene, host) {
     if (ctx.locked || host.locked?.()) return info('请先取消准备')
     if (!ticket?.ready) return info(ticket?.reason || '与当前配装相同')
     const { q } = ctx
+    const approving = ui.approving
     const success = await host.apply(
       {
         code: ticket.code,
@@ -319,6 +433,7 @@ export function createFitting(root, scene, host) {
     )
     if (!success) return
     reset()
+    if (approving && active && host.profile()) return approve()
     if (active && host.profile()) paint()
     info('配装已更新')
   }
@@ -332,7 +447,7 @@ export function createFitting(root, scene, host) {
       case 'warehouse':
         return host.navigate('stash')
       case 'party':
-        return host.navigate(host.offline ? 'supplies' : 'party')
+        return host.navigate('party')
       case 'profile':
         ui.profile = !ui.profile
         ui.slot = null
@@ -355,8 +470,20 @@ export function createFitting(root, scene, host) {
       case 'codes':
       case 'ledger':
         return open(fit)
+      case 'discard':
+        if (ctx.locked) return
+        reset()
+        change(outfit(ctx.q), false)
+        return paint()
+      case 'plans':
+        ui.plans = true
+        return paint()
+      case 'acceptKit':
+        if (ctx.locked) return
+        if (!ctx.report.changed && !ctx.report.reason) return approve()
+        return open('review', { approving: true, omitted: new Set() })
       case 'review':
-        return open(fit, { omitted: new Set() })
+        return open(fit, { approving: false, omitted: new Set() })
       case 'togglePurchase': {
         const key = btn.dataset.key
         if (ui.omitted.has(key)) ui.omitted.delete(key)
@@ -403,11 +530,12 @@ export function createFitting(root, scene, host) {
         ui.presets = false
         return paint()
       case 'category': {
-        ui.group = idx
-        ui.index =
-          idx < 0 ? 0 : ctx.selection.list.findIndex((row) => primaryGroups[idx].tiers.includes(row.t))
-        ui.preset = -1
-        return paint({ focus: true })
+        const nextSlot = idx === meleeGroup ? 'melee' : idx === sidearmGroup ? 'sidearm' : (ui.gun ?? 'weapon')
+        if (ui.slot === nextSlot && inGroup(idx, ctx.selection.row.t)) {
+          ui.group = idx
+          return paint({ focus: true })
+        }
+        return inspect(nextSlot, undefined, idx)
       }
       case 'presets':
         ui.presets = !ui.presets
@@ -417,7 +545,7 @@ export function createFitting(root, scene, host) {
         ui.preset = idx
         return paint()
       case 'edit':
-        return edit(ctx.selection?.trial ?? ctx.draft, slot)
+        return edit(ctx.selection?.trial ?? ctx.draft, slot, btn.dataset.gun)
       case 'equip':
         return equip(ctx.selection.trial)
       case 'remove':
@@ -523,8 +651,21 @@ export function createFitting(root, scene, host) {
   window.addEventListener(
     'keydown',
     (e) => {
-      if (!active || isAttributesOpen() || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return
+      if (isAttributesOpen() || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.target.closest?.('.ar-find') || catalogKey(e) || !active) return
       const dialog = root.querySelector('[role=dialog]')
+      if (
+        !dialog &&
+        ctx.briefing &&
+        !e.shiftKey &&
+        (e.code === 'KeyL' || (e.key === 'Tab' && !root.contains(document.activeElement)))
+      ) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        if (canEdit() && !e.repeat)
+          root.querySelector(e.code === 'KeyL' ? '[data-fit=plans]' : '[data-fit=warehouse]')?.click()
+        return
+      }
       if (e.key === 'Tab' && dialog) {
         const rows = [...dialog.querySelectorAll('input,button:not(:disabled)')]
         if (rows.length && document.activeElement === rows[e.shiftKey ? 0 : rows.length - 1]) {
@@ -543,11 +684,12 @@ export function createFitting(root, scene, host) {
           root.querySelector(ui.dialog === 'save' ? '[data-fit=write]' : '[data-fit=import]')?.click()
       } else if (
         !e.target.matches('input') &&
-        ui.slot === 'weapon' &&
+        catalogSlot(ui.slot) &&
+        !scene.gallery &&
         !ui.dialog &&
         ['KeyQ', 'KeyE'].includes(e.code)
       ) {
-        const n = primaryGroups.length
+        const n = meleeGroup + 1
         const next = ((ui.group + (e.code === 'KeyQ' ? n : 1) + 1) % (n + 1)) - 1
         root.querySelector(`[data-fit=category][data-idx="${next}"]`)?.click()
         e.stopImmediatePropagation()
@@ -562,11 +704,27 @@ export function createFitting(root, scene, host) {
     paint,
     hide,
     reset,
-    previewSlot,
-    previewItem(slot,tier) {
-      if (active && ['weapon','sidearm'].includes(slot) && Number.isInteger(tier)) inspect(slot,tier)
+    accepted,
+    pending,
+    forget() {
+      confirmed = null
     },
+    previewOperator(origin = '') {
+      ui.slot = null
+      ui.fromLobby = origin
+      ui.profile = true
+      paint()
+    },
+    previewWear(slot, origin = '') {
+      ui.fromLobby = origin
+      if (active) inspect(slot)
+    },
+    previewSlot,
     active: () => active,
+    applyWorkshop() {
+      afterWorkshop = null
+      ui.dirty = true
+    },
     // The lobby has verified that no carried or stored object changed.
     // Reuse the current selection, including any unfinished supply edits.
     walletChanged(nextRevision) {
@@ -578,6 +736,7 @@ export function createFitting(root, scene, host) {
     },
     markDirty: () => {
       ui.dirty = true
+      if (afterWorkshop) afterWorkshop.ui.dirty = true
     },
   }
 }

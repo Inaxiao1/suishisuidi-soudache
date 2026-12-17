@@ -1,3 +1,4 @@
+import { additions } from './armoryExpansion.js'
 // Digital collectables for the Spillway catalogue. Slot keys form the appended
 // DL3 digits. Compatibility is authored against our own gallery IDs only.
 import { attachmentNames } from './attachmentNames.js'
@@ -55,44 +56,59 @@ export const extraItems = [
   ),
 ]
 
-// Presentation profiles for the six fictional collections. Older items
-// remain universal so pre-existing copies and codes always round-trip.
-const hidden = {
-  rifle: [],
-  smg: ['supportAlt', 'mount', 'sideSight', 'topRail'],
-  sniper: ['leftPanel', 'rightPanel', 'magwell', 'topRail'],
-  marksman: ['rightPanel', 'leftPanel'],
-  shotgun: ['mount', 'sideSight', 'topRail', 'leftRail', 'rightRail', 'magwell'],
-  lmg: ['magwell', 'frontGrip', 'sideSight'],
+// Primary catalogue ids are stable across inventory sorting and translations.
+// Only listed sockets exist. Both groups are part of the saved build.
+function layout(visible, optional) {
+  const main = Object.freeze(['mag', 'muzzle', 'optic', 'stock', ...visible.split(' ')])
+  return Object.freeze({ main, all: Object.freeze([...main, ...optional.split(' ')]) })
 }
-const exceptions = {
-  1: ['rightPanel', 'rightRail'],
-  2: ['mount', 'leftRail'],
-  3: ['topRail'],
-  5: ['leftPanel', 'rightPanel'],
-  6: ['device'],
-  7: ['barrel', 'guard'],
-  9: ['frontGrip'],
-  10: ['leftRail', 'rightRail'],
-  11: ['device', 'mount'],
-  13: ['mount'],
-  14: ['topRail', 'sideSight'],
-  15: ['device'],
-  17: ['device'],
-  18: ['leftPanel', 'rightPanel'],
-  19: ['guard'],
-  21: ['leftRail', 'rightRail'],
-  22: ['device'],
-  23: ['mount', 'topRail'],
+
+const layouts = Object.freeze({
+  0: layout('barrel frontGrip rearGrip topRail device guard', 'support leftRail rightRail leftPanel rightPanel mount sideSight magwell'),
+  1: layout('barrel frontGrip rearGrip topRail device guard', 'support leftRail leftPanel mount sideSight magwell'),
+  2: layout('barrel frontGrip rearGrip topRail device guard', 'support rightRail leftPanel rightPanel sideSight magwell'),
+  3: layout('barrel frontGrip rearGrip device guard', 'support leftRail rightRail leftPanel rightPanel mount sideSight magwell'),
+  4: layout('barrel frontGrip rearGrip magwell device', 'support leftRail rightRail leftPanel rightPanel guard'),
+  5: layout('barrel frontGrip rearGrip magwell device', 'support leftRail rightRail guard'),
+  6: layout('barrel frontGrip rearGrip magwell', 'support leftRail rightRail leftPanel rightPanel guard'),
+  7: layout('frontGrip rearGrip magwell device', 'support leftRail rightRail leftPanel rightPanel'),
+  8: layout('barrel support rearGrip mount', 'frontGrip leftRail rightRail device sideSight guard'),
+  9: layout('barrel support rearGrip mount', 'leftRail rightRail device sideSight guard'),
+  10: layout('barrel support rearGrip mount', 'frontGrip device sideSight guard'),
+  11: layout('barrel support rearGrip', 'frontGrip leftRail rightRail sideSight guard'),
+  12: layout('barrel support frontGrip rearGrip mount', 'leftRail rightRail topRail device sideSight magwell guard'),
+  13: layout('barrel support frontGrip rearGrip', 'leftRail rightRail topRail device sideSight magwell guard'),
+  14: layout('barrel support frontGrip rearGrip mount', 'leftRail rightRail device magwell guard'),
+  15: layout('barrel support frontGrip rearGrip mount', 'leftRail rightRail topRail sideSight magwell guard'),
+  16: layout('barrel frontGrip', 'support rearGrip leftPanel rightPanel device guard'),
+  17: layout('barrel frontGrip', 'support rearGrip leftPanel rightPanel guard'),
+  18: layout('barrel frontGrip', 'support rearGrip device guard'),
+  19: layout('barrel frontGrip', 'support rearGrip leftPanel rightPanel device'),
+  20: layout('barrel support topRail rearGrip', 'leftRail rightRail leftPanel rightPanel device mount guard'),
+  21: layout('barrel support topRail rearGrip', 'leftPanel rightPanel device mount guard'),
+  22: layout('barrel support topRail rearGrip', 'leftRail rightRail leftPanel rightPanel mount guard'),
+  23: layout('barrel support rearGrip', 'leftRail rightRail leftPanel rightPanel device guard'),
+})
+// Preserve the authored model layouts. Simpler silhouettes expose only the
+// sockets that can be previewed without replacing integral furniture.
+const fixed = {
+  41:'stock',42:'support mount',43:'stock',44:'stock',49:'frontGrip',52:'muzzle barrel',58:'mag',59:'stock',60:'stock',
+  62:'support',63:'support guard',64:'mag frontGrip support',66:'support',70:'support device',
+  72:'mag support frontGrip stock device',76:'stock',77:'muzzle barrel',80:'mag frontGrip stock',84:'stock'
 }
+const extraLayouts = new Map(additions.filter(d=>d.slot==='weapon').map(d=>{
+ const {main,all}=layouts[d.rig]
+ const excluded=new Set(fixed[d.id]?.split(' '))
+ const filter=slots=>Object.freeze(slots.filter(k=>!excluded.has(k)))
+ return [d.id,Object.freeze({main:filter(main),all:filter(all)})]
+}))
+export function slotLayout(design) {
+  return design?.slot === 'primary' && Number.isInteger(design.id) ? layouts[design.id] ?? extraLayouts.get(design.id) : undefined
+}
+
 export function supportsDesign(design, slot, tier) {
-  if (!design || design.slot !== 'primary') return false
-  if (slot === 'mag' || (slot === 'muzzle' && tier <= 2) || (slot === 'support' && tier === 1)) return true
-  if (
-    hidden[design.family]?.includes(slot === 'support' ? 'supportAlt' : slot) ||
-    exceptions[design.id]?.includes(slot)
-  )
-    return false
+  if (!slotLayout(design)?.all.includes(slot)) return false
+  if (slot === 'support' && design.family === 'smg' && tier > 1) return false
   if (slot === 'optic' && tier > 4 && ['smg', 'shotgun'].includes(design.family)) return false
   if (tier === 3 && ['stock', 'barrel', 'guard'].includes(slot) && design.index === 1) return false
   return true

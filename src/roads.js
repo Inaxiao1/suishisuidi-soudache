@@ -35,6 +35,9 @@ const works = [
   [[351,192],[384,175],[415,156]],
   [[380,209],[402,213],[446,223],[459,267],[471,313]],
   [[278,359],[304,352]],
+  // Outer platform access roads continue past the last supply points.
+  [[-108,-408],[-98,-423],[-90,-437],[-90,-459]],
+  [[-266,162.5],[-270,184],[-267,207],[-254,221],[-254,242]],
 ]
 export function roundStreet(line) {
   const pts=[line[0]]

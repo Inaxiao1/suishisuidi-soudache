@@ -1,0 +1,136 @@
+/* Shared by the hangar and the live action menu. */
+#ops.sw-lobby[data-sw=settings] .sw-stack{width:min(100%,1080px);height:94%;margin:auto;overflow:hidden;pointer-events:auto}
+#online-panel[data-mode=settings]{padding:3vh max(3vw,env(safe-area-inset-left));background:#030b12aa;align-items:center}
+#online-panel[data-mode=settings] .cs-panel{width:min(100%,1080px);margin:auto;max-height:92vh}
+.cs-panel,.cs-capture,.tc-editor{--accent:var(--ui-accent);color:#eef6f8;font:500 clamp(13px,1.02vw,17px)/1.5 "PingFang SC","Microsoft YaHei",sans-serif}
+.cs-panel{background:linear-gradient(115deg,#16283df7,#091322fc 69%);border:1px solid var(--ui-line);height:100%;display:flex;flex-direction:column;box-shadow:inset 0 2px #41a8d770}
+.cs-head,.cs-selector,.cs-row,.cs-keygrid button,.cs-capture footer,.tc-tools header{display:flex;align-items:center;gap:.8em}
+.cs-head{padding:1em 1.5em;border-bottom:1px solid var(--ui-line);background:#020c136b;flex-wrap:wrap}
+.cs-head h2{display:flex;align-items:center;gap:.55em;font-size:1.4em;letter-spacing:.08em}
+.cs-head :is(svg,strong){color:var(--accent)}
+.cs-head svg,.cs-panel .cs-primary svg{width:1.2em;height:1.2em}
+.cs-head button{margin-left:auto}
+.cs-panel :is(h2,h3,p),.cs-capture :is(h2,p){margin:0}
+.cs-panel h3{font-size:1.05em;color:#f1fcff;letter-spacing:.05em;font-weight:650}
+.cs-panel small,.cs-touch p{font-size:.92em;color:#aac0ca;line-height:1.65}
+.cs-panel button,.cs-capture button,.tc-tools button{border:1px solid #a6d6e047;background:#a7c7d60c;color:#dce9ef;min-height:2.65em;padding:.45em 1em;cursor:pointer;font:inherit}
+.cs-panel button:hover,.cs-capture button:hover,.tc-tools button:hover{color:white;background:var(--ui-hover);border-color:#75bbda88}
+.cs-body{overflow:auto;min-height:0;flex:1;padding:0 1.6em 2em;overscroll-behavior:contain}
+.cs-selector,.cs-row,.cs-keygrid button{justify-content:space-between}
+.cs-selector{border-bottom:1px solid var(--ui-line);padding:1.05em 0}
+.cs-selector>div+div{display:flex;flex-shrink:0}
+.cs-selector button{min-width:6.5em}
+.cs-quality button{min-width:9.75em}
+:is(#ops,#online-panel) .cs-selector button[aria-pressed=true]{background:var(--ui-selected);color:var(--accent);border-color:var(--ui-selected-edge);box-shadow:inset 0 -2px var(--accent)}
+.cs-columns{display:grid;grid-template-columns: minmax(0, .9fr) minmax(0,1.25fr);gap:2em;padding-top:1.3em}
+.cs-columns>div:first-child{border-right:1px solid var(--ui-line);padding-right:2em}
+.cs-columns section+section{margin-top:1.7em}
+.cs-columns h3:before{content:"";display:inline-block;width:3px;height:1em;background:var(--accent);vertical-align:-.13em;margin-right:.6em}
+.cs-range,.tc-tools label{display:grid;align-items:center;grid-template-columns:7em minmax(0,1fr) 3em;gap:.65em}
+.cs-range{padding:.58em 0;min-height:3.3em}
+:is(.cs-panel,.tc-tools) output{color:var(--accent);font:bold 1.04em var(--ui-numbers);text-align:right}
+#ops .cs-panel input[type=range],#online-panel .cs-panel input[type=range],.tc-tools input{min-width:0;display:block;width:100%;accent-color:var(--accent);touch-action:pan-y;margin:0;padding:0;cursor:pointer;height:2em;background:none;border:0}
+.cs-keygrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.6em 1.1em;margin-top:1.1em}
+.cs-keygrid section+section{margin:0}
+.cs-keygrid h3{margin-bottom:.48em}
+.cs-keygrid button{width:100%;border:0;border-bottom:1px solid #b1d9f115;gap:3px;background:none;padding:.25em .4em}
+.cs-keygrid kbd{font:600 .95em var(--ui-numbers);padding:.28em .6em;color:#d2e3eb;border:1px solid #90b3bd66;min-width:3em;background:#0e161d}
+.cs-keygrid button:hover kbd{color:var(--accent);border-color:var(--accent)}
+.cs-capture,.tc-editor{position:fixed;margin:auto;border:1px solid #7294a488;padding:1.7em;background:#101f29;box-shadow:0 14px 92px #000b}
+.cs-capture::backdrop,.tc-editor::backdrop{background:#03080cbd}
+.cs-capture{width:min(410px,90vw)}
+.cs-capture [role=status]{margin:1.4em 0;padding:2.1em 1em;border:1px dashed #8bdbff77;background:var(--ui-hud);text-align:center;color:var(--accent)}
+.cs-capture footer{justify-content:flex-end}
+.cs-sketch{height:clamp(104px,23vh,240px);margin:1em 0;position:relative;background:linear-gradient(145deg,#163457c9,#09151dec),url('/assets/watershed.jpg') center/cover;border:1px solid var(--ui-line);display:grid;place-items:center}
+.cs-sketch :is(i,em){display:grid;place-items:center;border-radius:50%;position:absolute;height:28%;aspect-ratio:1;border:1px solid #c3eaff99;background:#071a317d}
+.cs-sketch i{left:9%;bottom:14%;height:48%}
+.cs-sketch :is(i,em):before{content:"";width:54%;aspect-ratio:1;border-radius:50%;background:#5fbbe460;border:1px solid var(--mint)}
+.cs-sketch em{right:10%;top:34%}
+.cs-sketch em+em{right:23%;top:60%;height:20%}
+.cs-sketch em+em+em{right:14%;top:70%;height:19%}
+.cs-panel .cs-primary,.tc-tools [data-edit=save],.cs-capture [data-swap]{background:var(--ui-action);color:var(--ui-ink);font-weight:700}
+.cs-panel .cs-primary{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:3.4em}
+.cs-touch p{margin:1.25em 0 .5em;color:#deedf2}
+@media(max-width:740px){
+ .cs-columns{grid-template-columns:1fr;gap:1.6em}
+ .cs-columns>div:first-child{border:0;padding:0}
+ [data-device=mobile] .cs-columns>div:last-child{grid-row:1}
+ .cs-selector button{min-width:0;padding:.55em .85em}
+ .cs-body{padding:0 1em 1.5em}
+ .cs-head{padding:.75em 1em;gap:.4em}
+ .cs-head h2{font-size:1.2em}
+ .cs-head small{font-size:11px}
+ .cs-keygrid{grid-template-columns:1fr}
+}
+@media(max-width:360px){
+ .cs-selector{flex-wrap:wrap}
+ .cs-selector>div+div{width:100%}
+ .cs-selector button{flex:auto}
+}
+@media(max-height:530px){
+ .cs-head{padding:.55em 1em}
+ .cs-head h2{font-size:1.15em}
+ .cs-selector,.cs-columns{padding-top:.62em}
+ .cs-selector{padding-bottom:.62em}
+ .cs-columns{gap:1em}
+ .cs-range{padding:.15em 0;min-height:2.6em}
+ .cs-sketch{height:56px;margin:.55em 0}
+ .cs-panel .cs-primary{min-height:2.9em}
+}
+.tc-surface,.tc-editor{position:fixed;inset:0;z-index:17;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overflow:hidden}
+.tc-editor{margin:0;width:100%;height:100%;max-width:none;max-height:none;padding:0;border:0;background:linear-gradient(#0b1d27ba,#06111ed6),url('/assets/watershed.jpg') center/cover}
+.tc-pad{position:absolute;inset:max(4px,env(safe-area-inset-top)) max(6px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left))}
+.tc-pad button{position:absolute;gap:0;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;justify-content:center;
+ padding:0;border:1px solid #e3f5ff94;border-radius:50%;background:radial-gradient(#102b4932,#06173195);box-shadow:inset 0 0 0 2px #01071126,0 0 5px #0004;color:white;font:600 clamp(10px,1.36vmin,15px)/1.16 sans-serif;text-shadow:0 1px 3px #00131f;touch-action:none;white-space:nowrap}
+.tc-pad button>*{pointer-events:none}
+.tc-pad button svg{height:57%;width:62%;filter:drop-shadow(0 1px 2px #0008)}
+.tc-pad button svg:has(+span){height:42%}
+.tc-pad [data-pad^=Digit]{border-radius:6px}
+.tc-pad button[data-pad=Fire]{background:#1e283493;border:2px solid #ffffffbb}
+.tc-pad button[data-pad=Fire] svg{height:75%;width:75%}
+.tc-pad [data-pad=Stick]{background:#10417166;border:1px dashed #fff9;box-shadow:inset 0 0 0 10px #0e192457}
+.tc-pad [data-pad=Stick] i{width:46%;height:46%;border-radius:50%;border:1px solid #fff9;background:#d5e2e880}
+.tc-pad .tc-run i,.tc-pad .tc-on,.tc-pad .tc-selected{background:var(--ui-selected);border-color:var(--ui-accent);color:#abe5ff;box-shadow:0 0 0 2px #4ec5fa63,inset 0 0 16px #76cef633}
+.tc-editor .tc-pad button{cursor:move}
+.tc-guide{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none;font-size:24px;color:#d9e5ec88}
+.tc-tools{position:absolute;top:max(env(safe-area-inset-top),6px);left:50%;transform:translateX(-50%);background:#07151ef2;border:1px solid #71a2b875;padding:.55em .8em;width:clamp(265px,38vw,416px);font-size:clamp(11px,1.46vw,15px);box-shadow:0 5px 32px #0005}
+.tc-tools.tc-bottom{bottom:max(env(safe-area-inset-bottom),8px);top:auto}
+.tc-tools.tc-moving{opacity:.25;pointer-events:none}
+.tc-tools header{gap:.32em;margin-bottom:.35em}
+.tc-tools header b{margin-right:auto}
+.tc-tools button{padding:.26em .68em;min-height:2.35em}
+.tc-tools label{grid-template-columns:3.5em 1fr 3.5em}
+.tc-tools small{display:block;color:#b1cacf;text-align:center}
+@media(orientation:portrait){
+ .tc-tools{top:23%;width: min(92vw,350px)}
+ .tc-tools.tc-bottom{top:auto;bottom:26%}
+}
+[data-device=mobile] #hud :is(.quick,.mapKey,.portrait,.task,.gun,kbd){display:none}
+[data-device=mobile] #hud .radar{width:min(19vh,20vw);top:max(3vh,env(safe-area-inset-top));left:max(2vw,env(safe-area-inset-left))}
+[data-device=mobile] #hud .timer{font-size:12px}
+[data-device=mobile] #hud #bearing{width:40vw}
+[data-device=mobile] #hud .status{left:max(2vw,env(safe-area-inset-left));bottom:max(2.5vh,env(safe-area-inset-bottom));transform-origin:bottom left;transform:scale(.72)}
+[data-device=mobile] #hud .gear{right:max(2vw,env(safe-area-inset-right));bottom:max(1vh,env(safe-area-inset-bottom));transform:scale(.72);transform-origin:bottom right}
+[data-device=mobile] #hud .ammo{min-width:0}
+[data-device=mobile] #hud #hint{bottom:30%;font-size:12px;max-width:48vw;white-space:normal;text-align:center}
+[data-device=mobile] #toast{top:20%;bottom:auto;white-space:normal;text-align:center;max-width:68vw;font-size:12px;pointer-events:none}
+[data-device=mobile] .sw-rail kbd,[data-device=mobile] #panel kbd,[data-device=mobile] #ops.screen-decode kbd{display:none}
+@media(orientation:portrait){
+ [data-device=mobile] #hud .gear{bottom:16%}
+ [data-device=mobile] #hud .status{bottom:1%}
+ [data-device=mobile] #hud .radar{width:25vw}
+}
+
+.tc-pad [data-pad=KeyP]{z-index:2}
+.tc-pad .tc-equipped{background:#11365ba8;border-color:var(--ui-accent);color:#beebff}
+.tc-tools.tc-fold{width:auto;padding:0}
+.tc-tools.tc-fold header{margin:0}
+.tc-tools.tc-fold header>*:not([data-edit=fold]),.tc-tools.tc-fold :is(label,small){display:none}
+[data-device=mobile] :is(.wh-wear,[data-from],.wh-wear *,[data-from] *){-webkit-touch-callout:none;-webkit-user-drag:none;-webkit-user-select:none;user-select:none}
+.tc-grab{outline:2px solid var(--ui-accent)!important;outline-offset:-2px;filter:brightness(1.35)}
+@media(min-width:980px) and (min-height:800px){
+ .cs-keygrid{gap:1.2em}
+ .cs-keygrid button{min-height:2.35em}
+ .cs-keygrid kbd{padding:.18em .52em}
+ .cs-columns>div:first-child{position:sticky;top:1em;align-self:start}
+}

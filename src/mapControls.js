@@ -1,4 +1,4 @@
-import { mapPoint, zoomMap, panMap, onMap, hoverNote, shipmentPlan } from './atlas.js'
+import { mapPoint, zoomMap, minMapZoom, panMap, onMap, hoverNote, shipmentPlan } from './atlas.js'
 import { drawMenu } from './menu.js'
 import { el } from './hud.js'
 import { mountDirectory } from './directory.js'
@@ -6,7 +6,7 @@ import { entries, relays, shafts } from './basin.js'
 import { exits } from './content/maps/index.js'
 import { removeStop, setVia } from './paths.js'
 
-// Both entry points use the same atlas, floor filters, route planner and input bindings.
+import { desks, stampName } from './outpost.js'
 export function bindMap(state, act, info) {
   const { raid, hud } = state
   const keys = mountDirectory(raid, () => drawMenu(state))
@@ -14,7 +14,7 @@ export function bindMap(state, act, info) {
     ignoreClick = false
   document.addEventListener('pointerdown', (e) => {
     ignoreClick = false
-    if (e.target !== el('bigmap') || e.button !== 0 || raid.zoom <= (raid.layer === 4 ? 3.9 : 1)) return
+    if (e.target !== el('bigmap') || e.button !== 0 || raid.zoom <= minMapZoom(raid.layer)) return
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, anchor: mapPoint(raid, e) }
     e.target.setPointerCapture(e.pointerId)
   })
@@ -82,10 +82,22 @@ export function bindMap(state, act, info) {
     }
     if (action === 'layer') {
       if (i === 4 || raid.layer === 4) {
-        raid.zoom = i === 4 ? 3.9 : 1
+        raid.zoom = minMapZoom(i)
         raid.centerX = raid.centerZ = 0
       }
       raid.layer = i
+    }
+    if (action === 'cert') {
+      const box = raid.crates[desks[i]]
+      if (!box) return
+      const stop = { x: box.x, z: box.z, y: box.base || 0, desk: i, name: stampName(i) }
+      if (raid.selectedExit) setVia(raid, raid.via?.desk === i ? [] : [stop])
+      else {
+        setVia(raid, [])
+        raid.waypoint = raid.waypoint?.desk === i ? null : stop
+      }
+      raid.layer = 0
+      info('到达验收点后按 F 搜索，成功撤离后签发验收单')
     }
     if (action === 'filter') raid.filter = i
     if (action === 'survey') raid.schematic = !raid.schematic

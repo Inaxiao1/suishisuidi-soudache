@@ -59,7 +59,7 @@ export const base = () => ({
   kills: 0,
   mission: 0,
   levels: [0, 0, 0, 0],
-  settings: { volume: 55, sens: 50, zoom: 65, fov: 67, motion: 70, quality: 100 },
+  settings: { volume: 55, sens: 50, zoom: 65, fov: 68, motion: 70, quality: 100 },
 })
 // One localStorage record contains both the debited loadout and what survives
 // interruption. Updating them together prevents duplicating a carried item.

@@ -1,5 +1,6 @@
 const art = {
   forward: '<path fill="currentColor" stroke="none" d="M1 4h6l7 8-7 8H1l7-8zm10 0h5l7 8-7 8h-5l7-8z"/>',
+  people: '<circle cx="9" cy="7" r="3.4"/><path d="M2 20v-1a7 6 0 0 1 14 0v1zM16 4a3.3 3.3 0 0 1 0 6.5M18 13q4 1 4 6v1h-3"/>',
   pin: '<path d="M19 10q0 5-7 12Q5 15 5 10a7 7 0 0 1 14 0Z"/><circle cx="12" cy="10" r="2.2"/>',
   clock: '<circle cx="12" cy="13" r="8"/><path d="M12 7v6l4 2M9 2h6m2 3 2-2"/>',
   gear: '<path d="m9 4 1-2h4l1 2 3 1 2 1 2 4-2 2 1 3-2 4-3 0-2 3h-4l-2-3H5l-2-4 1-3-2-2 2-4 2-1z"/><circle cx="12" cy="12" r="4"/>',
@@ -18,6 +19,7 @@ const art = {
   coil: '<ellipse cx="8" cy="12" rx="6" ry="9"/><ellipse cx="8" cy="12" rx="3" ry="5"/><path d="M8 3h8c8 0 8 18 0 18H8m6-18q7 9 0 18"/>',
   watch: '<circle cx="12" cy="12" r="7"/><path d="m8 6 1-5h6l1 5m0 12-1 5H9l-1-5m4-10v4l3 1"/>',
   ammo: '<path fill="currentColor" d="M3 19V8l2-5 2 5v11zm7 0V8l2-5 2 5v11zm7 0V8l2-5 2 5v11zM2 22h6m1 0h6m1 0h6"/>',
+  sidearm: '<path d="M2 6h19l1 4h-4l2 9h-5l-2-8H2zm6 5v3h6M3 8h17"/>',
   rifle:
     '<path fill="currentColor" stroke="none" d="M0 8h16l6-2h11V4h8v2h18v2h7v1h14v3H66v1H47l2 6-7 2-3-7H29l-2 7h-5l2-8H13L2 17H0zM32 1h11v3H32zM56 5h2V3h2v3h-4z"/>',
   pilot:

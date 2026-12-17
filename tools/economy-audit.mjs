@@ -1,5 +1,5 @@
 // Run with node tools/economy-audit.mjs. No browser, user save, or disk writes.
-import { readFileSync } from 'node:fs'
+import { loadProfile } from '../src/application/profile.js'
 import assert from 'node:assert/strict'
 import {
   base,
@@ -26,12 +26,7 @@ const limit = 18
 const rng = stream(seed)
 const sockets = currentMap.containers
 
-// game.js starts the DOM and WebGL application at import time. Read only its
-// literal first-run inventory and fail clearly if the initializer changes.
-const game = readFileSync(new URL('../src/game.js', import.meta.url), 'utf8')
-const literal = game.match(/if\s*\(fresh\)\s*\{?\s*profile\.stash\s*=\s*\[([^\]]*)\]/)?.[1]
-const starter =
-  literal == null ? base().stash : [...literal.matchAll(/['"](\w+)['"]/g)].map((match) => match[1])
+const starter = loadProfile().profile.stash
 assert.ok(starter.length && starter.every((id) => items[id]), '请核对新档仓库初始化方式')
 
 function fresh() {

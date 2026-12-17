@@ -1,15 +1,16 @@
 import { attributeSummary } from './attributes.js'
+import { catalogControls, catalogSlot, inGroup } from './catalog.js'
 import { conditions } from '../exchange.js'
 import { gearOffer, supplyName } from '../application/procurement.js'
 import {
-  gearId,
+  gearId, isGun, asWeapon,
   partName,
   labels,
   gradeColors,
   parts,
-  primaryGroups,
   wearSlots,
   slotsFor,
+  overviewSlots,
   protection,
   kitValue,
 } from '../kitCatalog.js'
@@ -17,7 +18,8 @@ import { encodeKit } from '../kit.js'
 import { items } from '../cargo.js'
 import { zoneNames } from '../carryPlan.js'
 import { planEntries } from '../planLibrary.js'
-import { icon, coin, supplyArt, imageFor } from './art.js'
+import { currency as money } from '../currency.js'
+import { icon, supplyArt, imageFor } from './art.js'
 import { num, clean, names, place, occupied, quoteForRow, grids } from './data.js'
 import { slotCount } from '../compartments.js'
 import { sections } from '../compartmentUI.js'
@@ -28,12 +30,11 @@ const button = (action, caption, primary = false, off = false, extra = '') =>
 const row = (label, value) => `<div class="ft-stat"><span>${label}</span><b>${value}</b></div>`
 const gridIcon = (d) =>
   `<div class="ft-shape" style="--count:${d.cols}">${sections(d) || Array.from({ length: slotCount(d) }, () => '<i></i>').join('')}</div>`
-const money = (n) => coin + num(n)
 function product(ctx, entry) {
   const { q, ui } = ctx
   const { slot } = ui
   if (!entry.id)
-    return `<div class="ft-descriptor"><h2>${entry.name}</h2>${row('类别', slot === 'special' ? '背挂外观' : '近战外观')}${row('来源', '个人收藏')}</div>`
+    return `<div class="ft-descriptor"><h2>${entry.name}</h2>${row('类别', '近战武器')}${row('来源', '个人收藏')}</div>`
   const item = parts[entry.id],
     armor = wearSlots.includes(slot)
   const offer = quoteForRow(q, entry)
@@ -41,15 +42,15 @@ function product(ctx, entry) {
   const capacity = ['pack', 'rig'].includes(slot)
     ? grids(ctx.selection.preview.stage.next).find((d) => d.zone === slot)
     : null
-  const attach = slot === 'weapon' ? slotsFor(entry.t) : []
-  const g = ctx.selection.trial.gear
+  const g = asWeapon(ctx.selection.trial.gear, slot)
+  const attach = isGun(slot) ? overviewSlots(entry.t, g) : []
   return `<section class="ft-descriptor" data-fscroll="descriptor">
    <h2><i style="--tone:${gradeColors[item.grade]}"></i>${entry.name}</h2>
-   ${slot==='weapon'?attributeSummary(g,{base:ctx.draft.gear}):''}
+   ${isGun(slot) ? attributeSummary(g, { base: asWeapon(ctx.draft.gear, slot) }) : ''}
    ${row('价值', money(item.value))}
    ${
      armor
-       ? `${row('耐久度', life.toFixed(1) + '/100.0')}<div class="ft-life"><i style="width:${life}%"></i></div>
+       ? `${row('耐久度', life.toFixed(1) + '%')}<div class="ft-life"><i style="width:${life}%"></i></div>
     ${row('防护等级', entry.t + '级')}${row('防护值', Math.ceil((protection[slot][entry.t] * life) / 100))}`
        : ''
    }
@@ -59,7 +60,7 @@ function product(ctx, entry) {
    ${Number.isInteger(entry.i) ? row('实物编号', '#' + q.layout.stash[entry.i].uid.slice(-6).toUpperCase()) : ''}
    ${
      attach.length
-       ? `<p>枪械配件　${attach.filter((k) => g[k]).length} / ${attach.length}</p>
+       ? `<p>枪械配件　${attach.filter((k) => g[k]).length} 件，共 ${slotsFor(entry.t).length} 槽</p>
    <div class="ft-parts">${attach.map((k) => `<button data-fit="edit" data-slot="${k}" title="${labels[k]} · ${partName(k, g[k])}">${g[k] ? imageFor(k, g[k]) : '<small>' + labels[k] + '</small>'}</button>`).join('')}</div>`
        : ''
    }
@@ -72,30 +73,33 @@ export function selector(ctx) {
     selection: { row: entry, list, preview },
   } = ctx
   const slot = ui.slot,
-    primary = slot === 'weapon'
-  const categories = primary
-    ? `<nav class="ft-categories"><kbd>Q</kbd>${['全部枪械', ...primaryGroups.map((g) => g.label)].map((name, i) => `<button data-fit="category" data-idx="${i - 1}" aria-pressed="${i - 1 === ui.group}">${name}</button>`).join('')}<kbd>E</kbd></nav>`
-    : ''
+    primary = isGun(slot)
+  const categories = catalogSlot(slot) ? catalogControls(ctx) : ''
   const options = list
     .map((opt, i) => {
-      if (primary && ui.group >= 0 && !primaryGroups[ui.group].tiers.includes(opt.t)) return ''
+      if (primary && !inGroup(ui.group, opt.t)) return ''
       const grade = gradeColors[parts[opt.id]?.grade ?? 1]
+      const price = opt.market && catalogSlot(slot) ? quoteForRow(q, opt)?.cost : null
       const note = opt.worn
         ? '已穿戴'
         : opt.style
-          ? '外观'
+          ? opt.active ? '已装备' : '已拥有'
           : opt.market
-            ? ''
+            ? catalogSlot(slot)
+              ? price == null
+                ? '售罄'
+                : num(price)
+              : ''
             : '库存 ' + place(q.layout.stash[opt.i]) + (wearSlots.includes(slot) ? '　' + opt.life + '%' : '')
       return `<button data-fit="pick" data-idx="${i}" data-tier="${opt.t}" data-copy="${opt.i ?? ''}" aria-pressed="${i === ui.index}" style="--tone:${grade}" title="${opt.name} ${note}">
       <span>${opt.name}</span>${opt.style ? `<canvas data-mini="${slot}" data-design="${opt.t}" width="220" height="92"></canvas>` : imageFor(slot, opt.t)}
-      <em>${note}</em></button>`
+      <em>${opt.market && !opt.worn && !opt.style && price != null ? money(price) : note}</em></button>`
     })
     .join('')
   const offer = quoteForRow(q, entry)
   const owned = entry.active && ui.preset < 0
-  const amount =
-    owned && slot !== 'melee' ? '卸下' : entry.market ? (offer ? money(offer.cost) : '本期售罄') : '装备'
+  const removing = owned && slot !== 'melee'
+  const action = removing ? '卸下' : !entry.market ? '装备' : offer ? '选用 ' + money(offer.cost) : '本期售罄'
   const presets = primary ? planEntries(q, entry.t) : []
   const hint =
     owned && entry.market
@@ -119,11 +123,11 @@ export function selector(ctx) {
     ${ui.presets ? `<div>${[null, ...presets].map((r, i) => (i && !r ? '' : `<button data-fit="preset" data-idx="${i - 1}" aria-pressed="${ui.preset === i - 1}">${r ? imageFor(slot, entry.t) : icon('reset')}<b>${r ? clean(r.name) : '无方案'}</b></button>`)).join('')}</div>` : ''}</div>`
        : ''
    }
-   <div class="ft-choice-actions">
+   <div class="bf-actions ft-choice-actions">
      ${primary ? button('edit', '单件改装') : ''}
      <div class="ft-hint">${hint}</div>
-     ${entry.market && wearSlots.includes(slot) ? `<button class="ft-select-life" data-fit="condition" data-slot="${slot}" title="选择补购成色">${icon('cart')}${icon('settings')}</button>` : ''}
-     ${button(owned && slot !== 'melee' ? 'remove' : 'equip', amount, true, !!(!owned && entry.market && !offer) || !preview?.stage.refs)}
+     ${entry.market && wearSlots.includes(slot) ? `<button data-fit="condition" data-slot="${slot}" title="选择补购成色">${icon('settings')} 成色</button>` : ''}
+     ${button(removing ? 'remove' : 'equip', action, true, !!(!owned && entry.market && !offer) || !preview?.stage.refs)}
    </div>`
 }
 function modal(title, type, body) {
@@ -154,7 +158,7 @@ function receipt(ctx) {
     .join('')
   const checked = lines.every((p) => p.checked)
   return modal(
-    '确认实现方案',
+    ctx.ui.approving ? '核对出战配装' : '核对配装方案',
     'receipt',
     `<div data-fscroll="confirm" class="ft-lines">
    ${rows || '<p>当前装备与所选方案相同</p>'}
@@ -162,7 +166,7 @@ function receipt(ctx) {
   </div>
   <div class="ft-actions">
    <button data-fit="checkAll" role="checkbox" aria-checked="${checked}"><i class="ft-mark">${checked ? icon('check') : ''}</i>全选</button>
-   ${button('confirm', report?.cost ? money(report.cost) : '确认配装', true, !report?.ready || ctx.locked)}
+   ${button('confirm', (ctx.ui.approving ? (ctx.preparing ? '确认并准备' : '确认配装') : '应用方案') + (report?.cost ? '　' + money(report.cost) : ''), true, !report?.ready || ctx.locked)}
    <span>${report?.reason || (!report ? '请先核对勾选项' : '')}</span>
   </div>`,
   )
@@ -178,7 +182,7 @@ function lifeModal(ctx) {
     .map((n) => {
       const offer = gearOffer(q, id, n)
       return `<div class="ft-grade-row" data-selected="${ui.life === n}">
-     <button data-fit="grade" data-idx="${n}" ${!offer ? 'disabled' : ''}><b>${grades[n]}</b><small>耐久度：${(offer?.life ?? n).toFixed(1)}/100.0</small></button>
+     <button data-fit="grade" data-idx="${n}" ${!offer ? 'disabled' : ''}><b>${grades[n]}</b><small>耐久度：${(offer?.life ?? n).toFixed(1)}%</small></button>
      <span>${offer ? money(offer.cost) : '售罄'}</span>
      <button data-fit="gradeDefault" data-idx="${n}" ${!offer ? 'disabled' : ''}>默认<i class="ft-mark">${ui.preferred === n ? '<i></i>' : ''}</i></button></div>`
     })
@@ -200,7 +204,7 @@ function saveDialog(ctx) {
     `<div class="ft-save-list">${rows
       .map(
         (r, i) => `<button data-fit="saveTo" data-idx="${i}" aria-pressed="${ui.bookIndex === i}">
- <span>${clean(r?.name) || '＋　空方案'}</span><small>${r ? partName('weapon', r.gear.weapon) : ''}</small></button>`,
+ <span>${clean(r?.name) || '＋　空方案'}</span><small>${r ? [r.gear.weapon,r.gear.secondary].filter(Boolean).map(t => partName('weapon', t)).join(' · ') || '未装备' : ''}</small></button>`,
       )
       .join('')}</div>
  <div class="ft-save-current">
@@ -224,7 +228,7 @@ export function dialogs(ctx) {
       return modal(
         '配装方案码',
         'codes',
-        `<input name="kitCode" maxlength="32" value="${encodeKit(draft)}" aria-label="方案码">
+        `<input name="kitCode" maxlength="64" value="${encodeKit(draft)}" aria-label="方案码">
    <p>分享码只包含装备型号与配件。载入后可先预览，再核对物资。</p>
    <div class="ft-actions">${button('copy', '复制方案码') + button('import', '导入方案', true)}</div>`,
       )
@@ -236,7 +240,7 @@ export function dialogs(ctx) {
       return modal(
         zoneNames[ui.capacityZone],
         'capacity-box',
-        `${gridIcon(d)}${row('已占格位', occupied(d) + ' / ' + slotCount(d))}`,
+        `${gridIcon(d)}${row('已占格位', occupied(d) + ' 格，共 ' + slotCount(d) + ' 格')}`,
       )
     }
     case 'ledger':
@@ -244,7 +248,7 @@ export function dialogs(ctx) {
         '配装明细',
         'ledger',
         `${row('带入估值', money(ctx.value)) + row('负重', ctx.weight.toFixed(2) + ' 千克') + row('补购费用', money(ctx.report.cost)) + row('账户余额', money(ctx.q.credits))}
-   <div class="ft-actions">${button('codes', '配装方案码') + button('review', '核对清单', true)}</div>`,
+   <div class="ft-actions">${button('codes', '配装方案码') + (ctx.report.changed && !ctx.locked ? button('review', '核对清单', true) : '')}</div>`,
       )
     default:
       return ''

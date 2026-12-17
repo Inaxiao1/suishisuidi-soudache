@@ -1,5 +1,6 @@
 // A manifest belongs to a single expedition. Its seed survives equipment
 // previews, route edits and the transition from the lobby into the field.
+import { roomUse } from './roomPlans.js'
 import { roll, carriedMass } from './cargo.js'
 import { berthTime, ferryAt } from './coast.js'
 import { outer } from './valley.js'
@@ -9,6 +10,7 @@ const { sites, services, deliveryPay, quest, localLoot, shiftSchedule } = curren
 const shiftWeights = currentMap.exits
   .filter((e) => e.mode === 'shift')
   .map(({ id }) => [id, shiftSchedule[id]])
+const stockRooms = new Map(currentMap.containers.filter(c=>c.room).map(c=>[c.id,c.room]))
 const questByBox = new Map(Object.entries(quest).map(([item, id]) => [id, item]))
 const totalWeight = shiftWeights.reduce((sum, [, weight]) => sum + weight, 0)
 function chooseRoad(draw) {
@@ -111,21 +113,21 @@ export function loadCases(cases, manifest) {
     if (set.length) candidates.push(set[Math.floor(rng() * set.length)].i)
   }
   return cases.map((c, i) => {
+    const id = containerId(c)
+    const room = c.room ?? stockRooms.get(id)
     const shipment = candidates.indexOf(i)
     const probability = shipment >= 0 ? 1 : chance(c)
     const stocked = shipment >= 0 || rng() < probability
     const contents = stocked ? roll(c.name, rng) : []
     if (stocked) {
-      const site = sites[siteOf(c)]
-      if (
-        site &&
-        rng() < 0.55 &&
-        !['机密箱', '保险箱', '医疗箱', '档案匣', '勘测包', '随行包'].includes(c.name)
-      ) {
-        const pool = localLoot[site[4]]
-        contents[contents.length - 1] = pool[Math.floor(rng() * pool.length)]
+      const use = roomUse[room] ?? sites[siteOf(c)]?.[4]
+      // Keep the room bias on ordinary supplies only. Never replace a rare
+      // roll, a card, or a whole item of equipment with a local material.
+      if (use && ['补给箱','设备箱','工具箱','数据终端','配电柜'].includes(c.name) && rng() < .55) {
+        const i = contents.findLastIndex(item => ['wire','part','board','cell','relay','aid','cable','alloy','power'].includes(item))
+        const pool = localLoot[use]
+        if (i >= 0) contents[i] = pool[Math.floor(rng() * pool.length)]
       }
-      const id = containerId(c)
       const item = questByBox.get(id)
       if (item && !currentMap.replaceQuest.includes(item)) contents.unshift(item)
       else if (item || c.bonus) contents[0] = item || c.bonus
@@ -133,6 +135,7 @@ export function loadCases(cases, manifest) {
     }
     return {
       ...c,
+      room,
       contents,
       chance: probability,
       shipment: shipment >= 0,

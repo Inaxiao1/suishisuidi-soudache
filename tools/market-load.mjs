@@ -59,11 +59,11 @@ async function scenario(call, origin) {
     revision: seeded.revision,
     requestId: requestId(),
   })
-  const { room } = await call(seller, 'create', { capacity: 2, spread: false, patrols: false })
+  const { room } = await call(seller, 'create', { mode: 'squad', capacity: 2 })
   const {
     room: { stamp },
   } = await call(partner, 'join', { code: room.code })
-  for (const actor of [seller, partner]) await call(actor, 'ready', { stamp, ready: true })
+  for (const actor of [seller, partner]) await call(actor, 'ready', { stamp, ready: true, revision: (await call(actor, 'state')).revision })
   const {
     room: { matchId },
   } = await call(seller, 'start', { stamp })

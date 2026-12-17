@@ -1,5 +1,5 @@
 import { workshopInspection } from './fitting/studioInspect.js'
-import { designOf } from './kitCatalog.js'
+import { asWeapon, designOf } from './kitCatalog.js'
 import { lookKey } from './collectionArt.js'
 import { library } from './armory.js'
 import * as T from 'three'
@@ -7,14 +7,13 @@ import { V, damp, clamp } from './render.js'
 import { operator } from './operator.js'
 import { textiles, displayProp } from './wardrobe.js'
 import { hangar } from './hangar.js'
-import { garmentIcons } from './fitting/garments.js'
 import { fittingBay, fittingCamera, isItem } from './fitting/scene.js'
 
 import { centerModel, exhibition, releaseModel, thumbnails } from './modelArt.js'
 import { selected, wardrobeSource } from './armory.js'
 
 import { characterOf } from './content/characters.js'
-export function createStage(render, state, createLineup) {
+export function createStage(render, state, { root = document.getElementById('ops'), createLineup } = {}) {
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(30, 1, 0.055, 400)
   scene.environment = render.scene.environment
@@ -26,19 +25,14 @@ export function createStage(render, state, createLineup) {
   const backdrop = fittingBay(scene),
     compose = fittingCamera()
   const materials = textiles()
-  let visual = lookKey(state.raid.profile.gear)
-  const opening = selected(state.raid.profile)
-  let held = displayProp(opening,state.raid.profile.gear)
-  let primary = displayProp(opening, state.raid.profile.gear, false)
-  const hero = characterOf(state.raid.profile)
-  const team = [operator(scene, 0, materials, held, hero.model)]
-  // The network lobby supplies its own roster. Only the offline stage has escorts.
+  const owner = state.page === 'bag' ? state.raid.p : state.raid.profile
+  let visual = lookKey(owner.gear)
+  const opening = selected(owner)
+  let held = displayProp(opening, owner.gear)
+  let primary = displayProp(opening, owner.gear, false)
+  const hero = characterOf(owner)
+  const actor = operator(scene, 0, materials, held, hero.model)
   const lineup = createLineup?.(scene, materials, state)
-  if (!lineup) {
-    const other = displayProp()
-    other.prism.value = 0
-    for (const i of [1, 2]) team.push(operator(scene, i, materials, other, hero.model))
-  }
   // The bare exhibit and the actor share the same source and paint. Only the
   // latter uses the animated contact patch hidden by the operator's gloves.
   const turntable = new T.Group()
@@ -46,7 +40,7 @@ export function createStage(render, state, createLineup) {
   const renderIcon = thumbnails(render)
   // Downsample the first composed operator view for the small footer portrait.
   // Keep the full-size actor live and avoid a per-frame GPU readback.
-  let portrait, stampGear
+  let portrait
   function paintPortrait(frame, slot) {
     const tile = root.querySelector('canvas[data-portrait]:not([data-ready])')
     if (!tile) return
@@ -86,21 +80,25 @@ export function createStage(render, state, createLineup) {
       releaseModel(held.root)
       primary = displayProp(design, gear, false)
       held = displayProp(design, gear)
-      const hand = team[0].prop
+      const hand = actor.prop
       hand.clear()
       // Preserve the animated parent transform and the two glove anchors.
       for (const part of held.root.children) hand.add(part.clone())
       centerModel(primary)
       turntable.add(primary.root)
     }
-    team[0].prop.visible = !!gear?.weapon
-    team[0].dressGear(gear)
-    for (const slot of ['special', 'sidearm', 'melee']) {
-      const chosen =
+    actor.prop.visible = !!gear?.weapon
+    actor.dressGear(gear)
+    for (const slot of ['secondary', 'sidearm', 'melee']) {
+      if (slot === 'secondary' && !gear?.secondary) continue
+      const chosen = slot === 'secondary' ? designOf(slot,gear.secondary) :
         slot === 'sidearm' && gear?.sidearm ? designOf('sidearm', gear.sidearm) : selected(q, slot)
-      if (carryModels[slot]?.style !== chosen) {
+      const assembly = slot === 'secondary' ? asWeapon(gear,slot) : undefined
+      const key = assembly && lookKey(assembly)
+      if (carryModels[slot]?.style !== chosen || carryModels[slot]?.assembly !== key) {
         if (carryModels[slot]) releaseModel(carryModels[slot].root)
-        const prop = centerModel(exhibition(chosen))
+        const prop = centerModel(exhibition(chosen, false, assembly))
+        prop.assembly = key
         carryModels[slot] = prop
         carry = { ...carry, [slot]: prop.root }
       }
@@ -111,7 +109,6 @@ export function createStage(render, state, createLineup) {
   turntable.visible = false
   scene.add(turntable)
   const { raid } = state
-  const root = document.getElementById('ops')
   let spin = false,
     look = 0.87,
     lookGoal = 0.87,
@@ -124,11 +121,21 @@ export function createStage(render, state, createLineup) {
     angle = 0,
     tilt = 0,
     lastPage = '',
-    lastStudio = ''
+    lastStudio = '',
+    glide = null
   const studio = () =>
     !state.fittingStage &&
     (state.page === 'bench' ? state.bench : state.page === 'loadout' && state.lo?.studio)
-  const inspect=workshopInspection(root,()=>state.page==='bench'&&!state.bench?.modal&&!state.bench?.role&&!state.modal&&!root.querySelector('.sw-modal'))
+  const inspect = workshopInspection(
+    root,
+    () =>
+      state.page === 'bench' &&
+      !root.querySelector('.ws-bill') &&
+      !state.bench?.modal &&
+      !state.bench?.role &&
+      !state.modal &&
+      !root.querySelector('.sw-modal'),
+  )
   function stopSpin() {
     spin = false
     if (studio()) {
@@ -188,15 +195,15 @@ export function createStage(render, state, createLineup) {
       if (state.page === 'bench') {
         const b = state.bench
         const heading = !b.role
-          ? -Math.PI / 2 + 0.105
+          ? Math.PI / 2 + (b.detail ? 0.43 : 0.038)
           : b.slot === 'pack'
             ? Math.PI + 0.37
             : b.slot === 'helmet'
               ? -0.52
               : -0.16
         goal = yaw + Math.atan2(Math.sin(heading - yaw), Math.cos(heading - yaw))
-        target = b.role ? (b.slot === 'helmet' ? 0.94 : 0.686) : 0.23
-        tilt = b.role ? 0.02 : 0.11
+        target = b.role ? (b.slot === 'helmet' ? 0.94 : 0.686) : b.detail ? 0.44 : 0.23
+        tilt = b.role ? 0.02 : b.detail ? 0.22 : 0.024
         return
       }
       const role = studio().role
@@ -294,7 +301,7 @@ export function createStage(render, state, createLineup) {
       return true
     }
     if (a === 'gesture') {
-      team[0].animate()
+      actor.animate()
       return true
     }
     if (a === 'chrome') {
@@ -329,20 +336,35 @@ export function createStage(render, state, createLineup) {
       : inspection
         ? inspection.role
           ? 'role' + (state.page === 'bench' ? state.bench.slot : '')
-          : 'item'
+          : inspection.detail
+            ? 'detail'
+            : 'item'
         : ''
     if (mode !== lastStudio) {
       moving = null
+      const changing =
+        (lastStudio === 'item' && mode === 'detail') || (lastStudio === 'detail' && mode === 'item')
+      glide =
+        changing &&
+        state.page === 'bench' &&
+        camera.view &&
+        !matchMedia('(prefers-reduced-motion: reduce)').matches
+          ? {
+              distance: camera.position.z,
+              x: camera.view.offsetX,
+              y: camera.view.offsetY,
+              roll: turntable.rotation.z,
+              age: 0,
+            }
+          : null
       reset()
       if (
-        !fitting ||
-        !lastStudio.startsWith('fitting') ||
-        isItem(fitting.slot) ||
-        isItem(lastStudio.slice(8))
+        !glide &&
+        (!fitting || !lastStudio.startsWith('fitting') || isItem(fitting.slot) || isItem(lastStudio.slice(8)))
       )
         yaw = goal
       zoom = target
-      angle = tilt
+      if (!glide) angle = tilt
       lastStudio = mode
     }
     const squad = state.page === 'ready',
@@ -355,7 +377,8 @@ export function createStage(render, state, createLineup) {
       state.page === 'bench' && !state.bench.original ? state.bench.gear : live ? raid.p.gear : q.gear
     syncCollection(fitting ? q : wardrobeSource(state), equipped)
     if (fitting)
-      team[0].prop.visible = !!equipped?.weapon && ['vest', 'helmet', 'rig', 'pack'].includes(fitting.slot)
+      actor.prop.visible =
+        !!equipped?.weapon && ['briefing', 'vest', 'helmet', 'rig', 'pack'].includes(fitting.slot)
     if (carryRef !== carry) {
       carryRef = carry
       unarmedCarry = { ...carry, sidearm: null }
@@ -364,9 +387,9 @@ export function createStage(render, state, createLineup) {
       fitting: !!fitting,
       carry: {
         ...(equipped?.sidearm ? carry : unarmedCarry),
-        special: q.showSpecial ? carry?.special : null,
+        secondary: equipped?.secondary ? carry?.secondary : null,
       },
-      levels: q.levels,
+      levels: live ? [raid.p.capacity / 4 - 3] : q.levels,
       hasAid: all.includes('aid') || all.includes('kit'),
       hasPlate: all.includes('plate') || q.levels[1] > 0,
     }
@@ -376,24 +399,25 @@ export function createStage(render, state, createLineup) {
     yaw = damp(yaw, goal, moving ? 28 : 12, dt)
     angle = damp(angle, tilt, 14, dt)
     zoom = damp(zoom, target, solo ? 8 : 10, dt)
-    const style = !fitting && state.page === 'loadout' ? inspection || state.lo?.draft?.look || q : q
-    // Neutral inspection lighting/finish, without mutating the player's selected skin.
-    primary.prism.value = Number(!fitting && state.page !== 'bench' && style.finish === 'prism')
+    const style = live
+      ? raid.p
+      : (inspection?.look ??
+        (!fitting && state.page === 'loadout' ? inspection || state.lo?.draft?.look || q : q))
+    // Appearance previews do not change the active profile.
+    primary.prism.value = Number(!fitting && style.finish === 'prism')
     primary.setLivery(style.livery)
-    held.prism.value=primary.prism.value
+    held.prism.value = primary.prism.value
     held.setLivery(style.livery)
-    if (fitting) {
-      stampGear ??= garmentIcons(render, materials)
-      stampGear(root)
-    }
     if (!inspection && !squad && !solo) {
       for (const tile of root.querySelectorAll('canvas[data-mini]:not([data-ready])')) {
         const model = carryModels[tile.dataset.mini]
         const design = library[Number(tile.dataset.design)] ?? model.style
+        const assembly = tile.dataset.assembly
         let sample
         try {
-          renderIcon(tile, 'mini/' + design.id, () =>
-            design === model.style ? model : (sample = centerModel(exhibition(design))),
+          renderIcon(tile, 'mini/' + design.id + (assembly ?? ''), () =>
+            !assembly && design === model.style ? model :
+              (sample = centerModel(exhibition(design, false, assembly ? JSON.parse(assembly) : undefined))),
           )
         } finally {
           if (sample) releaseModel(sample.root)
@@ -415,26 +439,25 @@ export function createStage(render, state, createLineup) {
     }
     const previewSlot = fitting?.slot ?? (state.page === 'bench' ? state.bench.slot : '')
     const previewItem = carryModels[previewSlot] ?? primary
-    if(inspect(dt,render,previewItem))return
+    if (inspect(dt, render, previewItem)) return
     for (const [slot, model] of Object.entries(carryModels)) {
       if (slot === previewSlot && (slot !== 'sidearm' || equipped?.sidearm)) {
         if (model.root.parent !== turntable) turntable.add(model.root)
       } else if (model.root.parent === turntable) model.root.removeFromParent()
     }
     primary.root.visible = previewItem === primary && (state.page !== 'bench' || !!equipped?.weapon)
-    turntable.visible = mode === 'item' || (!!fitting && isItem(previewSlot))
-    team.forEach(({ pivot, update }, i) => {
-      pivot.visible = !turntable.visible && (!i || squad)
-      if (pivot.visible) update(t, i ? 0 : yaw, settings)
-    })
+    turntable.visible = mode === 'item' || mode === 'detail' || (!!fitting && isItem(previewSlot))
+    actor.pivot.visible = !turntable.visible
+    if (actor.pivot.visible) actor.update(t, yaw, settings)
     const w = innerWidth,
       h = innerHeight
     const frame = fitting?.viewport?.getBoundingClientRect()
-    backdrop(t, frame, turntable.visible)
-    const focused = compose(camera, frame, previewSlot, dt, zoom, angle, yaw, previewItem, turntable)
+    const catalog = !!fitting?.catalog
+    backdrop(t, catalog ? null : frame, turntable.visible)
+    const focused = compose(camera, frame, previewSlot, dt, zoom, angle, yaw, previewItem, turntable, catalog)
     if (focused) {
       stage.focus = focused
-      room(t, false, zoom, yaw, true)
+      room(t, zoom, yaw, { fitting: !catalog, inspecting: catalog })
       render.draw(stage)
       paintPortrait(frame, previewSlot)
       return
@@ -443,7 +466,7 @@ export function createStage(render, state, createLineup) {
       const distance = lineup(camera, t, zoom, yaw, angle)
       if (distance) {
         stage.focus = distance
-        room(t, true, zoom, yaw)
+        room(t, zoom, yaw, { hall: true, teammates: state.squad?.length })
         render.draw(stage)
         return
       }
@@ -455,15 +478,25 @@ export function createStage(render, state, createLineup) {
       const fov = 2 * Math.tan(T.MathUtils.degToRad(camera.fov / 2))
       const bench = state.page === 'bench'
       const frame = inspection.viewport?.getBoundingClientRect()
-      const width = frame?.width ? frame.width * (bench ? .939 : .89) : (bench ? 0.484 : 0.74) * w
-      const height = frame?.height ? frame.height * (bench ? .945 : .89) : (bench ? 0.36 : 0.54) * h
+      const width = frame?.width ? frame.width * (bench ? 0.939 : 0.89) : (bench ? 0.484 : 0.74) * w
+      const height = frame?.height ? frame.height * (bench ? 0.945 : 0.89) : (bench ? 0.36 : 0.54) * h
       const fit = Math.max((extent.z * h) / width, ((extent.y + extent.z * 0.09) * h) / height) / fov
-      const distance = isProp ? Math.max(nearLimit, fit * ((bench?1.17:1.21) - zoom * 0.86)) : 5.35 - 3.94 * zoom
+      let distance = isProp
+        ? Math.max(nearLimit, fit * ((bench ? 1.17 : 1.21) - zoom * 0.86))
+        : 5.35 - 3.94 * zoom
       const pivot = isProp
         ? turntable.position.y
         : 0.87 + zoom * (bench && state.bench.slot === 'helmet' ? 0.636 : bench ? 0.478 : 0.55)
       // Keep the backdrop level when tilting the object for close inspection.
-      turntable.rotation.set(-angle, yaw, -0.098, 'ZXY')
+      let roll = bench ? (inspection.detail ? -0.17 : -0.018) : -0.098
+      if (bench && glide) {
+        glide.age += dt
+        glide.mix = T.MathUtils.smoothstep(glide.age, 0, 0.25)
+        distance = T.MathUtils.lerp(glide.distance, distance, glide.mix)
+        roll = T.MathUtils.lerp(glide.roll, roll, glide.mix)
+        if (glide.mix >= 1) glide = null
+      }
+      turntable.rotation.set(-angle, yaw, roll, 'ZXY')
       const pitch = isProp ? 0 : angle
       camera.position.set(0, pivot + distance * Math.sin(pitch), distance * Math.cos(pitch))
       camera.lookAt(0, pivot, 0)
@@ -477,9 +510,9 @@ export function createStage(render, state, createLineup) {
           h,
         )
       else camera.setViewOffset(w, h, bench ? w * 0.015 : 0, (bench ? 0.078 : 0.036) * h, w, h)
-      if (frame) inspection.leader?.(camera, previewItem, frame)
+      if (frame) inspection.leader?.(camera, previewItem, glide)
       stage.focus = distance
-      room(t, false, zoom, yaw, false, bench && isProp)
+      room(t, zoom, yaw, { inspecting: bench && isProp })
       render.draw(stage)
       return
     }
@@ -487,7 +520,7 @@ export function createStage(render, state, createLineup) {
       squad || solo
         ? w * 0.5
         : Math.max(1, root.querySelector('.doll')?.getBoundingClientRect().width || w * 0.25) * 0.405 +
-          (live ? 0.033 : state.page === 'loadout' ? 0.039 : 0.018) * w
+          (state.page === 'loadout' ? 0.039 : 0.018) * w
     const fit = state.page === 'loadout' ? Math.max(1, (1.49 * h) / w) : 1
     const length = solo ? 3.87 * (1 - 0.772 * zoom) : (squad ? 3.99 : 4.32) * (1 - zoom * 0.733) * fit
     const y = solo
@@ -498,7 +531,7 @@ export function createStage(render, state, createLineup) {
     camera.lookAt(0, y, 0)
     camera.setViewOffset(w, h, w * 0.5 - x, 0, w, h)
     stage.focus = length
-    room(t, squad, zoom, yaw)
+    room(t, zoom, yaw, { hall: squad || root.dataset.sw === 'home' })
     render.draw(stage)
   }
   return stage

@@ -60,6 +60,14 @@ try {
     await tap('[data-part=' + k + ']')
     await tap('[data-uid="buy:' + gearId(k, t) + '"]')
     assert.equal((await summary()).gear[k], t)
+    assert.ok(
+      await el('.sw-ports').evaluate((el) => {
+        const { left, width } = el.getBoundingClientRect()
+        return left === 0 && width === innerWidth && el.closest('#ops').scrollWidth === innerWidth
+      }),
+      'rolling the shelf must not move the overlay',
+    )
+    await click('editInstall')
   }
   const dialog = el('dialog[data-attributes]')
   const tab = (id) => tap('dialog [data-attr-tab=' + id + ']')
@@ -111,6 +119,26 @@ try {
   await open('handling')
   await close()
   await click('workshop')
+  await el('.sw-leader path[d]').waitFor({ state: 'attached' })
+  await shot('overview', 520)
+  await tap('[data-part=topRail]')
+  await shot('slot', 500)
+  await click('editFilter')
+  await tap('[data-filter=owned]')
+  assert.equal(await el('[data-lobby=editInstall]').isDisabled(), true)
+  await click('editFilter')
+  await tap('[data-filter=high]')
+  const prices = (await page.locator('.sw-choices .ws-price').allTextContents()).map((text) =>
+    Number(text.replaceAll(',', '')),
+  )
+  assert.ok(prices.length > 1 && prices.every(Number.isFinite))
+  assert.deepEqual(
+    prices,
+    [...prices].sort((a, b) => b - a),
+  )
+  await back()
+  assert.equal(await page.locator('.sw-ports .altered').count(), 0)
+  await click('editStats')
   assert.deepEqual((await summary()).base, stock.gear)
   await tap('[data-find-attachment]')
   await tap('[data-ai-query="红点"]')
@@ -133,6 +161,7 @@ try {
   await back()
   await el('dialog.ai-sheet').waitFor({ state: 'detached' })
   assert.deepEqual((await summary()).gear, stock.gear)
+  await back()
   await shop('device', 2)
   await shop('stock', 2)
   await shop('barrel', 2)
@@ -140,6 +169,24 @@ try {
   await shop('mag', 2)
   await el('.sw-leader path[d]').waitFor({ state: 'attached' })
   await el('[data-lobby=editSave]:enabled').waitFor()
+  if (process.argv.includes('--trial')) {
+    const pending = await page.locator('.sw-ports .altered').count()
+    assert.ok(pending >= 5)
+    for (let round = 0; round < 2; round++) {
+      await click('editTrial')
+      await el('#hud.trial .trial-score').waitFor({ timeout: 90000 })
+      assert.equal(await page.locator('.trial-score').count(), 1)
+      if (!round) {
+        await shot('trial', 700)
+        await back()
+      } else await tap('.ws-range button')
+      await el('.sw-ports .altered').waitFor()
+      assert.equal(await page.locator('.trial-score').count(), 0)
+      assert.equal(await page.locator('.sw-ports .altered').count(), pending)
+    }
+    assert.deepEqual(await profile(), initial)
+  }
+  await click('editStats')
   const draft = await summary()
   const stats = gameStats(draft.gear)
   assert.ok(stats.hasModule)
@@ -191,6 +238,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 })
   await shot('workshop-small', 500)
   await inspectDraft(page, shots, 'online-narrow')
+  await back()
   await shot('narrow')
   await click('editStats')
   await el('.sw-mod-attributes').waitFor()

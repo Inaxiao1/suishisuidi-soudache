@@ -1,41 +1,59 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { trialScore, trialTargets } from '../src/trialRange.js'
-import { entries } from '../src/basin.js'
-import { spillwayWorld } from '../server/map.js'
-import { clearLine } from '../src/simulation/geometry.js'
+import { entrance, hallSolids, lanes, deskZ, lobby } from '../src/trialLayout.js'
+import { clearLine, floorAt, move } from '../src/simulation/geometry.js'
 
-test('体验场五个计分牌在真实货场内可见，每次进入独立重建', () => {
-  const { solids } = spillwayWorld()
-  const targets = trialTargets(solids)
-  const origin = { ...entries[0], y: 1.62 }
-  assert.deepEqual(
-    targets.map((t) => Math.round(Math.hypot(t.x - origin.x, t.z - origin.z))),
-    [4, 6, 10, 17, 42],
-  )
-  for (const target of targets) {
-    assert.equal(target.y, 0)
-    for (const offset of [-0.28, 0.28]) {
-      for (const h of [0.15, 1, 1.8])
-        assert.ok(clearLine(origin, { x: target.x + offset, z: target.z, y: h }, solids))
+test('四个分隔位与侧廊的人偶均可见，重新进入恢复状态', () => {
+  const solids = hallSolids()
+  const targets = trialTargets()
+  assert.equal(targets.length, 8)
+  for (const [i, target] of targets.entries()) {
+    if (i < lanes.length) assert.equal(target.x, lanes[i])
+    const x =
+      target.z > 0
+        ? entrance.x
+        : lanes.reduce((a, b) => (Math.abs(a - target.x) < Math.abs(b - target.x) ? a : b))
+    const eye = { x, z: entrance.z, y: 1.62 }
+    assert.equal(floorAt(target, solids), 0)
+    for (const y of [1.26, 1.62]) {
+      assert.ok(clearLine(eye, { ...target, y }, solids), `人偶 ${i + 1} 被遮挡`)
     }
   }
   targets[2].hp = 0
   targets[2].armor = 0
-  const next = trialTargets(solids)
+  const next = trialTargets()
   assert.equal(next[2].hp, 100)
   assert.equal(next[2].armor, 40)
 })
 
-test('地图变化遮挡某个插槽时自动跳过冲突的计分牌', () => {
-  const solids = [{ left: -0.55, right: -0.4, y: 0, h: 2.4, top: 24, bottom: 25 }]
-  const targets = trialTargets(solids)
-  assert.equal(targets.length, 4)
-  assert.ok(!targets.some((t) => t.maxArmor === 40))
+test('入口横向贯通，分隔板、台面和走廊边界限制移动', () => {
+  const boxes = hallSolids()
+  const p = { ...entrance, y: 0 }
+  const walk = (dx, dz, n = 80) => {
+    for (let i = 0; i < n; i++) move(p, dx, dz, boxes)
+  }
+  for (const x of lanes) {
+    walk((x - p.x) / 60, 0, 60)
+    assert.ok(Math.abs(p.x - x) < 1e-6)
+    walk(0, -0.1)
+    assert.ok(p.z > deskZ && p.z < -3)
+    const booth = { ...p }
+    walk(0.1, 0)
+    assert.ok(p.x > x && p.x < x + 1)
+    Object.assign(p, booth)
+    walk(0, -p.z / 60, 60)
+  }
+  walk(0.1, 0)
+  assert.ok(p.x > lanes.at(-1) && p.x < lobby.right)
+  walk(-0.1, 0, 160)
+  assert.ok(p.x < 0 && p.x > lobby.left)
+  walk(0, 0.1)
+  assert.ok(p.z > 2 && p.z < lobby.back)
 })
 
 test('体验场统计按实际扣减累加，独立计时，复位与自动恢复互不串账', () => {
-  const targets = trialTargets([])
+  const targets = trialTargets()
   const [left, , center] = targets
   const score = trialScore(targets)
   const zero = [0, 0, '0%', '0%', '0s']

@@ -1,0 +1,86 @@
+/* Facility navigation stays in place as the selected project changes. */
+#ops.sw-lobby[data-sw=base] {
+  background: linear-gradient(112deg,#060f17f5,#0b202aec 55%,#050e15f9),url('/assets/station.jpg') center / cover;
+}
+#ops[data-sw=base] .sw-rotate { display:none }
+#ops[data-sw=base] .sw-stack {
+  width:100%; height:calc(100% - 4vh); overflow:hidden; box-shadow:none; align-self:center;
+}
+.fo-base {
+  --gap:clamp(12px,1.5vw,32px);
+  height:100%; display:grid; grid-template-columns:21% minmax(0,1fr); gap:var(--gap);
+  grid-template-rows:minmax(0,1fr); font-variant-numeric:tabular-nums;
+}
+.fo-nav { display:flex; flex-direction:column; gap:.45em; overflow:auto }
+#ops .fo-nav button {
+  flex:0 0 auto; min-height:5.15em; gap:1em; padding:.8em 1em; justify-content:flex-start;
+  background:#08141dd9; color:#c7d6dc; border:1px solid #9ac5d122; text-align:left;
+}
+#ops .fo-nav button:hover, #ops button.fo-material:hover {background:#254550}
+#ops .fo-nav [aria-pressed=true] {
+  color:white; border-color:#48bbee82; background:var(--ui-selected);
+  box-shadow:inset 3px 0 var(--op);
+}
+#ops .fo-nav svg { width:1.85em;height:1.85em;flex:none }
+.fo-nav [aria-pressed=true] svg, .fo-nav em {color:var(--op)}
+.fo-nav span {font-size:1.12em;font-weight:650}
+.fo-nav small,.fo-exhibit small,.fo-stamp small {display:block;font-size:.8em;margin-top:.26em;font-weight:500}
+.fo-nav em {margin-left:auto;font-style:normal;font-size:.85em;white-space:nowrap}
+.fo-detail {
+  display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); align-items:start;
+  gap:var(--gap); overflow:auto; align-content:start;
+}
+.fo-project,.fo-tools {border:var(--sw-line);background:#07141df2}
+.fo-upgrade,.fo-tools {padding:1.55em; display:grid; gap:1.15em}
+.fo-hero {
+  padding:1.8em 1.55em; position:relative; isolation:isolate; overflow:hidden;
+  background:linear-gradient(95deg,#0d222cfa 15%,#0c2631b0),url('/assets/station.jpg') center 51%/cover;
+}
+.fo-hero h1 {margin:.22em 0 .5em}
+.fo-hero div {display:flex;align-items:center;gap:.66em;color:#d2dee3}
+.fo-hero div b,.fo-hero strong {font-size:1.22em;color:white}
+.fo-hero strong,.fo-hero div svg {color:var(--op)}
+#ops .fo-hero i svg {
+  position:absolute;z-index:-1;width:8.9em;height:8.9em;right:5%;top:50%;transform:translateY(-50%);color:#8cc9e450;
+}
+.fo-base h3 {display:flex;align-items:center;justify-content:space-between;gap:1em}
+.fo-base h3 small {font-weight:500;font-size:.74em}
+.fo-needs {display:grid;gap:.4em}
+.fo-icon .atlas {width:100%;height:100%}
+.fo-base .fo-icon {display:grid;width:3em;height:3em;background:#89b0bf14;flex:none;place-items:center}
+#ops .fo-material,.fo-stamp {
+  display:flex;justify-content:flex-start;align-items:center;gap:.8em;min-width:0;
+  background:#182833; padding:.36em .85em .36em .36em; text-align:left;
+}
+.fo-material b,.fo-stamp>b {margin-left:auto}
+#ops .fo-material svg {width:.94em;color:#ffce89}
+#ops .fo-stamp {padding:.55em .85em .55em .36em;background:transparent;border:var(--sw-line)}
+#ops .fo-stamp>svg {width:1.7em;height:1.7em;margin:0 .65em;color:var(--sw-muted);flex:none}
+.fo-stamp>b {flex:none}
+.fo-price {padding-top:1em;border-top:var(--sw-line)}
+#ops.sw-lobby .fo-base :is(.sw-btn,.sw-cta) {min-height:3.15em;font-size:1em;padding:.55em .9em;white-space:nowrap}
+.fo-recipe,.fo-training {display:grid;gap:.8em;border-top:var(--sw-line);padding-top:1.1em}
+.fo-recipe .sw-line b,.fo-exhibit span {margin-right:auto}
+.fo-recipe .fo-icon,.fo-exhibit .fo-icon {width:3.6em;height:3.6em}
+.fo-recipe .fo-needs {display:flex;flex-wrap:wrap;gap:.5em}
+#ops .fo-recipe .fo-material {font-size:.89em;padding:.48em .74em;gap:.65em}
+.fo-recipe .fo-material .fo-icon {display:none}
+#ops.sw-lobby .fo-tools .sw-line .sw-btn {min-height:2.65em}
+.fo-use {font-size:1.1em;color:var(--sw-muted)}
+.fo-use b {font-size:1.6em;color:var(--op);padding-left:.2em}
+.fo-training .sw-line {flex-wrap:wrap}
+.fo-tools .sw-line button:disabled {opacity:.76}
+@media(max-width:960px),(max-height:545px) {
+  .fo-base {grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  .fo-nav {flex-direction:row}
+  #ops .fo-nav button {min-height:3.4em;padding:.48em .9em;gap:.64em}
+  .fo-nav small {display:inline;margin-left:.6em}
+  #ops .fo-nav svg {width:1.35em;height:1.35em}
+  .fo-hero,.fo-upgrade,.fo-tools {padding:1.1em;gap:.88em}
+}
+@media(max-width:735px) {
+  .fo-detail {grid-template-columns:minmax(0,1fr)}
+  #ops .fo-nav button {padding-inline:.7em}
+  .fo-nav em {display:none}
+  .fo-hero div {gap:.45em}
+}

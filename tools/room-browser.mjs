@@ -5,10 +5,9 @@ import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { once } from 'node:events'
 import { chromium } from 'playwright-core'
-import { serveGame } from './server.mjs'
+import { serveGame, fixtureRoom } from './server.mjs'
 import { spillwayWorld } from '../server/map.js'
 import { createRoom } from '../server/room.js'
-import { openGateway } from '../server/gateway.js'
 import { planSpawns } from '../server/placements.js'
 import { loadProfile, PROFILE_KEY } from '../src/application/profile.js'
 import { applyKit, kitQuote, outfit } from '../src/kit.js'
@@ -51,7 +50,7 @@ const web = serveGame()
 let host, browser
 try {
   await once(web, 'listening')
-  host = await openGateway(initial, tickets, { nextRoom: () => round(false) })
+  host = fixtureRoom(web, initial, tickets, () => round(false))
   browser = await chromium.launch({
     channel: 'chrome',
     headless: true,
@@ -63,21 +62,13 @@ try {
     ],
   })
   const pages = await Promise.all(
-    [...tickets].map(async ([ticket, seat]) => {
+    [...tickets].map(async ([ticket]) => {
       const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
       page.on('pageerror', (e) => errors.push(e.message))
       page.on('response', (r) => {
         if (r.status() >= 400) errors.push(r.status() + ' ' + new URL(r.url()).pathname)
       })
-      const params = new URLSearchParams({
-        room: 1,
-        port: new URL(host.url).port,
-        ticket,
-        seat,
-        count: tickets.size,
-      })
-      await page.goto('http://127.0.0.1:' + web.address().port + '/#' + params, { timeout: 60000 })
-      await page.locator('[data-room-action=play]').waitFor({ timeout: 60000 })
+      await host.enter(page, ticket)
       page.setDefaultTimeout(15000)
       return page
     }),
@@ -88,11 +79,7 @@ try {
       .locator('[data-room-action="' + name + '"]')
       .first()
       .click()
-  await action(pages[0], 'play')
-  await pages[0].locator('.rp-wait').waitFor()
-  assert.equal(initial.tick, 0)
-  await action(pages[1], 'play')
-  await both((p) => p.locator('.rp-results').waitFor())
+  await both((p) => p.locator('.rp-results').waitFor({timeout: 45000}))
   assert.equal(initial.tick, EXIT_SECONDS * TICK_HZ)
   assert.ok(profiles.every((q) => q.wins === 1 && q.runs === 1))
   assert.deepEqual(
@@ -109,7 +96,7 @@ try {
   await pages[0].screenshot({ path: 'output/online-test/together.jpg', quality: 93 })
   console.log('双席同时撤离，双方名单一致，分别结算一次，时步', initial.tick)
   await action(pages[0], 'again')
-  await pages[0].locator('[data-room-action=again]').filter({ hasText: '1 / 2' }).waitFor()
+  await pages[0].locator('[data-room-action=again]').filter({ hasText: '等候 1 名干员' }).waitFor()
   await action(pages[1], 'again')
   await both((p) => p.locator('#hint').filter({ hasText: '补给箱' }).waitFor())
   assert.deepEqual(await both((p) => p.locator('.squad-member').count()), [0, 0])
@@ -118,12 +105,48 @@ try {
   // Target the same copy by label. A stale click must not take the next cell.
   const cell = (p) => p.getByRole('button', { name: '收取 工业蓄电池', exact: true })
   const bag = (p) => p.locator('[data-room-action=pick][aria-label="工业蓄电池"]')
+  await pages[0].locator('.wh-room [data-dress=safe][data-ready]').waitFor({ state: 'attached' })
+  await pages[0].locator('[data-rp=progress]').filter({ hasText: '搜索完毕' }).waitFor()
+  await pages[0].screenshot({ path: 'output/online-test/room-search.jpg', quality: 93 })
   const buttons = await both((p) => cell(p).elementHandle())
-  await Promise.all(buttons.map((target) => target.evaluate((button) => button.click())))
+  await Promise.all(buttons.map((target) => target.evaluate((button) => { button.click(); button.click() })))
   await both((p) => cell(p).waitFor({ state: 'detached' }))
   const counts = await both((p) => bag(p).count())
   assert.deepEqual([...counts].sort(), [0, 1])
   const winner = pages[counts.indexOf(1)]
+  await bag(winner).click()
+  await action(winner, 'secure')
+  const safe = winner.locator('[data-zone=safe] [aria-label="工业蓄电池"]')
+  await safe.waitFor()
+  await safe.click({ button: 'right' })
+  await winner.locator('[data-key=bag][aria-label="工业蓄电池"]').waitFor()
+  const gear = winner.locator('[data-key=contents][aria-label="收取 精密齿轮组"]')
+  const drop = (source, zone, x, y) =>
+    source.dragTo(winner.locator('.wh-carried [data-zone="' + zone + '"]'), {
+      sourcePosition: { x: 10, y: 11 },
+      targetPosition: { x, y },
+    })
+  const position = (item) =>
+    item.evaluate(({ style }) => [
+      style.gridRowStart,
+      style.gridColumnStart,
+      style.getPropertyValue('--tilt'),
+    ])
+  await drop(gear, 'pocket', 12, 14)
+  assert.equal(await gear.count(), 1)
+  await drop(gear, 'pack', 101, 59)
+  const packed = winner.locator('[data-zone=pack] [aria-label="精密齿轮组"]')
+  assert.deepEqual(await position(packed), ['2', '3', '0deg'])
+  await winner.keyboard.down('Shift')
+  await drop(packed, 'rig', 150, 13)
+  await winner.keyboard.up('Shift')
+  const rotated = winner.locator('[data-zone=rig] [aria-label="精密齿轮组"]')
+  assert.deepEqual(await position(rotated), ['1', '4', '90deg'])
+  await winner.keyboard.press('g')
+  await winner.locator('[data-rp=progress]').filter({ hasText: '容器已空' }).waitFor()
+  assert.equal(await winner.locator('[data-room-action=pick]').count(), 5)
+  await action(winner, 'close')
+  await winner.locator('.rp-map').waitFor()
   await winner.keyboard.press('Tab')
   await winner.locator('#hud').waitFor()
   await winner.keyboard.press('p')
@@ -131,12 +154,13 @@ try {
   await winner.locator('#hud').waitFor()
   await winner.keyboard.press('Tab')
   await bag(winner).waitFor()
+  assert.deepEqual(await position(rotated), ['1', '4', '90deg'])
   assert.deepEqual(await both((p) => p.evaluate((key) => localStorage.getItem(key), PROFILE_KEY)), [
     null,
     null,
   ])
   assert.deepEqual(errors, [])
-  console.log('双席再开、物资唯一归属、重连后保留背包、单机存档隔离均通过')
+  console.log('双席再开、物资唯一归属、定格拾取、旋转、全部收取、重连后格位与旧存档隔离均通过')
 } finally {
   await browser?.close()
   await host?.close()

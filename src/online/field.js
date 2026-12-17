@@ -2,10 +2,12 @@ import { rucksack, textiles } from '../wardrobe.js'
 import { Group, MeshBasicMaterial } from 'three'
 import { batch, box, damp } from '../render.js'
 import { syncRack } from '../kit.js'
+import { usingRifle, advanceSwitch, slotKeys } from '../simulation/weaponSlots.js'
 import { canRepeat, gameStats } from '../simulation/gameStats.js'
-import { createTrace, advanceTrace } from '../simulation/fieldEffects.js'
-import { inspectionSound } from '../gesture.js'
-import { advanceInspection, advanceTrigger, pulse, sample } from '../action.js'
+import { sightOrigin, createTrace, advanceTrace } from '../simulation/fieldEffects.js'
+import { shotKey } from '../simulation/recoil.js'
+import { inspectionSound, mechanismSound } from '../gesture.js'
+import { advanceInspection, advanceTrigger, pulse, sample, SWING_SECONDS } from '../action.js'
 import { advanceReload } from '../reload.js'
 import { relays } from '../basin.js'
 import { distance } from '../simulation/geometry.js'
@@ -23,14 +25,13 @@ const own = [
   'maxArmor',
   'maxStamina',
   'capacity',
-  'magSize',
   'meds',
   'reserve',
-  'ammo',
   'kills',
   'hits',
   'searches',
   'shipments',
+  'inspections',
   'gear',
   'condition',
   'bag',
@@ -44,7 +45,7 @@ const own = [
   'shotsFired',
   'id',
 ]
-const actions = ['slot', 'reload', 'reloadTime', 'reloadEmpty', 'switching', 'heal']
+const actions = ['slot', 'switchTarget', 'ammo', 'otherAmmo', 'secondaryAmmo', 'magSize', 'reload', 'reloadTime', 'reloadEmpty', 'switching', 'heal']
 
 function publicCrates(raid) {
   const indexed = new Map(raid.crates.map((c) => [c.id, c]))
@@ -101,7 +102,7 @@ function publicCrates(raid) {
 
 export function createField(raid, send, info) {
   const { p, render, sound, world } = raid
-  const peers = createPeers(render.scene, render.cam)
+  const peers = createPeers(render.scene, render.cam, world.solids)
   const prediction = createPrediction(p, world.solids, raid.slideDir)
   const publishCrates = publicCrates(raid)
   let last,
@@ -111,6 +112,7 @@ export function createField(raid, send, info) {
     lastEscape = 0
   const sounds = new Map()
   const visuals = []
+  const pendingShots = []
   let visiblePlayers = []
   function nearbySounds(snapshot) {
     const active = new Set()
@@ -127,9 +129,9 @@ export function createField(raid, send, info) {
         if (
           other.action === 'fire' &&
           other.actionTick !== prev.row.actionTick &&
-          d <= (other.audible ?? (other.slot ? 5 : 47))
+          d <= (other.audible ?? (other.slot === 1 ? 5 : 47))
         )
-          sound.effect(other.slot ? 'slash' : 'incoming', pan, 0.68 / (1 + d * 0.09))
+          sound.effect(other.slot === 1 ? 'slash' : 'incoming', pan, 0.68 / (1 + d * 0.09))
         if (d < 16 && other.moving && other.ground) {
           travel += Math.min(0.6, distance(other, prev.row))
           if (travel > 1.25) {
@@ -156,17 +158,30 @@ export function createField(raid, send, info) {
       raid.simClock.reset()
       raid.eyeHeight = self.y
       p.shots.length = 0
+      p.shotKey = shotKey(snapshot.room, snapshot.actor)
+      p.lastShot = -10
+      p.burst = p.wait = 0
+      pendingShots.length = 0
     }
+    while (pendingShots.length && pendingShots[0] <= ack) pendingShots.shift()
+    raid.profile.mission = self.mission ?? 0
+    if (self.project) {
+      raid.profile.goal = self.project.key
+      raid.profile.baseLevels[self.project.key] = self.project.level
+    } else raid.profile.goal = null
     if (last) {
+      if (self.inspections?.length > last.inspections?.length) info(raid.practice ? '训练已登记，本局不签发验收单' : '验收已登记，成功撤离后签发验收单')
       if (self.hurtTick > last.hurtTick) {
         p.pain = 0.45
-        raid.flashDir = self.hurtAngle
+        if (self.fallLoss) info('坠落受伤　生命 −' + self.fallLoss)
+        else raid.flashDir = self.hurtAngle
         sound.effect('hurt')
       }
+      if (self.heal && !last.heal && self.inventory !== last.inventory) sound.effect('heal')
       if (self.hitTick > last.hitTick) {
         p.hit = 0.19
         sound.effect(self.eliminated ? 'kill' : 'hit')
-        if (self.eliminated) info('已击败干员　 /　可搜索遗留背包')
+        if (self.eliminated) info('已击败干员，可搜索遗留背包')
       }
       if (self.inventory !== last.inventory && self.bag.length > last.bag.length) sound.effect('pickup')
       if (self.power === 0 && last.power > 0) info('地下升降台已就绪')
@@ -174,7 +189,14 @@ export function createField(raid, send, info) {
     }
     lastEscape = Math.floor(self.escape)
     for (const k of own) p[k] = self[k]
-    if (!last || self.inventory !== last.inventory) syncRack(p)
+    if (!last || self.inventory !== last.inventory) {
+      if (self.cosmetics) {
+        Object.assign(p.collection, self.cosmetics)
+        p.finish = self.finish
+        p.livery = self.livery
+      }
+      syncRack(p)
+    }
     if (ack >= pendingAction) {
       for (const k of actions) {
         // Do not back up the presentation clock for a sound cue already played.
@@ -205,8 +227,11 @@ export function createField(raid, send, info) {
       pitch: p.pitch,
       aim: !!input.canAim,
       hold: !!input.hold,
+      lean: input.lean || 0,
     }
-    const key = [fields.dx, fields.dz, fields.crouch, fields.run, fields.aim, fields.hold].join('|')
+    // Analogue stick motion changes every display frame. Send direction
+    // samples at the usual 20 Hz, still flushing starts, stops and actions.
+    const key = [Math.sign(fields.dx), Math.sign(fields.dz), fields.crouch, fields.run, fields.aim, fields.hold, fields.lean].join('|')
     if (!force && lastInput === key && raid.time < nextMove) return
     if (send('move', fields)) {
       lastInput = key
@@ -218,12 +243,15 @@ export function createField(raid, send, info) {
     if (last) transmit({ dx: 0, dz: 0 }, true)
   }
   function command(key) {
+    if (p.traversal) return
     if (key === 'KeyI' || key === 'KeyX') return raid.command(key)
     if (key === 'KeyL') {
-      if (p.slot || !p.gear.weapon || !gameStats(p.gear).hasModule) return info('当前装备没有可切换的设备')
+      if (!usingRifle(p) || !gameStats(p.gear, false, p.slot).hasModule) return info('当前装备没有可切换的设备')
       return send('module', { active: !p.moduleOn })
     }
     if (key === 'Space') {
+      // Flush the facing direction before the edge query, including a stationary turn.
+      transmit(raid.movementIntent(), true)
       const seq = send('jump')
       if (seq) {
         raid.command(key)
@@ -239,16 +267,22 @@ export function createField(raid, send, info) {
       }
       return
     }
-    const type = { KeyH: 'heal', KeyR: 'reload', Digit1: 'switch', Digit2: 'switch' }[key]
+    const slot = slotKeys.indexOf(key)
+    const type = slot >= 0 ? 'switch' : { KeyH: 'heal', KeyR: 'reload' }[key]
     if (!type) return
-    const seq = send(type, type === 'switch' ? { slot: Number(key === 'Digit2') } : undefined)
+    if (type === 'heal' && !p.meds && p.hp < p.maxHp && !p.heal && !p.reload && !p.switching) {
+      // Never auto-open a locked supply or spend something in the safe.
+      const index = p.bag.findIndex((id, i) => (id === 'aid' || id === 'kit') && !p.layout.bag[i].locked)
+      if (index >= 0 && last) return send('use', { key: 'bag', index, inventory: last.inventory })
+    }
+    const seq = send(type, type === 'switch' ? { slot } : undefined)
     if (seq) {
       pendingAction = seq
       raid.command(key)
     }
   }
   function playAction() {
-    if (!p.slot && !p.ammo) {
+    if (p.slot !== 1 && !p.ammo) {
       if (p.reserve) command('KeyR')
       else {
         info('弹药耗尽')
@@ -256,15 +290,20 @@ export function createField(raid, send, info) {
       }
       return
     }
-    if (!send('fire', { yaw: p.yaw, pitch: p.pitch })) return
-    visuals.push(createTrace(p, render.cam.position, p, world.solids, (p.shotsFired ?? 0) + 1))
-    if (p.slot) {
+    const seq = send('fire', { yaw: p.yaw, pitch: p.pitch })
+    if (!seq) return
+    // Count every unacknowledged shot and the one accepted but still cooling
+    // down on the server. Never reuse a scatter sample between snapshots.
+    pendingShots.push(seq)
+    const ordinal = (p.shotsFired ?? 0) + Number(!!last?.queuedFire) + pendingShots.length
+    visuals.push(createTrace(p, sightOrigin(p, world.solids), p, world.solids, ordinal))
+    if (p.slot === 1) {
       p.swing = 1
       p.wait = 0.55
       sound.effect('slash')
     } else {
-      pulse(p, raid.time)
-      sound.fire(raid.inside, p.burst, p.gear, p.moduleOn)
+      pulse(p, raid.time, ordinal)
+      sound.fire(raid.inside, p.burst, p.gear, p.moduleOn, p.slot)
     }
   }
   function updateVisuals(dt) {
@@ -278,17 +317,14 @@ export function createField(raid, send, info) {
   }
   function step(dt) {
     raid.time += dt
+    mechanismSound(p,raid.time,dt,raid.contact)
     p.pain = Math.max(0, p.pain - dt)
     p.hit = Math.max(0, p.hit - dt)
     p.swayX = damp(p.swayX, 0, 11, dt)
     p.swayY = damp(p.swayY, 0, 11, dt)
-    p.swing = Math.max(0, p.swing - dt / 0.42)
+    p.swing = Math.max(0, p.swing - dt / SWING_SECONDS)
     p.heal = Math.max(0, p.heal - dt / 2.25)
-    if (p.switching) {
-      const prev = p.switching
-      p.switching = Math.max(0, prev - dt / 0.34)
-      if (prev > 0.5 && p.switching <= 0.5) p.slot = 1 - p.slot
-    }
+    advanceSwitch(p, dt)
     advanceReload(p, dt, raid.contact)
     const input = raid.movementIntent()
     transmit(input)

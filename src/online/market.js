@@ -1,3 +1,5 @@
+import { canDeposit, maxSupply, prices } from '../cargo.js'
+import { preferPlayer, supplyQuote } from '../application/procurement.js'
 import { newRequestId } from './api.js'
 import { lootCatalog } from '../content/loot.js'
 import {
@@ -41,6 +43,7 @@ export function settlementNotice(summary) {
 export function startMarket(q, index) {
   const state = {
     tab: index === undefined ? 'buy' : 'sell',
+    source: null,
     item: null,
     band: 'new',
     index: -1,
@@ -62,7 +65,18 @@ export function currentBook(m) {
   return book?.item === m.item && book.band === m.band ? book : null
 }
 export const offersFor = (m, id) => (m.snapshot?.stock ?? []).filter((row) => row.item === id)
+export function purchaseOptions(m) {
+  const book = currentBook(m)
+  const listed = book?.lots[0]?.price ?? offersFor(m, m.item)[0]?.price
+  const supplied = Object.hasOwn(prices, m.item)
+  const system = supplied && (m.source ? m.source === 'system' : m.snapshot?.paused || !preferPlayer(listed, m.item))
+  const limit = system ? maxSupply : book?.lots.length || 1
+  const quote = system ? supplyQuote(m.item, m.count) : book && selectLots(book, m.count)
+  return { system, supplied, quote, limit }
+}
+
 export function chooseCatalogueItem(m, item) {
+  m.source = null
   m.item = item
   const previous = m.category === 'recent' && m.snapshot?.purchases.find((row) => row.item === item)
   m.band = previous?.band ?? offersFor(m, item)[0]?.band ?? 'new'
@@ -93,23 +107,24 @@ export function acceptMarket(m, data, changed) {
     if (m.tab === 'sell') selectInventory(m, data.profile, sellerIndex(data.profile))
   }
   if (!snapshot) return
-  if (m.tab === 'buy' && !m.item && snapshot.book) {
-    m.item = snapshot.book.item
-    m.band = snapshot.book.band
+  if (m.tab === 'buy') {
+    if (!m.item) chooseCatalogueItem(m, snapshot.book?.item ?? Object.keys(prices)[0])
+    m.count = Math.min(m.count, purchaseOptions(m).limit)
   }
-  const book = currentBook(m)
-  if (book) m.count = Math.min(m.count, book.lots.length || 1)
   if (data.receipt?.kind === 'list') m.tab = 'orders'
 }
 export function marketTicket(model, kind, order) {
   const m = model.market
   const { profile: q, revision } = model.data
-  if (
-    model.locked ||
-    !m.snapshot ||
-    (kind !== 'cancel' && (m.snapshot.paused || m.snapshot.policy.version !== policy.version))
-  )
-    return null
+  if (model.locked || !m.snapshot) return null
+  if (kind === 'buy' && m.tab === 'buy') {
+    const { system, quote } = purchaseOptions(m)
+    if (system) {
+      if (!quote || q.credits < quote.total || !canDeposit(q, m.item, m.count)) return null
+      return { item: m.item, command: { kind: 'supply', revision, ...quote } }
+    }
+  }
+  if (kind !== 'cancel' && (m.snapshot.paused || m.snapshot.policy.version !== policy.version)) return null
   const requestId = newRequestId()
   const base = { kind, requestId, revision }
   if (kind === 'cancel') {
@@ -153,6 +168,7 @@ export function marketAction(model, button, { paint, refresh, info, update }) {
     case 'tab':
       if (value === m.tab) return
       m.tab = value
+      m.source = null
       m.search = m.category = ''
       m.eligible = false
       m.count = 1
@@ -209,10 +225,18 @@ export function marketAction(model, button, { paint, refresh, info, update }) {
       m.count = 1
       refresh()
       break
-    case 'amount':
-      if (!book) return
-      m.count = Math.min(Math.max(1, Number(value)), book.lots.length || 1)
+    case 'source':
+      if (!['system', 'player'].includes(value) || !Object.hasOwn(prices, m.item)) return
+      m.source = value
+      m.count = 1
       break
+    case 'amount': {
+      const { system, limit } = purchaseOptions(m)
+      if (!book && !system) return
+      m.source = system ? 'system' : 'player'
+      m.count = Math.min(Math.max(1, Number(value)), limit)
+      break
+    }
     case 'price':
       m.price = String(Number(value))
       break

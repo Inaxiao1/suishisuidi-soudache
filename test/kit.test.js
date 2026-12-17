@@ -86,12 +86,14 @@ function commit(q, p) {
   return ticket
 }
 
-test('24 栏共 104 件实物，仓库与交易所的品名、价格、格数和稀有度一致，批量回收跳过装备', () => {
+test('24 栏共 153 件实物，仓库与交易所的品名、价格、格数和稀有度一致，批量回收跳过装备', () => {
   const q = fresh()
   assert.deepEqual(kitSlots.slice(0, 9), Object.keys(complete))
   assert.equal(kitSlots.length, 24)
   assert.deepEqual(levels, {
     ...complete,
+    weapon: 69,
+    sidearm: 8,
     muzzle: 4,
     support: 3,
     optic: 6,
@@ -110,12 +112,12 @@ test('24 栏共 104 件实物，仓库与交易所的品名、价格、格数和
     magwell: 3,
     guard: 3,
   })
-  assert.deepEqual([tradeGroups.枪械.length, tradeGroups.配件.length, tradeGroups.护具.length], [28, 58, 18])
+  assert.deepEqual([tradeGroups.枪械.length, tradeGroups.配件.length, tradeGroups.护具.length], [77, 58, 18])
   assert.deepEqual(
     new Set([...tradeGroups.枪械, ...tradeGroups.配件, ...tradeGroups.护具]),
     new Set(Object.keys(parts)),
   )
-  assert.equal(Object.keys(parts).length, 104)
+  assert.equal(Object.keys(parts).length, 153)
   let price = 0
   for (const k of kitSlots) {
     for (let t = 1; t <= levels[k]; t++) {

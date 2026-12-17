@@ -88,6 +88,29 @@ export function frontEffects(rig, root, m) {
     mouth = new V(),
     temp = new V(),
     eye = new V()
+  // The gallery, barrel and muzzle attachments are already in the
+  // player's scaled view coordinates. Locate the tip once per change.
+  const outlet = new V(0,.002,-.59)
+  let flashGain=1
+  function register(model,gear) {
+    model.updateWorldMatrix(true,true)
+    const inverse=model.matrixWorld.clone().invert()
+    const transform=new T.Matrix4()
+    const bounds=new T.Box3()
+    const v=new V()
+    model.traverseVisible((node)=>{
+      if (!node.isMesh || node.material.transparent) return
+      transform.multiplyMatrices(inverse,node.matrixWorld)
+      const pos=node.geometry.attributes.position
+      for(let j=0;j<pos.count;j++) {
+        v.fromBufferAttribute(pos,j).applyMatrix4(transform)
+        if (v.z < bounds.min.z-.003) bounds.makeEmpty()
+        if (v.z <= bounds.min.z+.003) bounds.expandByPoint(v)
+      }
+    })
+    if (!bounds.isEmpty()) bounds.getCenter(outlet).z=bounds.min.z-.012
+    flashGain=gear?.muzzle===1 ? .12 : gear?.muzzle===2 ? .33 : 1
+  }
   let index = 0,
     last = -100
   function spawn(o, x, y, z, velocity, now) {
@@ -109,7 +132,7 @@ export function frontEffects(rig, root, m) {
     last = -100
   }
   function update(p, t, cam) {
-    if (p.slot) {
+    if (p.slot === 1) {
       reset()
       return
     }
@@ -117,7 +140,7 @@ export function frontEffects(rig, root, m) {
     camera.copy(cam.quaternion)
     inverse.copy(camera).invert()
     eye.copy(cam.position)
-    mouth.set(0, 0.002, -0.59).applyMatrix4(root.matrixWorld)
+    mouth.copy(outlet).applyMatrix4(root.matrixWorld)
     if (p.lastShot > 0 && p.lastShot !== last && p.flash > 0) {
       last = p.lastShot
       index++
@@ -127,16 +150,16 @@ export function frontEffects(rig, root, m) {
         0.056,
         0.018,
         -0.057,
-        temp.set(2.4 + seed() * 1.15, 1.03 + seed() * 0.84, 0.12 + seed() * 0.64),
+        temp.set(2.9 + seed() * 1.15, 1.15 + seed() * 0.84, -0.25 + seed() * 0.36),
         last,
       )
       for (let j = 0; j < 3; j++) {
         const o = cloud[(index * 3 + j) % cloud.length]
         spawn(
           o,
-          0,
-          0.002,
-          -0.618,
+          outlet.x,
+          outlet.y,
+          outlet.z-.024,
           temp.set((seed() - 0.54) * 0.86, 0.18 + seed() * 0.63, -0.68 - seed() * 0.49),
           last,
         )
@@ -147,11 +170,11 @@ export function frontEffects(rig, root, m) {
     }
     flare.visible = p.flash > 0.005
     flare.position.copy(mouth)
-    flare.material.opacity = Math.min(0.87, p.flash * 33) * (1 - p.aim * 0.69)
+    flare.material.opacity = flashGain * Math.min(0.87, p.flash * 33) * (1 - p.aim * 0.69)
     lamp.position.copy(mouth)
     lamp.position.z += 0.084
     lamp.position.y += 0.076
-    lamp.intensity = p.flash * 8.9
+    lamp.intensity = flashGain * p.flash * 8.9
     for (const o of cases) {
       if (!o.node.visible) continue
       const age = t - o.time
@@ -165,15 +188,15 @@ export function frontEffects(rig, root, m) {
     for (const o of cloud) {
       if (!o.node.visible) continue
       const age = t - o.time
-      if (age > 0.535) {
+      if (age > 0.38) {
         o.node.visible = false
         continue
       }
       track(o, age, 0.23)
       o.node.rotation.z = o.spin + age * 0.72
-      o.node.material.opacity = 0.34 * (1 - age / 0.535) ** 1.52 * (1 - p.aim * 0.27)
-      o.node.scale.setScalar((0.125 + age * 1.33) * o.size)
+      o.node.material.opacity = 0.125 * (1 - age / 0.38) ** 1.52 * (1 - p.aim * 0.64)
+      o.node.scale.setScalar((0.105 + age * 1.06) * o.size)
     }
   }
-  return { reset, update }
+  return { reset, update, register }
 }

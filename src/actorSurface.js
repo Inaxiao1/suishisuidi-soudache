@@ -133,7 +133,7 @@ export function dressActor(root, frame) {
     const toActor = back.clone().multiply(o.matrixWorld).premultiply(matrix)
     const raw = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry
     raw.applyMatrix4(toActor)
-    const geo = actorSurface(raw, 3, frame.style.id)
+    const geo = actorSurface(raw, 3, frame.rig.id)
     if (raw !== o.geometry) raw.dispose()
     o.geometry.dispose()
     o.removeFromParent()

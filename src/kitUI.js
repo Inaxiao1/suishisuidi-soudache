@@ -121,7 +121,7 @@ function cards(q, v, bill) {
       : all.filter((n) => !accessorySlots.includes(k) || compatible(v.gear.weapon, k, n))
   const family =
     k === 'weapon'
-      ? `<div class="kt-family">${b('ktGroupPrev', '‹', '', false, '上一类')}<span>${primaryGroups[v.group].label}　${v.group + 1} / ${primaryGroups.length}</span>${b('ktGroupNext', '›', '', false, '下一类')}</div>`
+      ? `<div class="kt-family">${b('ktGroupPrev', '‹', '', false, '上一类')}<span>${primaryGroups[v.group].label}　第 ${v.group + 1} 组，共 ${primaryGroups.length} 组</span>${b('ktGroupNext', '›', '', false, '下一类')}</div>`
       : ''
   const rows = list
     .map((n) => {
@@ -219,7 +219,7 @@ function center(q, v, bill) {
   const g = current(v, q),
     side = v.slot === 'sidearm',
     item = tag(side ? 'sidearm' : 'weapon', side ? g.sidearm : g.weapon)
-  const txt = v.role ? characterOf(q).name + '　/　' + labels[v.slot] : item?.name || '未装备'
+  const txt = v.role ? characterOf(q).name + ' · ' + labels[v.slot] : item?.name || '未装备'
   const slots = v.role ? bodySlots : side ? ['sidearm'] : slotsFor(v.gear.weapon)
   const tabs = slots
     .map((k) =>
@@ -234,7 +234,7 @@ function center(q, v, bill) {
     .join('')
   const subtitle = v.original ? '当前装备' : bill.changed ? '预装预览' : '已装备'
   return `<main class="kt-center">
- <div class="kt-heading"><div><small>${subtitle}　/　${v.role ? '防护等级' : side ? '副武器' : '主武器'}</small><h2>${txt}</h2></div>
+ <div class="kt-heading"><div><small>${subtitle} · ${v.role ? '防护等级' : side ? '手枪' : '主武器'}</small><h2>${txt}</h2></div>
  <nav>${v.role ? b('loFlip', '转身') : side ? '' : b('ktPrev', '‹', '', false, '上一款') + b('ktNext', '›', '', false, '下一款')}
  ${b('ktOriginal', v.original ? '返回预装' : '对比当前', flag(v.original), !bill.changed)}</nav></div>
  <div class="kt-inspection">
@@ -259,7 +259,7 @@ function planPanel(q, v) {
    )
    .join('')}</div>
  <label>当前方案码　·　可复制分享，或粘贴新代码试装</label>
- <div class="kt-input"><input id="kitInput" maxlength="32" autocomplete="off" value="${encodeKit(v)}" spellcheck="false">${b('ktCopy', '复制') + b('ktImport', '导入', 'kt-load')}</div>`
+ <div class="kt-input"><input id="kitInput" maxlength="64" autocomplete="off" value="${encodeKit(v)}" spellcheck="false">${b('ktCopy', '复制') + b('ktImport', '导入', 'kt-load')}</div>`
 }
 // The percentages come directly from the same pre-event weights as roll().
 function stockPanel(q, v) {
@@ -313,9 +313,9 @@ function stockPanel(q, v) {
     .map(({ name, chance }) => `<div><span>${name}</span><b>${(100 * chance).toFixed(3)}%</b></div>`)
     .join('')
   return `<div class="kt-lot">
- <div class="kt-id" style="--tone:${tone(part)}">${img(k, t)}<div><small>${grades[part.grade]}色　·　${labels[k]}　/　${part.width}×${part.height} 格　·　${part.kg} kg</small><h2>${part.name}</h2><span>${details(k, t)}${wearSlots.includes(k) ? '　·　满耐久' : ''}</span></div></div>
+ <div class="kt-id" style="--tone:${tone(part)}">${img(k, t)}<div><small>${grades[part.grade]}色　·　${labels[k]} · ${part.width}×${part.height} 格　·　${part.kg} kg</small><h2>${part.name}</h2><span>${details(k, t)}${wearSlots.includes(k) ? '　·　满耐久' : ''}</span></div></div>
  ${order}<div class="kt-quotes"><div><small>回收价</small>${money(part.value)}</div><div><small>当前最低价</small>${offer ? money(offer.cost) : '售罄'}</div><div><small>交易所在售</small>${offer?.available || 0} 件</div></div>
- <h3>我的库存　·　${copies.length} 件可用${locked ? '　/　已锁定 ' + locked + ' 件' : ''}</h3>
+ <h3>我的库存　·　${copies.length} 件可用${locked ? ' · 已锁定 ' + locked + ' 件' : ''}</h3>
  <div class="kt-copies op-scroll">${body + stockActions || '<p>暂无可用库存，确认配装时按交易所报价补购。</p>'}</div>
  <h3>搜索来源　·　单次抽取概率</h3>
  <div class="kt-origins">${sources}</div>
@@ -337,7 +337,7 @@ function modal(s, bill) {
       })
       .join('')
     content = `<h2>确认改装</h2>
-   <p>主武器　${mainName(v.gear)}　 /　${bill.lines.length} 项调整</p>
+   <p>主武器　${mainName(v.gear)} · ${bill.lines.length} 项调整</p>
    <div class="kt-lines op-scroll">${rows}</div>
    ${bill.returns.length ? '<p>卸回　' + bill.returns.map((r) => parts[r.id].name + (r.attached ? '（含 ' + Object.keys(r.attached).length + ' 件）' : '')).join('、') + (bill.mail ? '　其中 ' + bill.mail + ' 件转入收件' : '') + '</p>' : ''}
    <p>装配后绑定。行动失利或中断会失去穿戴的装备，已保存的方案保留。</p>
@@ -359,7 +359,7 @@ export function benchPage(s) {
   return `<div class="kt-work">${rail(q, v, bill)}${center(q, v, bill)}${cards(q, v, bill)}</div>
  <footer class="kt-foot">
  ${b('ktLeave', '返回' + views[v.origin] + '　<kbd>Esc</kbd>')}
- ${b('ktPlans', '改装方案　' + storedKits(q).filter(Boolean).length + ' / 4')}
+ ${b('ktPlans', '改装方案　' + storedKits(q).filter(Boolean).length + ' 套，共 4 套')}
  ${b('ktReset', '撤销试装', '', !bill.changed)}
  ${b('ktClear', '全部卸下', '', !kitValue(v.gear))}
  <span class="space"></span>

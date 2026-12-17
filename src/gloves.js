@@ -1,8 +1,12 @@
-import { fingerSet, gripFingers, glovePanel } from './digits.js'
+import { inspectionRound } from './receiverArt.js'
+import { inspectionRight } from './inspectionPose.js'
+import { meleePose } from './meleePose.js'
+import { gloveSkin } from './digits.js'
+import { settleFore } from './forePose.js'
+import { wristSolver } from './handRig.js'
 import * as T from 'three'
-import { V, PI, mesh, box, bar, group, batch } from './render.js'
+import { V, PI, mesh, box, bar, group, batch, cyl } from './render.js'
 
-const Y = new V(0, 1, 0)
 const point = (a) => new V(...a)
 
 // Loft through elliptical sections with a parallel-transport frame. The cross
@@ -85,6 +89,58 @@ function pipe(g, points, r, m, dashed = false) {
       bar(g, line.getPoint(i / n).toArray(), line.getPoint((i + 0.58) / n).toArray(), r, m, 5)
   } else mesh(g, new T.TubeGeometry(line, Math.max(12, n), r, 7), m)
 }
+// The face sits on the radial side of the support wrist. All parts bake
+// into the forearm's existing material batches and follow its solved roll.
+function fieldWatch(rig, m) {
+  const strap = group(rig, 0, -0.077, 0)
+  for (const y of [-0.013, 0, 0.013]) {
+    const edge = y !== 0
+    const band = cyl(
+      strap,
+      -0.002,
+      y,
+      0.002,
+      0.049 - y * 0.18,
+      edge ? 0.002 : 0.025,
+      edge ? m.seam : m.band,
+      'y',
+      40,
+    )
+    band.scale.z = 0.94
+  }
+  const mount = group(strap)
+  mount.rotation.y = -0.45
+  const face = group(mount, -0.049, 0, 0)
+  face.rotation.y = -PI / 2
+  face.rotation.z = -0.33
+  box(face, 0, 0, 0, 0.054, 0.047, 0.014, m.dark, 0.005)
+  for (const side of [-1, 1]) {
+    box(face, 0.026 * side, 0, 0, 0.006, 0.035, 0.012, m.slate, 0.002)
+    for (const h of [-1, 1]) {
+      box(face, 0.026 * side, h * 0.015, 0, 0.008, 0.006, 0.014, m.dark, 0.001)
+      cyl(face, 0.022 * side, h * 0.017, 0.007, 0.0014, 0.001, m.steel, 'z', 8)
+    }
+  }
+  cyl(face, 0, 0, 0.007, 0.023, 0.006, m.slate, 'z', 12)
+  cyl(face, 0, 0, 0.009, 0.021, 0.004, m.dark, 'z', 36)
+  cyl(face, 0, 0, 0.011, 0.018, 0.001, m.inner, 'z', 36)
+  for (let j = 0; j < 24; j++) {
+    const a = (j * PI) / 12
+    const tick = group(face)
+    tick.rotation.z = a
+    box(tick, 0, 0.015, 0.0118, 0.001, j % 6 === 0 ? 0.004 : 0.002, 0.0006, j % 3 === 0 ? m.enamel : m.slate)
+  }
+  for (const [angle, length] of [
+    [0.98, 0.011],
+    [-0.91, 0.014],
+  ]) {
+    const hand = group(face)
+    hand.rotation.z = angle
+    box(hand, 0, length / 2, 0.012, 0.0016, length, 0.0006, m.glow)
+  }
+  cyl(face, 0, 0, 0.0125, 0.002, 0.001, m.chrome, 'z', 12)
+}
+
 function forearm(scene, side, m) {
   const rig = group(scene)
   const skin = (t, a, o) => {
@@ -108,10 +164,8 @@ function forearm(scene, side, m) {
       [0.003 * side, -0.105, 0.002, 0.045, 0.039],
       [0.002 * side, -0.067, 0, 0.038, 0.034],
       [0, -0.038, 0, 0.036, 0.032],
-      [0, -0.022, 0, 0.036, 0.03],
-      [0, 0.006, 0, 0.031, 0.026],
-      [0, 0.025, 0, 0.017, 0.017],
-      [0, 0.027, 0, 0.001, 0.001],
+      [0, -0.026, 0, 0.033, 0.029],
+      [0, -0.021, 0, 0.001, 0.001],
     ],
     m.skin,
     [1, 0, 0],
@@ -142,7 +196,13 @@ function forearm(scene, side, m) {
           [-0.004, -0.535, 0, 0.095],
           [0, -0.483, 0, 0.09],
         ]
-      : [[0, -0.59, 0, 0.09]]
+      : [
+          [0, -1.05, 0, 0.103],
+          [0, -0.76, 0, 0.097],
+          [0, -0.59, 0, 0.09],
+          [0, -0.557, 0, 0.084],
+          [0, -0.522, 0, 0.094],
+        ]
   sculpt(
     rig,
     [
@@ -192,9 +252,11 @@ function forearm(scene, side, m) {
     }
     pipe(patch, seam, 0.0007, m.band)
   }
-  // Woven wrist fastening and independent molded guards.
+  // Keep the fastening on the forearm, clear of the heel of the palm.
+  const cuff = group(rig, 0, -0.009, 0)
+  cuff.scale.set(0.99, 0.97, 0.99)
   sculpt(
-    rig,
+    cuff,
     [
       [0, -0.052, 0, 0.034, 0.032],
       [0, -0.05, 0, 0.042, 0.037],
@@ -204,18 +266,18 @@ function forearm(scene, side, m) {
       [0, 0.01, 0, 0.039, 0.034],
       [0, 0.017, 0, 0.027, 0.024],
     ],
-    m.band,
+    m.cuff,
     [1, 0, 0],
   )
   for (const y of [-0.045, -0.014]) {
     const line = []
     for (let i = 0; i <= 32; i++)
       line.push([0.0449 * Math.cos((i * PI) / 16), y, 0.0392 * Math.sin((i * PI) / 16)])
-    pipe(rig, line, 0.001, m.seam)
+    pipe(cuff, line, 0.001, m.pad)
   }
-  const strap = group(rig, 0, -0.029, 0.037)
+  const strap = group(cuff, 0, -0.029, 0.037)
   box(strap, 0, 0, 0, 0.066, 0.033, 0.011, m.black, 0.004)
-  box(strap, 0, 0, 0.005, 0.058, 0.026, 0.004, m.band, 0.002)
+  box(strap, 0, 0, 0.005, 0.058, 0.026, 0.004, m.glove, 0.002)
   for (let i = 0; i < 8; i++) box(strap, -0.024 + i * 0.004, 0, 0.007, 0.0015, 0.019, 0.001, m.rubber, 0.0004)
   box(strap, 0.017, 0, 0.007, 0.018, 0.019, 0.002, m.glove, 0.001)
   for (let j = 0; j < 3; j++)
@@ -231,287 +293,122 @@ function forearm(scene, side, m) {
       m.glove,
       true,
     )
+  if (side < 0) fieldWatch(rig, m)
   batch(rig)
-  const dir = new V(),
-    q = new T.Quaternion()
-  const elbow = new V(side * 0.255, -0.367, -0.235)
-  return (anchor, moving, shoulder) => {
-    anchor.getWorldPosition(rig.position)
-    // Elbow stays shoulder-side while the hand travels between contact points.
-    const dst = side < 0 ? -0.29 : 0.38
-    elbow.set(dst + 0.24 * rig.position.x, -0.419 + rig.position.y * 0.21, -0.21 + 0.16 * rig.position.z)
-    if (shoulder) {
-      if (side > 0) {
-        // The forearm follows the far side of the close inspection arc.
-        // Swing the cuff outward and behind the silhouette as the wrist rolls.
-        const reach = shoulder.reach
-        const forward = Math.max(0, 0.08 - anchor.position.z) * reach
-        const steep = T.MathUtils.smoothstep(anchor.parent.rotation.x, 0.57, 1.15)
-        elbow.x += 0.13 * reach - (0.204 + 0.18 * steep) * shoulder.tuck
-        elbow.y += 0.238 * reach + 0.18 * forward - 0.054 * shoulder.tuck
-        elbow.z -= 0.2 * reach + 0.85 * forward
-      }
-      elbow.x += 1.42 * shoulder.x + 0.39 * shoulder.yaw
-      elbow.y += 0.78 * shoulder.y + side * 0.23 * shoulder.roll
-      elbow.z += shoulder.z + side * 0.17 * shoulder.yaw
+  return wristSolver(rig, side)
+}
+
+// An authored pose locates the centre of an interaction in camera space.
+// Position the skeleton relative to that centre without stretching any bone.
+function supportingHand(root, panel) {
+  const hand = group(root)
+  const { wrist, flex, surface } = gloveSkin(hand, panel)
+  return { hand, wrist, flex, surface }
+}
+
+// The first-person pair shares the same sculpt, stitching and finger meshes
+// as the normal glove. Mirror at the wrist, not at the camera origin.
+export function fieldHands(scene, m, panel) {
+  const groupRoot = group(scene)
+  groupRoot.visible = false
+  const pair = [-1, 1].map((side) => {
+    const mirror = group(groupRoot)
+    mirror.scale.x = -side
+    const glove = supportingHand(mirror, panel)
+    glove.hand.name = side < 0 ? 'FieldLeft' : 'FieldRight'
+    return { ...glove, side, follow: forearm(groupRoot, side, m) }
+  })
+  const smooth = T.MathUtils.smoothstep
+  const melee = meleePose(pair)
+  return (p, time, tuck) => {
+    const { climbTime: t, contactPoint: point } = p
+    const climbing = !!point && t > 0.045 && t < 0.79
+    const equipped = p.slot === 1 && !climbing
+    groupRoot.visible = climbing || equipped
+    melee(p, time, tuck, equipped)
+    if (!climbing) return
+    for (const { hand, wrist, flex, surface, side, follow } of pair) {
+      surface.quaternion.identity()
+      surface.position.set(-0.094, -0.008, 0)
+      const u = t - 0.026 * side
+      const plant = smooth(u, 0.045, 0.233)
+      const release = smooth(u, 0.476, 0.745)
+      const contact = plant - release
+      const bow = Math.sin(PI * plant)
+      const pull = smooth(u, 0.225, 0.575)
+      const depth = T.MathUtils.clamp(-point.z, 0.36, 0.7)
+      const x = T.MathUtils.clamp(point.x, -0.16, 0.16)
+      const y = T.MathUtils.clamp(point.y, -depth * 0.51, 0.06)
+      hand.position.set(
+        -0.305 + contact * (0.107 - side * x) + 0.032 * bow - 0.053 * release,
+        -0.49 + contact * (0.455 + y) + 0.078 * bow - 0.087 * pull,
+        -0.33 - (depth - 0.33) * contact + 0.05 * release,
+      )
+      hand.rotation.set(
+        PI - 0.18 - 0.51 * (1 - plant) + 0.37 * release,
+        1.47 - 0.23 * bow,
+        -0.42 + 0.25 * pull,
+        'YXZ',
+      )
+      flex(1.09 - 0.23 * pull + 0.16 * release, 0, 0.74)
+      follow(wrist)
     }
-    dir.subVectors(rig.position, elbow)
-    const length = dir.length()
-    rig.quaternion.setFromUnitVectors(Y, dir.normalize())
-    rig.quaternion.multiply(q.setFromAxisAngle(Y, side * (0.45 + 0.22 * moving)))
-    rig.scale.y = T.MathUtils.clamp(length / 0.55, 0.84, 1.12)
   }
 }
 
-function supportingHand(root, m, panel) {
-  // Hand-local origin is at the center of its grip. Pinky through index
-  // are separately articulated so the hand can open while changing contact.
-  const hand = group(root),
-    palm = group(hand)
-  const wrist = group(hand, -0.076, -0.053, 0.056)
-  sculpt(
-    palm,
-    [
-      [-0.082, -0.061, 0.069, 0.018, 0.014],
-      [-0.073, -0.05, 0.05, 0.035, 0.031],
-      [-0.062, -0.038, 0.019, 0.047, 0.036],
-      [-0.06, -0.027, -0.008, 0.048, 0.031],
-      [-0.054, -0.022, -0.034, 0.039, 0.026],
-      [-0.049, -0.021, -0.055, 0.022, 0.018],
-      [-0.048, -0.021, -0.063, 0.002, 0.002],
-    ],
-    m.glove,
-    [1, 0, 0],
-  )
-  sculpt(
-    palm,
-    [
-      [-0.073, -0.066, 0.043, 0.006, 0.005],
-      [-0.061, -0.058, 0.026, 0.029, 0.02],
-      [-0.044, -0.055, -0.001, 0.024, 0.045],
-      [-0.029, -0.053, -0.006, 0.017, 0.049],
-      [-0.024, -0.051, -0.01, 0.006, 0.04],
-    ],
-    m.seam,
-    [0, 1, 0],
-  )
-  const pad = group(palm, -0.089, -0.025, -0.003)
-  pad.rotation.set(0.1, -0.13, 0.29)
-  pad.scale.set(0.92, 0.927, 0.997)
-  pad.position.x = -0.095
-  box(pad, 0, 0, 0, 0.018, 0.061, 0.085, m.band, 0.008)
-  box(pad, -0.008, 0, 0, 0.012, 0.054, 0.081, m.glove, 0.006)
-  for (let i = 0; i < 4; i++) {
-    const z = -0.029 + 0.019 * i
-    box(pad, -0.014, -0.003, z, 0.009, 0.033, 0.016, m.seam, 0.004)
-    box(pad, -0.018, -0.003, z, 0.006, 0.028, 0.014, m.rubber, 0.002)
-    for (let j = -1; j <= 1; j++)
-      box(pad, -0.021, -0.003 + j * 0.005, z, 0.0015, 0.0019, 0.009, m.glove, 0.0006).rotation.x = 0.15
-  }
-  for (let k of [-1, 1]) {
-    pipe(
-      pad,
-      [
-        [-0.012, k * 0.022, -0.033],
-        [-0.014, k * 0.024, 0],
-        [-0.012, k * 0.022, 0.033],
-      ],
-      0.00053,
-      m.stitch,
-      true,
-    )
-    pipe(
-      pad,
-      [
-        [-0.007, k * 0.027, -0.038],
-        [-0.009, k * 0.028, 0],
-        [-0.007, k * 0.027, 0.038],
-      ],
-      0.0014,
-      m.rubber,
-    )
-  }
-  batch(palm)
-  const bend = fingerSet(hand, panel)
-  const thumb = group(hand, -0.061, -0.014, 0.018)
-  const ridge = (t, a) => {
-    const pinches =
-      (Math.exp(-((t - 0.61) ** 2) / 0.012) * Math.sin(t * 111) +
-        Math.exp(-((t - 0.32) ** 2) / 0.004) * Math.cos(t * 132)) *
-      0.033
-    return [1 + pinches, 1 + pinches * 0.73]
-  }
-  sculpt(
-    thumb,
-    [
-      [0, -0.015, 0.012, 0.012, 0.013],
-      [0.003, 0.005, 0.002, 0.021, 0.022],
-      [0.004, 0.017, -0.011, 0.019, 0.0185],
-      [0.005, 0.03, -0.031, 0.0177, 0.0164],
-      [0.009, 0.042, -0.05, 0.0156, 0.0154],
-      [0.012, 0.047, -0.059, 0.0155, 0.015],
-      [0.014, 0.05, -0.067, 0.0141, 0.0142],
-      [0.019, 0.053, -0.079, 0.0131, 0.0136],
-      [0.024, 0.055, -0.088, 0.012, 0.012],
-      [0.03, 0.054, -0.096, 0.009, 0.008],
-      [0.032, 0.052, -0.099, 0.005, 0.005],
-      [0.033, 0.052, -0.101, 0.0003, 0.0003],
-    ],
-    [m.pad, m.seam, 6],
-    [1, 0, 0],
-    5,
-    26,
-    ridge,
-  )
-  for (const k of [-1, 1]) {
-    const q = [
-      [0.004 + k * 0.017, 0.009, -0.001],
-      [0.004 + k * 0.017, 0.029, -0.014],
-      [0.006 + k * 0.015, 0.04, -0.031],
-      [0.01 + k * 0.014, 0.049, -0.049],
-      [0.014 + k * 0.013, 0.057, -0.068],
-      [0.02 + k * 0.012, 0.06, -0.081],
-      [0.026 + k * 0.009, 0.061, -0.092],
-    ]
-    pipe(thumb, q, 0.00092, m.band)
-    pipe(
-      thumb,
-      q.map(([x, y, z]) => [x, y + 0.00092, z]),
-      0.00044,
-      m.stitch,
-      true,
-    )
-  }
-  for (let j = 0; j < 4; j++)
-    pipe(
-      thumb,
-      [
-        [0.001 + j * 0.001, 0.056 + j * 0.002, -0.046 - j * 0.004],
-        [0.011 + j * 0.001, 0.058 + j * 0.002, -0.042 - j * 0.004],
-        [0.019 + j * 0.001, 0.053 + j * 0.002, -0.044 - j * 0.004],
-      ],
-      0.00094,
-      m.glove,
-    )
-  batch(thumb)
-  function flex(amount, carry, spread) {
-    thumb.rotation.set(
-      -amount * 0.172 + 0.065 * carry,
-      amount * 0.37 + 0.051 * carry,
-      0.082 * amount + 0.031 * carry - 0.03 * spread,
-    )
-    thumb.scale.z = 1 - 0.185 * spread
-    thumb.rotation.y -= 0.45 * spread
-    bend(amount, carry, spread)
-  }
-  return { hand, wrist, flex }
-}
-
-export function hands(scene, root, m) {
-  const panel = glovePanel()
-  const left = supportingHand(root, m, panel)
-  const right = group(root, 0.03, -0.083, 0.067)
-  const wrist = group(root, 0.078, -0.117, 0.12)
-  sculpt(
-    right,
-    [
-      [0.052, -0.044, 0.059, 0.017],
-      [0.044, -0.029, 0.045, 0.037, 0.029],
-      [0.024, -0.014, 0.023, 0.036, 0.043],
-      [0.011, 0.003, 0, 0.031, 0.048],
-      [0.006, 0.005, -0.024, 0.024, 0.039],
-      [0, 0.003, -0.046, 0.005, 0.008],
-    ],
-    m.glove,
-    [1, 0, 0],
-  )
-  gripFingers(right, panel)
-  sculpt(
-    right,
-    [
-      [0, 0.013, 0.017, 0.013],
-      [0.018, 0.019, -0.014, 0.012],
-      [0.011, 0.023, -0.039, 0.011],
-      [-0.014, 0.025, -0.054, 0.009],
-      [-0.026, 0.023, -0.054, 0.002],
-    ],
-    m.seam,
-    [0, 1, 0],
-  )
-  sculpt(
-    right,
-    [
-      [0.005, 0.025, 0.045, 0.016],
-      [-0.012, 0.033, 0.035, 0.021],
-      [-0.048, 0.034, 0.024, 0.017],
-      [-0.062, 0.04, 0.009, 0.0142],
-      [-0.067, 0.041, -0.005, 0.0137],
-      [-0.067, 0.041, -0.016, 0.0122],
-      [-0.062, 0.04, -0.028, 0.008],
-      [-0.06, 0.04, -0.03, 0.001],
-    ],
-    [m.pad, m.seam, 3],
-    [0, 1, 0],
-  )
-  sculpt(
-    right,
-    [
-      [0.026, -0.031, 0.058, 0.019],
-      [0.009, -0.015, 0.052, 0.031, 0.032],
-      [-0.018, 0.003, 0.045, 0.032, 0.024],
-      [-0.045, 0.02, 0.033, 0.024, 0.022],
-      [-0.054, 0.027, 0.017, 0.017, 0.015],
-      [-0.059, 0.033, 0.007, 0.012],
-      [-0.062, 0.036, 0.002, 0.002],
-    ],
-    m.glove,
-    [0, 1, 0],
-  )
-  pipe(
-    right,
-    [
-      [-0.019, 0.025, 0.048],
-      [-0.055, 0.032, 0.038],
-      [-0.071, 0.034, 0.012],
-      [-0.079, 0.036, -0.008],
-    ],
-    0.001,
-    m.seam,
-  )
-  pipe(
-    right,
-    [
-      [-0.025, 0.029, 0.049],
-      [-0.056, 0.035, 0.04],
-      [-0.074, 0.037, 0.014],
-      [-0.081, 0.038, -0.009],
-    ],
-    0.00065,
-    m.stitch,
-    true,
-  )
-  box(right, 0.049, 0.004, 0.001, 0.015, 0.073, 0.065, m.seam, 0.007).rotation.x = 0.29
-  for (let j = 0; j < 4; j++) {
-    box(right, 0.057, -0.023 + j * 0.016, -0.002, 0.011, 0.013, 0.04, m.rubber, 0.004)
-    box(right, 0.063, -0.023 + j * 0.016, -0.002, 0.003, 0.006, 0.029, m.glove, 0.001)
-  }
-  batch(right)
-  const followLeft = forearm(scene, -1, m),
-    followRight = forearm(scene, 1, m)
+export function hands(scene, root, m, panel) {
+  const left = supportingHand(root, panel)
+  const mirror = group(root)
+  mirror.scale.x = -1
+  const right = supportingHand(mirror, panel)
+  right.hand.rotation.set(1.44, 1.03, -0.02, 'YXZ')
+  right.flex(0, 0, 0, 0, 'vertical')
+  // Seated between the index and thumb pads in the pinched hand.
+  const round = group(right.surface, .081, .06, -.033)
+  inspectionRound(round, m)
+  batch(round)
+  round.visible = false
+  const firing = inspectionRight(root,right,round)
+  const followLeft = forearm(scene, -1, m)
+  const followRight = forearm(scene, 1, m)
+  const contact = new V()
+  const held = new V(-0.08574, -0.01884, 0)
+  let fore
   return {
     ...left,
+    rightPose: firing.pose,
+    flex(open, carry, spread, lock = 0, fit) {
+      const free = T.MathUtils.smoothstep(open, 0, 0.7)
+      const support = (1 - free) * (1 - carry) * (1 - lock)
+      if (fore) {
+        fore.weight = support
+        if (fit) {
+          fit.fore = fore.fore
+          fit.weight = support
+        }
+      }
+      left.flex(open, carry, spread, 0, fit ?? fore, lock)
+      left.surface.rotation.set(0, (fore?.yaw ?? 0.48) * support, (fore?.roll ?? 0.1) * support, 'YXZ')
+      contact.set(-0.092 - 0.019 * support, -0.024 - 0.015 * support, 0)
+      if (fore) contact.lerp(fore.heel, fore.weight)
+      contact.lerp(held, lock)
+      left.surface.position.copy(contact).applyQuaternion(left.surface.quaternion)
+    },
     fit(pose) {
-      // Absolute offsets on both transforms avoid accumulating drift when
-      // browsing a long sequence of drafts, including archived silhouettes.
+      fore = pose?.fore
+      if (fore) settleFore(fore, this)
       const y = pose?.y ?? -0.083
       const z = pose?.z ?? 0.067
-      right.position.set(0.03, y, z)
-      right.scale.x = pose?.breadth ?? 1
-      wrist.position.set(0.078, y - 0.034, z + 0.053)
+      const widthOffset = ((pose?.breadth ?? 1) - 1) * 0.022
+      firing.fit(right.hand.position.set(-0.001 - widthOffset, y - 0.017, z + 0.002))
+      firing.pose(null, 0, 0, 1)
     },
-    move(motion, shoulder) {
-      followLeft(left.wrist, motion, shoulder)
-      followRight(wrist, motion, shoulder)
+    move(shoulder, lock = 0, wrapFront = false) {
+      followLeft(left.wrist, shoulder, (1 - lock) * (1 - (fore?.weight || 0)), wrapFront ? lock : 0)
+      right.surface.quaternion.identity()
+      right.surface.position.set(-0.082, -0.035, 0)
+      followRight(right.wrist, shoulder, 1)
+      firing.finish()
     },
   }
 }

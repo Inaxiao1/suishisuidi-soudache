@@ -1,236 +1,171 @@
 import * as T from 'three'
-import { V, mat, mesh, canvasTex, randomSequence, PI } from './render.js'
+import { createHandRig, digits } from './handRig.js'
+import { PI } from './render.js'
 
-// A single wrap with a suede back, dark contact patch, bound seams and
-// stitching. UVs follow the finger rings, including when the joints flex.
-export function glovePanel() {
-  const rand = randomSequence(7171)
-  const atlas = canvasTex(512, 896, (c, w, h) => {
-    c.fillStyle = '#79684e'
-    c.fillRect(0, 0, w, h)
-    for (let j = 0; j < h; j += 4)
-      for (let i = 0; i < w; i += 4) {
-        c.fillStyle = rand() > 0.5 ? '#d6c59e48' : '#211e1740'
-        c.fillRect(i, j, (i + j) % 8 ? 5 : 2, (i + j) % 8 ? 2 : 5)
-      }
-    const line = (color, size, dash = []) => {
-      c.strokeStyle = color
-      c.lineWidth = size
-      c.setLineDash(dash)
-      c.stroke()
-    }
-    const seam = () => {
-      line('#29271f', 11)
-      line('#a28e6a', 5)
-      line('#3a352d', 3, [8, 6])
-    }
-    c.beginPath()
-    c.moveTo(-10, 196)
-    c.bezierCurveTo(95, 250, 145, 142, 229, 239)
-    c.bezierCurveTo(280, 286, 290, 489, 263, 650)
-    c.lineTo(248, h + 6)
-    c.lineTo(w + 5, h + 6)
-    c.lineTo(w + 5, -5)
-    c.lineTo(-10, -5)
-    c.fillStyle = '#393633'
-    c.fill()
-    seam()
-    for (let k = 0; k < 2; k++) {
-      const y = k ? 427 : 652
-      c.beginPath()
-      c.roundRect(37, y - 79, 181, 138, 39)
-      c.fillStyle = '#473e31'
-      c.fill()
-      line('#a6936e', 4, [7, 5])
-      c.beginPath()
-      c.roundRect(50, y - 66, 155, 112, 29)
-      c.fillStyle = '#282923'
-      c.fill()
-      for (let r = -1; r <= 1; r++) {
-        c.beginPath()
-        c.moveTo(75, y + r * 26 - 12)
-        c.quadraticCurveTo(127, y + r * 26 - 1, 179, y + r * 26 - 12)
-        line('#615e4d', 10)
-      }
-    }
-    for (const x of [5, 489]) {
-      c.beginPath()
-      c.moveTo(x, 0)
-      c.lineTo(x, 933)
-      line('#29261f', 7)
-      line('#aa9a77', 3, [11, 7])
-    }
-    for (let y = 7; y < h; y += 12)
-      for (let x = 302 + (y % 24 < 12 ? 0 : 5); x < 464; x += 12) {
-        c.fillStyle = '#b9b2a235'
-        c.fillRect(x, y, 5, 5)
-        c.fillStyle = '#0f1012aa'
-        c.fillRect(x, y + 5, 5, 3)
-      }
-    const pix = c.getImageData(0, 0, w, h)
-    for (let i = 0; i < pix.data.length; i += 4) {
-      const n = (rand() - 0.5) * 23
-      for (let j = 0; j < 3; j++) pix.data[i + j] += n
-    }
-    c.putImageData(pix, 0, 0)
-  })
-  return mat(0xffffff, 0.025, 0.86, { map: atlas, bumpMap: atlas, bumpScale: 0.00014, vertexColors: true })
-}
-const rings = 64,
-  sides = 28
-const gauss = (x, w) => Math.exp(-((x * x) / (w * w)))
-// Parallel cross sections normal to a curved centreline. The palmar side
-// flattens toward the tip, and cloth gathers beside each joint.
-function surface(path, radius) {
-  const spline = new T.CatmullRomCurve3(
-    path.map(([x, y, z = 0]) => new V(x, y, z).multiplyScalar(0.001)),
-    false,
-    'catmullrom',
-    0.43,
-  )
+const { smoothstep } = T.MathUtils
+const bell = (x, w) => Math.exp(-((x / w) ** 2))
+const index = (b) => b.userData.index
+const rounded = (x, power) => Math.sign(x) * Math.abs(x) ** power
+let gloveGeometry
+
+// All four instances share a bind mesh. The two forearms and the two free
+// hands have independent skeletons, including independent thumb opposition.
+export function handSurface(rig) {
+  if (gloveGeometry) return gloveGeometry
   const pos = [],
-    idx = [],
     uv = [],
-    col = []
-  const u = new V(0, 0, 1)
-  for (let row = 0; row <= rings; row++) {
-    const t = row / rings,
-      center = spline.getPoint(t),
-      along = spline.getTangent(t)
-    u.addScaledVector(along, -along.dot(u)).normalize()
-    const v = new V().crossVectors(along, u)
-    const joint = gauss(t - 0.386, 0.072) + 0.76 * gauss(t - 0.682, 0.055)
-    const folds =
-      0.035 * gauss(t - 0.38, 0.091) * Math.sin(t * 127) + 0.024 * gauss(t - 0.68, 0.085) * Math.cos(146 * t)
-    const tip = Math.sqrt(Math.max(0.00025, 1 - Math.max(0, (t - 0.891) / 0.109) ** 2))
-    const r = radius * tip * (1.086 - 0.2 * t + 0.096 * joint + folds + 0.058 * gauss(t - 0.83, 0.083))
-    for (let i = 0; i <= sides; i++) {
-      const angle = (2 * PI * i) / sides,
-        s = Math.sin(angle),
-        c = Math.cos(angle)
-      const seam = gauss(s, 0.14) * 0.052
-      const pad = (0.047 + 0.076 * joint) * Math.max(0, s)
-      const face = s < 0 ? 0.9 + 0.046 * Math.cos(angle * 2) : 1
-      const p = center
-        .clone()
-        .addScaledVector(u, c * r * (0.957 + seam))
-        .addScaledVector(v, s * r * (face + pad + seam))
-      pos.push(p.x, p.y, p.z)
-      uv.push(i / sides, t)
-      const ao = 0.71 + 0.29 * Math.abs(s) - 0.095 * joint + 0.056 * folds
-      col.push(ao, ao, ao)
-      if (!i || !row) continue
-      const k = row * (sides + 1) + i
-      idx.push(k - sides - 2, k - sides - 1, k, k - sides - 2, k, k - 1)
+    faces = [],
+    colors = [],
+    weights = [],
+    indices = []
+  const seams = []
+  function vertex(x, y, z, u, v, shade, a, b = a, w = 0, other = a, blend = 0) {
+    pos.push(0.001 * x, 0.001 * y, 0.001 * z)
+    uv.push(u, v)
+    colors.push(shade, shade, shade)
+    indices.push(index(a), index(b), index(other), 0)
+    weights.push(1 - w, w * (1 - blend), w * blend, 0)
+  }
+  function loft(rows, sides, section) {
+    for (let row = 0; row <= rows; row++) {
+      const start = pos.length / 3
+      seams.push([start, start + sides])
+      for (let side = 0; side <= sides; side++) {
+        const j = start + side
+        const angle = (2 * PI * side) / sides
+        section(row / rows, side / sides, Math.cos(angle), Math.sin(angle))
+        if (row && side) faces.push(j - sides - 2, j - sides - 1, j, j - sides - 2, j, j - 1)
+      }
     }
   }
-  const g = new T.BufferGeometry()
-  g.setIndex(idx)
-  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
-  g.setAttribute('color', new T.Float32BufferAttribute(col, 3))
-  g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
-  g.computeVertexNormals()
-  const ns = g.attributes.normal
-  for (let r = 0; r <= rings; r++) {
-    const i = r * (sides + 1)
-    const n = new V()
-      .fromBufferAttribute(ns, i)
-      .add(new V().fromBufferAttribute(ns, i + sides))
-      .normalize()
-    ns.setXYZ(i, n.x, n.y, n.z)
-    ns.setXYZ(i + sides, n.x, n.y, n.z)
-  }
-  return g
-}
-export function fingerSet(hand, material) {
-  const flexors = []
-  for (let i = 0; i < 4; i++) {
-    const width = [0.0096, 0.0107, 0.0111, 0.0105][i]
-    const length = [0.745, 0.925, 1, 0.92][i],
-      splay = (1.5 - i) * 9.2
-    const closed = [
-      [0, 0],
-      [23, -5],
-      [50, -4],
-      [77, 0],
-      [92, 9],
-      [96, 24],
-      [96, 41 * length],
-      [93, 56 * length],
-      [90, 63 * length],
-    ]
-    const curved = [
-      [0, 0],
-      [23, -6],
-      [49, -7],
-      [74, -6],
-      [91, 1],
-      [102, 13],
-      [109, 26],
-      [112, 39],
-      [112, 46],
-    ]
-    const open = [
-      [0, 0],
-      [21, -6],
-      [45, -12],
-      [67, -16],
-      [87, -17],
-      [105, -16],
-      [120, -12],
-      [132, -7],
-      [138, -3],
-    ]
-    const paths = [closed, curved, open].map((p, k) =>
-      surface(
-        p.map(([x, y], n) => [
-          x * (1 - (1 - length) * (k ? 0.83 : 0.092)),
-          y + (k ? (2 - i) * n * 0.69 : 0),
-          (n / 8) ** 1.5 * (k === 2 ? splay : k ? splay * 0.45 : (i - 1.5) * 0.92),
-        ]),
-        width,
-      ),
+
+  // The two margins of the hand sit forward of the centre of the palm.
+  // Let the hypothenar pad follow both outer metacarpals as it cups.
+  loft(62, 72, (t, u, c, s) => {
+    const flare = smoothstep(t, 0.04, 0.61)
+    const edge = smoothstep(t, 0.81, 1)
+    const end = Math.sqrt(Math.max(0.0001, 1 - edge ** 4))
+    const z = rounded(c, 0.77) * (32 + 11.5 * flare) * end
+    const x = -9 + t * (114 - (0.0065 * z * z + 0.16 * z) * flare)
+    const ridge = (1 - smoothstep(t, 0.61, 0.78)) * smoothstep(t, 0.44, 0.51)
+    const roll = bell(t - 0.31, 0.093) * Math.sin(123 * t + 1.6 * c) * 0.92
+    const mound = bell(z + 24, 15) * bell(t - 0.41, 0.28) * 8 + bell(z - 24, 18) * 6 * bell(t - 0.53, 0.34)
+    const pad =
+      (2.7 + 1.1 * Math.cos(0.29 * z)) * ridge + 1.85 * bell(t - 0.806, 0.08) * (1 - Math.cos(0.284 * z))
+    const depth = 23.7 - 9.1 * flare + 1.3 * bell(t - 0.72, 0.12)
+    const y = 1 - 3 * flare + 0.0034 * z * z - rounded(s, 0.75) * (depth + (s > 0 ? pad : mound) + roll) * end
+    // Sculpt the thumb web from the palm itself. The two margins have
+    // disjoint weights and taper to the wrist before the index knuckle.
+    const radial = smoothstep(-z, 12, 36) * smoothstep(x, -9, 19) * (1 - smoothstep(x, 22, 67))
+    const crest = smoothstep(y, -21, 5) * (1 - smoothstep(y, 5, 29))
+    const cup = smoothstep(x, 15, 84)
+    const mix = smoothstep(z, 10, 33)
+    const shade = 0.72 + 0.28 * Math.abs(s) - 0.15 * edge - 0.13 * bell(t - 0.12, 0.11)
+    vertex(
+      x,
+      y,
+      z,
+      (1.006 + 1.988 * u) / 4,
+      t,
+      shade,
+      rig.wrist,
+      radial ? rig.web.joint : rig.ring,
+      radial + cup * smoothstep(z, -6, 18),
+      radial ? rig.web.pad : rig.little,
+      radial ? crest : mix,
     )
-    const g = paths[0]
-    for (const key of ['position', 'normal'])
-      g.morphAttributes[key] = [paths[1].attributes[key], paths[2].attributes[key]]
-    const f = mesh(hand, g, material, -0.056, -0.049 + (i === 0 ? 0.004 : 0), 0.0315 - i * 0.0221)
-    flexors.push(f)
+  })
+
+  for (let i = 0; i < digits.length; i++) {
+    const {
+      base: [x, y, z],
+      lengths,
+      radius,
+    } = digits[i]
+    const { links } = rig.chains[i]
+    const thumb = i === 4
+    const centres = [0, lengths[0], lengths[0] + lengths[1]]
+    const length = centres[2] + lengths[2]
+    const start = thumb ? -8 : -12
+    loft(76, 28, (t, u, c, s) => {
+      const d = start + (length - start) * t
+      const j = d < centres[1] / 2 ? 0 : d < (centres[1] + centres[2]) / 2 ? 1 : 2
+      const { joint, pad } = links[j]
+      const f = d - centres[j]
+      const fold = bell(f, 5.6)
+      const wrinkle = (thumb && j === 2 ? 0.024 : 0.04) * Math.sin(1.31 * f + 0.6 * c) * fold
+      // Keep the first metacarpal continuous with the padded thumb web.
+      // Taper before the IP joint so the fingertip still seats independently.
+      const root = bell(d - 8, 22)
+      const web = thumb ? bell(d - 24, 24) * (1 - smoothstep(d, 36, 61)) : 0
+      // Narrow the thumb from just before the IP joint to the nail. Keep
+      // the pad on the palm side instead of swelling the whole section.
+      const remaining = length - d
+      const nail = thumb ? 1 - smoothstep(remaining, 11, 40) : 0
+      const section = T.MathUtils.lerp(radius, digits[0].radius * 1.07, nail)
+      const tip = Math.sqrt(Math.max(0.000025, 1 - Math.max(0, 1 - remaining / section) ** 2))
+      const padDepth = bell(remaining - 14, 6) * 0.067 * (1 - 0.34 * nail)
+      const r = section * tip * (0.998 - 0.136 * t + 0.087 * fold + wrinkle + padDepth)
+      const width = (0.963 + 0.035 * bell(s, 0.15) + (thumb ? 0.42 : 0) * root) * r
+      const depth =
+        (s > 0 ? 1.07 + 0.081 * fold - 0.09 * nail : 0.91 + 0.218 * nail) +
+        (thumb ? 0.375 : 0.05) * root +
+        0.27 * web * Math.max(0, s)
+      const shade = 0.7 + 0.3 * Math.abs(s) - 0.095 * fold - 0.13 * root
+      const falloff = smoothstep(Math.abs(f), 0, j === 0 ? 13 : 9.2)
+      vertex(
+        x + d,
+        y - rounded(s, 0.91) * r * depth,
+        z + rounded(c, 0.93) * width,
+        ((thumb ? 3 : 0) + 0.005 + u * 0.99) / 4,
+        t,
+        shade,
+        pad,
+        f < 0 ? joint.parent : joint,
+        falloff,
+      )
+      // Split only the first metacarpal's share between its two flanks.
+      // Keep the knuckle support, distal joints and nail at their original size.
+      if (thumb && d > 0 && d < centres[1]) {
+        const base = smoothstep(d, 2, 26)
+        const w = base * falloff * smoothstep(c, -1, 0.1)
+        const k = weights.length - 4
+        weights[k + 1] -= w
+        indices[k + 2] = index(rig.web.inner)
+        indices[k + 3] = index(rig.web.outer)
+        weights[k + 2] = w * smoothstep(s, -1, 1)
+        weights[k + 3] = w - weights[k + 2]
+      }
+    })
   }
-  return (amount, carry, spread) => {
-    for (const [i, f] of flexors.entries()) {
-      // The little finger trails on opening. A relaxed finger retains a slight curl.
-      const u = T.MathUtils.clamp(amount * (0.74 + i * 0.101) + 0.04 * spread, 0, 1)
-      f.rotation.z = -u * (0.13 + (3 - i) * 0.047) + carry * 0.019
-      f.rotation.y = (i - 1.5) * (0.007 + 0.022 * u)
-      f.morphTargetInfluences[0] = 2 * u * (1 - u)
-      f.morphTargetInfluences[1] = u * u
-    }
+  const geo = new T.BufferGeometry()
+  geo.setIndex(faces)
+  geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
+  geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+  geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+  geo.setAttribute('skinIndex', new T.Uint16BufferAttribute(indices, 4))
+  geo.setAttribute('skinWeight', new T.Float32BufferAttribute(weights, 4))
+  geo.computeVertexNormals()
+  const n = geo.attributes.normal,
+    v = new T.Vector3(),
+    w = new T.Vector3()
+  for (const [a, b] of seams) {
+    v.fromBufferAttribute(n, a).add(w.fromBufferAttribute(n, b)).normalize()
+    n.setXYZ(a, v.x, v.y, v.z)
+    n.setXYZ(b, v.x, v.y, v.z)
   }
+  gloveGeometry = geo
+  return geo
 }
-export function gripFingers(right, material) {
-  for (let i = 0; i < 3; i++) {
-    const l = [1, 0.956, 0.813][i]
-    const shape = surface(
-      [
-        [0, 0],
-        [23, 3],
-        [40, 25],
-        [44, 49],
-        [40, 70],
-        [32, 80],
-        [20, 83],
-        [8 * l, 82],
-        [6 - 11 * l, 78],
-      ],
-      [0.01112, 0.01094, 0.01017][i],
-    )
-    shape.rotateY(PI / 2)
-    shape.rotateZ(PI / 2)
-    const f = mesh(right, shape, material, 0.019, -0.006 - i * 0.02065, 0.008 + 0.003 * i)
-    f.rotation.z = -0.011 * i
-    f.rotation.x = 0.012 - i * 0.009
-    f.scale.y = i === 2 ? 0.96 : 1
-    f.scale.z = 0.94 + 0.04 * l
-  }
+
+export function gloveSkin(parent, panel) {
+  const rig = createHandRig()
+  const surface = new T.SkinnedMesh(handSurface(rig), panel)
+  surface.name = 'Glove'
+  surface.castShadow = surface.receiveShadow = true
+  surface.frustumCulled = false
+  surface.add(rig.wrist)
+  surface.bind(rig.skeleton)
+  parent.add(surface)
+  return { wrist: rig.wrist, flex: rig.pose, surface }
 }

@@ -1,13 +1,14 @@
 import { localFrame } from './oasis.js'
 import { rescueVan, maintenanceTruck } from './fleet.js'
 import { blocks, roadsX, roadsZ } from './basin.js'
+import { civicWing } from './civicFacade.js'
 import { districtMaterials } from './facades.js'
 
 // The stepped courtyards, sidewalks and marked loading bays make routes legible at eye level.
 export function streets(api) {
-  const {B,C,S,L,asset}=api
+  const {B,C,S}=api
   const pi = Math.PI
-  for (const [x, z, w, d, id, name, n, use, tone] of blocks) {
+  for (const [x, z, w, d, id, , n, use, tone] of blocks) {
     const {B,S}=districtMaterials(api,id)
     const a = w / 2,
       b = d / 2
@@ -15,7 +16,7 @@ export function streets(api) {
       clinic = use === 'ward'
     for (const s of [-1, 1]) {
       const front = z + s * (b + 1.6)
-      const closeSide=+id>=71 && s===(+id%2 ? 1:-1)
+      const closeSide=(+id>=71 && s===(+id%2 ? 1:-1)) || (id==='01' && s===1) || (id==='03' && s===-1)
       B(x, -0.039, front, w + 6, 0.11, 3.16, 'floor')
       if(!closeSide)B(x + s * (a + 1.53), -0.039, z, 3.1, 0.11, d + 0.03, 'floor')
       for (let j = -a - 2; j < a + 3; j += 2) {
@@ -24,7 +25,7 @@ export function streets(api) {
       }
       if(!closeSide)for (let j = -b + 1; j < b; j += 2) {
         B(x + s * (a + 1.56), 0.022, z + j, 3.06, 0.01, 0.021, 'steel')
-        if (Math.abs(j) > 2) B(x + s * (a + 3), 0.06, z + j, 0.17, 0.11, 1.96, 'cement')
+        if (civicWing(id) ? Math.abs(j - s * 7.68) > 3 : Math.abs(j) > 2) B(x + s * (a + 3), 0.06, z + j, 0.17, 0.11, 1.96, 'cement')
       }
       // Buildings that face a busy avenue have a recessed public entrance.
       if (works) {
@@ -34,21 +35,11 @@ export function streets(api) {
           for (let t = 0; t < 6; t++)
             B(x + j * 3.1, 0.25 + t * 0.41, front - s * 1.15, 0.34, 0.17, 0.07, 'gold', 0, 0, 0.33)
         }
-      } else {
+      } else if (!civicWing(id)) {
         const span = n === 3 ? 11.7 : 8.6
         B(x, 3.57, front, span, 0.23, 3.45, 'slab')
         B(x, 3.69, front + s * 1.68, span + 0.1, 0.4, 0.18, tone)
         B(x, 3.41, front, 4.6, 0.1, 0.26, 'light')
-        if(id!=='79')L(
-          x,
-          3.64,
-          front + s * 1.8,
-          5.52,
-          0.54,
-          (clinic ? '＋　' : '') + name + '　/　' + id,
-          tone,
-          s > 0 ? 0 : pi,
-        )
         for (let j = -1; j <= 1; j += 2) {
           const cx = x + j * (span / 2 - 0.57),
             cz = front + s * 1.31
@@ -58,6 +49,7 @@ export function streets(api) {
         }
       }
       for (const t of [-1, 1]) {
+        if (id === '03' && s < 0 && t > 0) continue
         const cx = x + (a - 3.05) * t,
           cz = front - s * 0.19
         if (works) {
@@ -72,8 +64,8 @@ export function streets(api) {
             api.bush?.(cx+j*1.211,.58,cz,1.195,.77+.15*Math.sin(j*4+t+s),j===0?(id==='79'?1:clinic?3:2):0)
         }
       }
+      if (civicWing(id)) continue
       if (works || use === 'lab') {
-        if(id==='03'&&s<0)continue
         // External service risers with flanged joints, to distinguish the eastern works.
         for (let j = 0; j < 3; j++) {
           const cx = x + s * (a + 0.39),
@@ -98,7 +90,6 @@ export function streets(api) {
           const cx = x + t * (a - 2.03)
           B(cx, 5.58, front - s * 1.06, 1.99, 4.51, 0.31, tone)
           for (let j = 0; j < 3; j++) B(cx, 3.95 + j * 0.38, front - s * 0.89, 1.75, 0.12, 0.04, 'cream')
-          L(cx, 6.35, front - s * 0.881, 1.94, 1.42, id, tone, s > 0 ? 0 : pi)
         }
       }
     }

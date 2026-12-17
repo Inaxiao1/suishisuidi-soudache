@@ -20,7 +20,7 @@ function meter(f,x,y,z){
 
 function lookout(api,x,z,i){
   const f=localFrame(api,x,z)
-  const {B,C,S,panel,L,wire}=f
+  const {B,C,S,panel,wire}=f
   // Roof ridge, verge rafters and a working weather mast.
   B(0,10.296,0,.373,.203,11.86,'steel')
   B(0,9.913,0,.262,.446,11.623,'teak')
@@ -77,7 +77,6 @@ function lookout(api,x,z,i){
   // Pump enclosure, life ring and a calibrated steel staff below the deck.
   for(let j=-2;j<=2;j++)B(-3.423,.502+j*.161,3.116,2.21,.127,.131,'drift')
   for(const s of sides)B(-3.4+s*1.032,.69,3.136,.078,1.341,.106,'steel')
-  L(-3.351,1.088,3.181,1.734,.361,'W 0'+(i+1)+'   /   泵组','teal')
   api.asset?.('portable_generator',x-3.33,1.357,z+2.19,1.837,.08)
   S(-3.36,1.35,2.183,1.54,1.046,1.046,null)
   B(-4.813,2.083,4.43,.489,1.607,.317,'drift')
@@ -86,7 +85,6 @@ function lookout(api,x,z,i){
     B(-5.118,2.221+.499*s,4.397,.24,.197,.14,'pearl')
     B(-5.118,2.221,4.397+.502*s,.245,.139,.196,'pearl')
   }
-  for(let i=1;i<4;i++)L(-4.866,.171+.906*i,-4.497,.31,.292,String(i),'teal',-pi/2)
 }
 
 function chest(api,x,z,w,h,count){
@@ -103,7 +101,7 @@ function chest(api,x,z,w,h,count){
 }
 
 function corridor(api){
-  const {B,C,S,L,wire,vine,bush}=api
+  const {B,C,S,wire,vine,bush}=api
   const steps=[-52.86,-48.221,-44.875,-41.992,-38.953,-34.577,-29.909]
   const x=-254.275
   const f=localFrame(api,x,0)
@@ -137,8 +135,6 @@ function corridor(api){
     }
     if(i===0||i===steps.length-1){
       const sign=i===0?-1:1
-      B(x,3.116,z,3.331,.694,.191,'teak')
-      L(x,3.116,z+sign*.103,2.891,.546,'W 07   /   叠泉石廊','green',sign<0?pi:0)
       for(const k of sides){
         const a=x+k*2.04
         B(a,.913,z,.277,.135,.284,'gold')

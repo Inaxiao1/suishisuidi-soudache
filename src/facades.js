@@ -46,7 +46,7 @@ export function windowTrim(api,x,z,y,u,width,off,ew,s,f,id,closed){
       g.B(k*(width*.5-.283),y+1.972,.295,.214,3.986,.423,'teak')
       if(!f)g.B(k*(width*.5-.53),y+2.836,.52,.131,1.248,.204,'teak',0,0,k*.71)
     }
-    if(f&&!ew) {
+    if(f&&!ew&&closed) {
       g.B(0,y+.926,.56,width-.47,.391,.65,'teak')
       g.B(0,y+1.097,.576,width-.36,.116,.737,'ivory')
       for(let j=-1;j<=1;j++)g.bush(j*(width-.46)*.337,y+1.112,.53,1.16,.42+.088*j,j?1:3)
@@ -59,13 +59,14 @@ export function windowTrim(api,x,z,y,u,width,off,ew,s,f,id,closed){
     }
   }else if((id==='71'||id==='81'||id==='76'||id==='80')&&ew&&f){
     const a=localFrame(api,X,Z,rot)
-    for(const t of [-1,1])a.B(t*.279,2.045+y,.247,.139,3.99,.212,'steel')
+    for(const t of [-1,1])a.B(t*(width*.5-.326),2.045+y,.247,.139,3.99,.212,'steel')
     a.B(0,y+3.214,.465,width,.089,.958,'steel')
-  }else if(['01','03','72','77','21','22','74'].includes(id)&&!closed&&f&&!ew){
+  }else if(['72','77','21','22','74'].includes(id)&&!closed&&f&&!ew){
     const n=Math.floor(width/.47)
     for(let j=0;j<=n;j++){
       const a=(width-.64)*(j/n-.5)
-      api.B(X+a,y+2.09,Z+s*.412,.084,2.51,.532,id==='01'?'bronze':'ivory',s*.436)
+      if(Math.abs(a)<width*.5-.72)continue
+      api.B(X+a,y+2.09,Z+s*.412,.084,2.51,.532,'ivory',s*.436)
     }
   }
 }
@@ -102,7 +103,7 @@ export function crown(api,x,z,w,d,top,id){
       }
       front.B(0,3.928,1.68,9.67,.214,3.66,'ivory')
       front.B(0,3.589,3.456,8.808,.302,.237,'mosaic')
-      front.L(0,3.682,3.617,4.896,.52,'枫溪客舍  /  79','teal')
+      front.B(0,3.391,3.456,4.9,.043,.097,'light')
     } else if(id==='73'||id==='78') {
       const t=id==='73'
       const h=t?3.71:2.94

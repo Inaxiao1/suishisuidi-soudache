@@ -9,6 +9,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve, isAbsolute, relative } from 'node:path'
 import { openProfiles } from '../server/profiles.js'
 import { deposit } from '../src/cargo.js'
+import { kitSlots } from '../src/kitCatalog.js'
+import { validUid } from '../src/equipmentCopies.js'
 import { priceRange, selectLots, policy } from '../src/application/tradeRules.js'
 
 const [previousDir, currentDir = 'output/online'] = process.argv.slice(2)
@@ -28,6 +30,29 @@ const market = (op, dir) =>
       timeout: 12000,
     }),
   )
+// Pre-DL3 releases used nine slots and had no persistent equipment IDs.
+// Account for the mandatory one-time migration, but compare the entire
+// existing profile (including all inventory positions and balances).
+function verifyUpgrade(from, to) {
+  const expected = structuredClone(from.profile)
+  const oldSlots = Object.keys(expected.gear).length === 9
+  if (oldSlots) for (const slot of kitSlots.slice(9)) expected.gear[slot] = 0
+  const oldCopies = expected.copyVersion == null
+  if (oldCopies) {
+    expected.copyVersion = 1
+    expected.gearUids = {}
+    for (const slot of kitSlots) {
+      if (!expected.gear[slot]) continue
+      const uid = to.profile.gearUids[slot]
+      assert.ok(validUid(uid))
+      expected.gearUids[slot] = uid
+    }
+    assert.equal(new Set(Object.values(expected.gearUids)).size, Object.keys(expected.gearUids).length)
+  }
+  assert.deepEqual(to.profile, expected)
+  assert.equal(to.revision, from.revision + Number(oldSlots || oldCopies))
+}
+
 async function verify(dir) {
   const manifest = (await readFile(join(dir, 'SHA256SUMS'), 'utf8')).trimEnd().split(/\r?\n/)
   let entry = false
@@ -50,7 +75,7 @@ try {
     life = 92,
     uid = token()
   const price = priceRange(item).suggested
-  let seller, buyer, before, order, receipt
+  let seller, buyer, before, order, receipt, buyerRevision
   await makeHost(old, data, async (call) => {
     seller = await call(null, 'register', { name: '星河' })
     buyer = await call(null, 'register', { name: '桥北' })
@@ -61,9 +86,12 @@ try {
   await makeHost(current, data, async (call) => {
     const owner = await call(null, 'login', { key: seller.key })
     assert.equal(owner.user.id, seller.user.id)
-    assert.deepEqual(owner.profile, before.profile)
-    assert.equal(owner.revision, before.revision)
-    assert.deepEqual((await call(buyer, 'state')).profile, buyer.profile)
+    verifyUpgrade(before, owner)
+    const upgraded = await call(buyer, 'state')
+    verifyUpgrade(buyer, upgraded)
+    assert.deepEqual((await call(owner, 'state')).profile, owner.profile)
+    assert.equal((await call(buyer, 'state')).revision, upgraded.revision)
+    buyerRevision = upgraded.revision
     assert.deepEqual((await call(owner, 'market')).market.stock, [])
     assert.equal(market('audit', data).ok, true)
     assert.equal(market('status', data).paused, false)
@@ -91,7 +119,7 @@ try {
     assert.equal(market('resume', data).paused, false)
     receipt = (await call(seller, 'trade', post)).receipt
     const { market: quotes } = await call(buyer, 'market', { item, band })
-    order = { kind: 'buy', revision: buyer.revision, requestId: token(), ...selectLots(quotes.book, 1) }
+    order = { kind: 'buy', revision: buyerRevision, requestId: token(), ...selectLots(quotes.book, 1) }
     const bought = await call(buyer, 'trade', order)
     assert.equal(bought.profile.credits, buyer.profile.credits - price)
     assert.equal(bought.profile.layout.stash.at(-1).uid, uid)
@@ -122,7 +150,7 @@ try {
     JSON.stringify(
       {
         manifests,
-        legacyProfile: 'unchanged',
+        legacyProfile: 'verified',
         delivery: 'once',
         originalCopy: true,
         pausedWithoutRestart: true,

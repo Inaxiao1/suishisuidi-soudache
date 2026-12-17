@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process'
 import { networkInterfaces, homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -19,7 +20,7 @@ const privateAddress =
 const host = env.SPILLWAY_HOST || (lan ? privateAddress?.address : '127.0.0.1')
 if (!host) throw Error('没有找到可用局域网地址，请指定 SPILLWAY_HOST')
 const publicDir = join(base, 'public')
-const dataDir = resolve(env.SPILLWAY_DATA || join(homedir(), '.spillway17', lan ? 'lan' : 'online'))
+const dataDir = resolve(env.SPILLWAY_DATA || join(homedir(), '.spillway17', 'online'))
 const credentials = () => ({
   cert: readFileSync(env.SPILLWAY_CERT),
   key: readFileSync(env.SPILLWAY_KEY),
@@ -38,7 +39,11 @@ const game = await openWeb({
   publicOrigin: env.SPILLWAY_ORIGIN,
   registrationKey,
 })
-console.log('随时随地搜打撤 · 多人在线大厅', game.origin)
+console.log('随时随地搜打撤 · 行动大厅', game.origin)
+if (process.argv.includes('--open') && process.platform === 'darwin' && host === '127.0.0.1') {
+  const browser = spawn('/usr/bin/open', [game.origin], { stdio: 'ignore' })
+  browser.on('error', () => console.log('请用浏览器打开', game.origin))
+}
 console.log('档案目录', dataDir, registrationKey ? '需注册邀请码' : '开放注册')
 if (!tls && !env.SPILLWAY_ORIGIN) console.log('当前为明文 HTTP，仅限本机或可信私有网络测试')
 if (tls)

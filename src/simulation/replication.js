@@ -13,22 +13,105 @@ function same(a, b) {
   return keys.length === Object.keys(b).length && keys.every((k) => Object.hasOwn(b, k) && same(a[k], b[k]))
 }
 
-function changes(before, after) {
+// Negotiated on join. Bit positions are part of actorMask v1. Use the
+// named patch for new fields until both sides support another version.
+export const ACTOR_MASK = 1
+const fields = [
+  'x',
+  'y',
+  'z',
+  'yaw',
+  'pitch',
+  'moving',
+  'sprint',
+  'crouch',
+  'ground',
+  'action',
+  'actionTick',
+  'slot',
+  'attentive',
+  'slide',
+  'hurtTick',
+  'climbPhase',
+  'grip',
+  'audible',
+  'moduleOn',
+  'moduleTone',
+  'appearance',
+]
+const bits = new Map(fields.map((key, i) => [key, 1 << i]))
+
+// An optional removal mask follows the changed-field mask only when
+// a transient property expires (for instance the end of a fire sound).
+const hasRemovals = 1 << fields.length
+
+function pack({ diff, removed }, row) {
+  let mask = 0
+  for (const key of Object.keys(diff)) {
+    if (key === 'id') continue
+    const bit = bits.get(key)
+    if (!bit) return removed ? row : diff
+    mask |= bit
+  }
+  const values = removed ? [row.id, mask | hasRemovals, removed] : [row.id, mask]
+  for (let i = 0; mask; i++, mask >>>= 1) if (mask & 1) values.push(diff[fields[i]])
+  return values
+}
+
+function unpack(prev, values) {
+  const flags = values[1]
+  if (!Number.isInteger(flags) || flags <= 0 || flags >= 2 * hasRemovals) throw Error('Invalid actor mask')
+  const mask = flags & (hasRemovals - 1)
+  let next = 2,
+    removed = 0
+  if (flags & hasRemovals) {
+    removed = values[next++]
+    if (!Number.isInteger(removed) || removed <= 0 || removed >= hasRemovals || removed & mask)
+      throw Error('Invalid actor removal mask')
+  }
+  const row = { ...prev }
+  for (let i = 0, bits = mask; bits; i++, bits >>>= 1) if (bits & 1) row[fields[i]] = values[next++]
+  for (let i = 0; removed; i++, removed >>>= 1) if (removed & 1) delete row[fields[i]]
+  if (next !== values.length) throw Error('Invalid actor patch length')
+  return row
+}
+
+function difference(prev, row) {
+  let diff,
+    removed = 0
+  for (const key of Object.keys(prev)) {
+    if (Object.hasOwn(row, key)) continue
+    const bit = bits.get(key)
+    if (!bit) return { prev, diff: row }
+    removed |= bit
+  }
+  if (removed) diff = { id: row.id }
+  for (const key of Object.keys(row))
+    if (!same(prev[key], row[key])) (diff ??= { id: row.id })[key] = row[key]
+  return { prev, diff, removed }
+}
+
+function changes(before, after, cache, compact) {
   const set = [],
     patch = []
   const edit = {}
   function compare(prev, row) {
-    if (!prev || Object.keys(prev).some((k) => !Object.hasOwn(row, k))) {
+    if (!prev) {
       set.push(row)
       return
     }
-    // The same visible character can move every frame while keeping the
-    // same outfit. Never resend that entire row just to update x and z.
-    let diff
-    for (const key of Object.keys(row)) {
-      if (!same(prev[key], row[key])) (diff ??= { id: row.id })[key] = row[key]
+    // A join, resync or skipped send can leave a peer on a different
+    // baseline. Only identical pairs of public objects can reuse an edit.
+    let hit = cache?.get(row)
+    if (hit?.prev !== prev) {
+      hit = difference(prev, row)
+      cache?.set(row, hit)
     }
-    if (diff) patch.push(diff)
+    if (!hit.diff) return
+    if (hit.diff === row || (hit.removed && !compact)) return set.push(row)
+    const edit = compact ? (hit.packed ??= pack(hit, row)) : hit.diff
+    if (edit === row) set.push(row)
+    else patch.push(edit)
   }
   function result() {
     if (set.length) edit.set = set
@@ -64,14 +147,17 @@ function update(rows, edit) {
   const byId = new Map(rows.map((row) => [row.id, row]))
   for (const id of edit.remove ?? []) byId.delete(id)
   for (const row of edit.set ?? []) byId.set(row.id, row)
-  for (const row of edit.patch ?? []) {
-    if (!byId.has(row.id)) throw new Error('Invalid row baseline')
-    byId.set(row.id, { ...byId.get(row.id), ...row })
+  for (const item of edit.patch ?? []) {
+    const packed = Array.isArray(item)
+    const id = packed ? item[0] : item.id
+    const prev = byId.get(id)
+    if (!prev) throw new Error('Invalid row baseline')
+    byId.set(id, packed ? unpack(prev, item) : { ...prev, ...item })
   }
   return edit.order ? edit.order.map((id) => byId.get(id)) : [...byId.values()]
 }
 
-export function encodeFrame(previous, current) {
+function frame(previous, current, edits, compact) {
   if (!sequence(current?.tick)) throw new Error('Invalid snapshot tick')
   const { version, room, actor, tick } = current
   if (
@@ -81,13 +167,18 @@ export function encodeFrame(previous, current) {
     tick <= previous.tick ||
     !!previous.squad !== !!current.squad
   )
-    return { type: 'full', tick, state: structuredClone(current) }
+    return { type: 'full', tick, state: current }
   const packet = { type: 'delta', version, room, actor, tick, base: previous.tick }
   for (const key of ['ack', 'received', 'search'])
     if (!same(previous[key], current[key])) packet[key] = current[key]
   for (const key of lists) {
     if (!current[key]) continue
-    const edit = changes(previous[key], current[key])
+    const edit = changes(
+      previous[key],
+      current[key],
+      key === 'squad' ? null : edits,
+      key === 'players' && compact,
+    )
     if (edit) packet[key] = edit
   }
   for (const key of Object.keys(current.self)) {
@@ -104,16 +195,31 @@ export function encodeFrame(previous, current) {
       keep <= next.length && old.slice(old.length - keep).every((row, i) => same(row, next[i])) ? keep : 0
     packet.receipts = { keep: retained, add: next.slice(retained) }
   }
-  return structuredClone(packet)
+  return packet
+}
+
+// Wire boundaries own the parsed JSON and serialize synchronously. The
+// object API below still returns detached copies for arbitrary callers.
+export function serializeFrame(previous, current, edits, compact = false) {
+  const packet = frame(previous, current, edits, compact)
+  return { full: packet.type === 'full', data: JSON.stringify(packet) }
+}
+
+export function encodeFrame(previous, current) {
+  return structuredClone(frame(previous, current))
 }
 
 export function decodeFrame(previous, packet) {
+  return structuredClone(applyWireFrame(previous, packet))
+}
+
+export function applyWireFrame(previous, packet) {
   if (!sequence(packet?.tick)) throw new Error('Invalid frame tick')
   if (packet.type === 'full') {
     if (packet.state?.tick !== packet.tick) throw new Error('Invalid full frame')
     if (sameSeat(previous, packet.state) && packet.tick < previous.tick)
       throw new Error('Received out-of-order full frame')
-    return structuredClone(packet.state)
+    return packet.state
   }
   if (
     packet.type !== 'delta' ||
@@ -132,5 +238,5 @@ export function decodeFrame(previous, packet) {
     if (!sequence(keep) || keep > previous.receipts.length) throw new Error('Invalid receipt baseline')
     state.receipts = previous.receipts.slice(previous.receipts.length - keep).concat(add)
   }
-  return structuredClone(state)
+  return state
 }

@@ -188,7 +188,7 @@ export const lootDefinitions = {
     收藏: ['watch', 'chronos', 'gold'],
   },
   gearGroups: [
-    { name: '枪械', slots: ['weapon', 'sidearm'], scale: 0.36, pools: ['巡逻背包', '补给箱', '设备箱'] },
+    { name: '枪械', slots: ['weapon', 'sidearm'], scale: 0.36, weightBudget: 10.928, rareBudget: 0.978, pools: ['巡逻背包', '补给箱', '设备箱'] },
     { name: '配件', slots: ['mag', 'muzzle', 'support',...extensionSlots], scale: 2.75, weightBudget: 1.94, rareBudget: 0.24, pools: ['工具箱', '设备箱', '勘测包'] },
     {
       name: '护具',

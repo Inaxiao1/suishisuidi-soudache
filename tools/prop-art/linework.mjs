@@ -4,7 +4,6 @@
 // The long end of the sweep and the negative gaps must keep their own
 // rhythm when a broad central plane is shaved. No effect on simulation.
 const spacing = {
-  0: [0.96, 0.817, 0.98, 48, 0.745],
   2: [0.9, 0.765, 0.947, 59, 0.74],
   3: [0.912, 0.764, 0.965, 71, 0.834],
   4: [0.922, 0.77, 0.959, 82, 0.831],

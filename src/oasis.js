@@ -16,7 +16,7 @@ export function localFrame(api,x,z,angle=0){
     }
   }
   const B=at((a,y,b,w,h,d,m,rot=0,rx=0,rz=0)=>api.B(a,y,b,w,h,d,m,angle+rot,rx,rz))
-  function S(u,y,v,w,h,d,m){
+  function S(u,y,v,w,h,d,m,kind=1){
     if(m)B(u,y+h*.5,v,w,h,d,m)
     const across=w>=d
     const n=Math.abs(s*c)<.001?1:Math.ceil(Math.max(w,d)/Math.max(.58,Math.min(w,d)))
@@ -24,11 +24,12 @@ export function localFrame(api,x,z,angle=0){
     for(let j=0;j<n;j++){
       const t=(j+.5)/n-.5
       const [i,k]=pt(u+(across?t*w:0),v+(across?0:t*d))
-      api.S(i,y,k,Math.abs(c)*a+Math.abs(s)*b,h,Math.abs(c)*b+Math.abs(s)*a,null)
+      api.S(i,y,k,Math.abs(c)*a+Math.abs(s)*b,h,Math.abs(c)*b+Math.abs(s)*a,null,kind)
     }
   }
   return {
     B,S,pt,
+    leaf:at((a,y,b,w,h,d,m,rot=0,rx=0,rz=0)=>api.leaf?.(a,y,b,w,h,d,m,angle+rot,rx,rz)),
     funnel:at(api.funnel),dish:at((a,y,b,r,yaw)=>api.dish?.(a,y,b,r,angle+yaw)),rake:at(api.rake),
     C:at((a,y,b,r,h,m,axis)=>api.C(a,y,b,r,h,m,axis,angle)),
     panel:at((a,y,b,w,h,d,m,rot=0,rx=0,rz=0)=>(api.panel||api.B)(a,y,b,w,h,d,m,angle+rot,rx,rz)),
@@ -47,6 +48,7 @@ export function localFrame(api,x,z,angle=0){
       api.wire?.([ax,y,az],[bx,h,bz],...args)
     },
     L:at((a,y,b,w,h,text,bg,rot=0,flat=false)=>api.L(a,y,b,w,h,text,bg,angle+rot,flat)),
+    roundHead:at((a,y,b,w,h,d)=>api.roundHead?.(a,y,b,w,h,d,angle)),
     arch:at((a,y,b,w,h,d,m,t)=>api.arch?.(a,y,b,w,h,d,angle,m,t)),
     frame:(u,v,rot=0)=>localFrame(api,...pt(u,v),angle+rot),
   }
@@ -130,10 +132,10 @@ function gate(frame,front){
 
 function fountain(f){
   const {S,B,C,turned}=f
-  // Segmented collision leaves the rounded rim usable from all directions.
+  // Follow the rounded edge without making the pool a step.
   for(let i=-4;i<=4;i++){
     const v=i*.739,w=2*Math.sqrt(3.36**2-v*v)
-    S(0,0,v,w,.49,.754,null)
+    S(0,0,v,w,.49,.754,null,'basin')
   }
   for(const [r,y,h,m]of [[3.56,.117,.13,'sandstone'],[3.42,.205,.127,'mosaic'],[3.26,.287,.034,'water'],[1.13,.33,.23,'ivory'],[.97,.49,.12,'mosaic'],[.903,.57,.17,'ivory']])
     C(0,y,0,r,h,m)

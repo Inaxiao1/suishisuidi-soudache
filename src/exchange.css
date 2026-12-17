@@ -69,7 +69,7 @@
 #ops .ex-tab.is-picked {
   border-color: var(--op);
   color: var(--op);
-  background: linear-gradient(transparent, #5ff5cc16);
+  background: linear-gradient(transparent, #5fc6f516);
 }
 .ex-tab small {
   font-family: Arial;
@@ -108,8 +108,8 @@
 #ops .ex-filters button.is-picked,
 #ops .ex-choose button.is-picked {
   color: var(--op);
-  background: #4eeec31a;
-  box-shadow: inset 0 0 0 1px #68efbf70;
+  background: var(--ui-selected);
+  box-shadow: inset 0 0 0 1px #68c5ef70;
 }
 .ex-list {
   flex: 1;
@@ -140,7 +140,7 @@
 }
 #ops .ex-product.is-picked {
   border-left-color: var(--op);
-  background: linear-gradient(90deg, #52eec927, #51dccb0c);
+  background: var(--ui-selected);
 }
 #ops .ex-product.is-picked strong {
   color: var(--op);
@@ -257,7 +257,7 @@
   color: var(--op);
 }
 .ex-tier:is(.is-picked, :hover:not(:disabled)) i {
-  background: linear-gradient(#51f2ce94, #21cdac24);
+  background: var(--ui-tab);
   border-color: var(--op);
 }
 .ex-terms {
@@ -297,8 +297,8 @@
 }
 #ops .ex-choose button.is-picked {
   color: var(--op);
-  border-color: #67dfbf81;
-  background: #53f9c815;
+  border-color: #67badf81;
+  background: var(--ui-selected);
 }
 #ops .ex-step button {
   font: 500 1.33em/1 Arial;
@@ -309,7 +309,7 @@
 #ops .ex-choose button:hover:not(:disabled),
 #ops .ex-quiet:hover:not(:disabled),
 #ops .ex-step button:hover:not(:disabled) {
-  background: #67dfbf24;
+  background: #67badf24;
 }
 .ex-note {
   margin: 0;

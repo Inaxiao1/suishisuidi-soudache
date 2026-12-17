@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
-import { points } from '../src/content/maps/index.js'
+import { caseBounds } from '../src/content/maps/furnishing.js'
+import { containers } from '../src/content/maps/index.js'
 import { landscape } from '../src/terrain.js'
 import { indexTerrain } from '../src/transit.js'
 
@@ -17,6 +18,6 @@ export function collisionMap() {
     return rect
   }
   const features = landscape({ B() {}, L() {}, C() {}, asset() {} }, add)
-  for (const [x, z, , y = 0] of points) add(x, z, 1.32, 0.69, 0.56, y)
+  for (const c of containers) add(...caseBounds(c)).socket = c.id
   return indexTerrain(boxes, features)
 }

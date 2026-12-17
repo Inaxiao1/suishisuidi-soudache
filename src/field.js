@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { channels, channelAt, inside, elevation, sites, services, roadDistance } from './valley.js'
+import { channels, channelAt, onBranchDeck, inside, elevation, sites, services, roadDistance } from './valley.js'
 import { inPort } from './coast.js'
 import { inDrive } from './approaches.js'
 import { isApproach } from './passes.js'
@@ -8,6 +8,7 @@ import { randomSequence } from './render.js'
 // A patch is one shared indexed tuft. Its height, tilt, exposure and seed
 // are packed into two attributes per placement, without a per-grass Object3D.
 function tuft(rand) {
+  let compactCount, middleCount
   const verts=[],hue=[],normals=[],indices=[]
   function pt(x,y,z,color){
     verts.push(x,y,z)
@@ -16,6 +17,8 @@ function tuft(rand) {
     return verts.length/3-1
   }
   for(let j=0;j<31;j++) {
+    if(j===10)compactCount=indices.length
+    if(j===20)middleCount=indices.length
     const a=rand()*Math.PI*2,u=Math.cos(a),v=Math.sin(a)
     const r=.57*Math.sqrt(rand())
     const x=u*r,z=v*r
@@ -42,6 +45,8 @@ function tuft(rand) {
   g.setAttribute('color',new T.Float32BufferAttribute(hue,3))
   g.setAttribute('normal',new T.Float32BufferAttribute(normals,3))
   g.setIndex(indices)
+  g.userData.compactCount=compactCount
+  g.userData.middleCount=middleCount
   return g
 }
 export function groundcover(root,time,greens=[]){
@@ -55,8 +60,10 @@ export function groundcover(root,time,greens=[]){
     const dx=(elevation(x+.55,z)-elevation(x-.55,z))/1.1
     const dz=(elevation(x,z+.55)-elevation(x,z-.55))/1.1
     if(dx*dx+dz*dz>.57)return
+    const angle = rand() * 6.28
+    if (onBranchDeck(x, z, 0.95)) return
     q.place.push(x,y-.096,z,h)
-    q.slope.push(dx,dz,rand()*6.28,tone)
+    q.slope.push(dx,dz,angle,tone)
   }
   function clump(x,z) {
     if(!inside(x,z)||(Math.abs(x)<190&&Math.abs(z)<166))return
@@ -125,10 +132,18 @@ export function groundcover(root,time,greens=[]){
     cells.push({x,z,mesh})
   }
   plots.clear()
-  let lastX=Infinity,lastZ=Infinity
-  return p=>{
-    if(Math.abs(lastX-p.x)+Math.abs(lastZ-p.z)<3)return
+  let lastX=Infinity,lastZ=Infinity,previousQuality
+  return (p,compact)=>{
+    if(compact===previousQuality && Math.abs(lastX-p.x)+Math.abs(lastZ-p.z)<3)return
+    previousQuality=compact
     lastX=p.x;lastZ=p.z
-    for(const {x,z,mesh} of cells)mesh.visible=(x-p.x)**2+(z-p.z)**2<92**2
+    // Only the outer, already fading cells need fewer blades per tuft.
+    // The nearest edge of a 37 m cell is up to 26.2 m closer than its centre.
+    for(const {x,z,mesh} of cells){
+      const d=(x-p.x)**2+(z-p.z)**2
+      mesh.visible=d<92**2
+      if (!mesh.visible) continue
+      mesh.geometry.setDrawRange(0,compact||d>72**2?blade.userData.compactCount:d>56**2?blade.userData.middleCount:Infinity)
+    }
   }
 }

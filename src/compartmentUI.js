@@ -1,3 +1,7 @@
+import { slotCount } from './compartments.js'
+
+export const usageText = (zone, used) => `已用 ${used} 格，共 ${slotCount(zone)} 格`
+
 // Both the small capacity view and the drag targets come from the collision areas.
 const areaCSS = ({ x, y, w, h }) => `${y + 1}/${x + 1}/span ${h}/span ${w}`
 export const sections = (d) =>

@@ -9,7 +9,7 @@ import { applyKit, decodeKit, kitQuote } from '../src/kit.js'
 function squadRoster(squads, entries, seed) {
   if (!Array.isArray(squads) || squads.length < 1 || squads.length > 6)
     throw RangeError('行动需有 1 至 6 支小队')
-  const entrances = squadEntrances(entries, squads.length, seed)
+  const entrances = squadEntrances(entries, squads.length, seed, squads.map(s => s?.entry))
   const ids = new Set()
   const seats = []
   for (const [i, squad] of squads.entries()) {
@@ -36,7 +36,9 @@ export function provision(
     squads,
     seed = randomInt(2 ** 32),
     spread = false,
+    entry = null,
     patrols = false,
+    practice = false,
     store = null,
     accounts = [],
     kits = [],
@@ -47,7 +49,7 @@ export function provision(
   const members = squads === undefined ? null : squadRoster(squads, world.map.entries, seed)
   if (count === undefined) count = members?.length ?? 2
   if (members && members.length !== count) throw Error('小队人数与席位数量不符')
-  const placement = planSpawns(world, count, { spread, squadEntries: members?.map((m) => m.entry) })
+  const placement = planSpawns(world, count, { spread, entry, squadEntries: members?.map((m) => m.entry) })
   if (
     (store || (members && accounts.length)) &&
     (accounts.length !== count ||
@@ -59,7 +61,8 @@ export function provision(
   const ids = new Map()
   const records = placement.map(({ entry, spawn }, i) => {
     const actor = 'player-' + (i + 1)
-    const profile = store ? store.acquire(accounts[i]) : loadProfile().profile
+    const profile = !store ? loadProfile().profile
+      : practice ? store.practiceCopy(accounts[i]) : store.acquire(accounts[i])
     if (store) ids.set(actor, accounts[i])
     if (kits[i]) {
       const kit = decodeKit(kits[i])
@@ -76,7 +79,8 @@ export function provision(
     patrols,
     graceTicks,
     capacity: count,
-    ...(store
+    practice,
+    ...(store && !practice
       ? {
           persist: (actor, profile) => store.commit(ids.get(actor), profile),
           persistAll: (entries) => store.commitAll(entries.map(([actor, p]) => [ids.get(actor), p])),

@@ -129,7 +129,7 @@ test('旧版四位清单只带入补给与两种外观，导入、另存和确�
   assert.deepEqual(q.collection, equipped)
   action('loShare')
   assert.doesNotMatch(draw(), /RS-26|LR-08|VX-24|LR-02/)
-  assert.match(draw(), /背挂与近战 OR-02 \/ KD-03/)
+  assert.match(draw(), /背挂与近战 OR-02 · KD-03/)
   action('loClose')
   action('loApply')
   assert.match(draw(), /枪械、配件、护具和保险箱保持不变/)

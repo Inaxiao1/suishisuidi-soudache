@@ -102,6 +102,24 @@ async function visible(selector) {
   )
   assert.deepEqual(off, [], selector + ' 在当前尺寸越界 ' + off)
 }
+async function checkSelectionFooter(destination) {
+  assert.equal(await page.locator('.ft-foot').count(), 1)
+  assert.equal(await page.locator('.ft-foot nav, .ft-add, .ft-avatar, [data-portrait]').count(), 0)
+  const footer = page.locator('.bf-foot')
+  assert.equal(await footer.locator('button').count(), 1)
+  assert.ok((await footer.locator('[data-fit=back]').innerText()).includes(destination))
+  await visible('.bf-foot, .bf-foot > *, .ft-choice-actions button')
+  const aligned = await footer.evaluate((bar) => {
+    const rect = bar.getBoundingClientRect()
+    const panels = document.querySelectorAll('.ft-products, .ft-descriptor, .ft-choice-actions, .ft-issue .ft-order')
+    return (
+      Math.abs(rect.bottom - innerHeight) < 1 &&
+      bar.scrollWidth <= bar.clientWidth + 1 &&
+      [...panels].every((node) => node.getBoundingClientRect().bottom <= rect.top)
+    )
+  })
+  assert.ok(aligned, '选择页底栏应贴住屏幕下沿，并避开物品列表与操作按钮')
+}
 const wallet = () => el('.ft-bank strong').innerText()
 const price = () => el('.ft-order .ft-accent span').innerText()
 const role = (slot) => el('.ft-slot [data-fit=inspect][data-slot=' + slot + ']').getAttribute('aria-label')
@@ -118,6 +136,18 @@ try {
   await page.reload()
   await ready()
   await tap('[data-lobby=kit]')
+  const beforeHelmet = await role('helmet')
+  await open('helmet')
+  await checkSelectionFooter('返回配装')
+  await shot('briefing-helmet', 750)
+  await tap('.ft-products [data-tier="3"]')
+  await tap('.ft-choice-actions [data-fit=condition]')
+  await back()
+  await checkSelectionFooter('返回配装')
+  await tap('.bf-foot [data-fit=back]')
+  assert.equal(await role('helmet'), beforeHelmet)
+  assert.equal(await page.locator('.bf-check').count(), 1)
+  await click('plans')
   await book(0)
   await shot('overview', 800)
   const boxes = await geometry(columns)
@@ -139,7 +169,7 @@ try {
   ])
   assert.deepEqual(
     (await page.locator('.ft-zone header button:first-child').allTextContents()).map((s) => s.trim()),
-    ['胸挂：3/13', '口袋：5/5', '背包', '安全箱：2/9'],
+    ['胸挂　已用 3 格，共 13 格', '口袋　已用 5 格，共 5 格', '背包', '安全箱　已用 2 格，共 9 格'],
   )
   assert.equal(await page.locator('.ft-slot').count(), 8)
   assert.equal(await page.locator('.ft-zone-rig .ft-cell').count(), 13)
@@ -202,12 +232,13 @@ try {
   await back()
   await tap('[data-type=med]')
   await shot('supply', 780)
+  await checkSelectionFooter('返回方案')
   near(await geometry('.ft-issue .ft-carrier,.ft-shelf,.ft-issue .ft-order'), {
     'ft-carrier': [398, 102, 334, 502],
     'ft-shelf': [742, 102, 480, 506],
     'ft-order': [1023, 614, 199, 40],
   })
-  assert.equal(await page.locator('.ft-issue canvas[data-dress]:not([data-ready])').count(), 0)
+  assert.equal(await page.locator('.ft-issue canvas[data-dress]').count(), 0)
   assert.equal(await page.locator('.ft-product').count(), 3)
   await tap('[data-fit=putIn][data-zone=safe]')
   await tap('[data-fit=add][data-id=aid]')
@@ -215,6 +246,7 @@ try {
   assert.equal(await page.locator('.ft-zone-safe .ft-tile').count(), 2)
   await tap('[data-type=ammo]')
   await shot('ammo', 780)
+  await checkSelectionFooter('返回方案')
   assert.equal(await el('.ft-minus span').innerText(), '120')
   const beforeAmmo = await el('[data-fit=acceptSupply]').innerText()
   await el('.ft-product [data-fit=add]').dragTo(el('.ft-zone-safe [data-x="2"][data-y="0"]'))
@@ -226,10 +258,11 @@ try {
   await back()
   assert.equal(await price(), original)
   assert.equal(await wallet(), start)
-  for (const slot of ['vest', 'rig', 'helmet', 'pack', 'weapon', 'special', 'melee', 'sidearm']) {
+  for (const slot of ['vest', 'rig', 'helmet', 'pack', 'weapon', 'secondary', 'melee', 'sidearm']) {
     await open(slot)
     await shot(slot, 650)
     await visible('.ft-products,.ft-descriptor,.ft-choice-actions')
+    await checkSelectionFooter('返回方案')
     if (slot === 'vest') {
       await tap('.ft-products [data-tier="3"]')
       await shot('stock', 500)
@@ -243,7 +276,8 @@ try {
       await back()
       assert.equal(await el('.ft-products [aria-pressed=true]').getAttribute('data-tier'), '3')
     }
-    if (slot === 'weapon') {
+    if (slot === 'weapon' || slot === 'secondary') {
+      assert.equal(await page.locator('.ft-products [data-tier]').evaluateAll((rows) => new Set(rows.map((el) => el.dataset.tier)).size), 24)
       await page.keyboard.press('KeyE')
       assert.equal(await el('[data-fit=category][aria-pressed=true]').getAttribute('data-idx'), '0')
       await page.keyboard.press('KeyQ')
@@ -252,10 +286,13 @@ try {
       await tap('.ft-choice-actions [data-fit=edit]')
       await el('.sw-ports').waitFor()
       await back()
+      // The editor returns to the highlighted item before leaving the picker.
+      assert.equal(await el('[data-fit=pick][aria-pressed=true]').getAttribute('data-tier'), '8')
+      await back()
       assert.equal(await role('weapon'), gear)
       continue
     }
-    if (slot === 'melee' || slot === 'special') {
+    if (slot === 'melee') {
       const stamps = await page
         .locator('.ft-products canvas')
         .evaluateAll((nodes) => nodes.map((c) => c.toDataURL()))
@@ -293,6 +330,9 @@ try {
   ]) {
     await page.setViewportSize({ width, height })
     await visible(columns)
+    await open('helmet')
+    await checkSelectionFooter('返回方案')
+    await back()
     if (width === 1440) await shot('wide')
     if (width === 390) {
       await shot('portrait')
@@ -355,7 +395,7 @@ try {
   await page.reload()
   await ready()
   assert.equal(await active(), '0')
-  assert.equal(await price(), '0')
+  assert.equal(await price(), '确认配装')
   assert.equal(await el('[data-plan="0"] span').innerText(), '摆位回查')
   assert.equal((await state()).profile.credits, q.credits - fee)
   assert.deepEqual(errors, [])

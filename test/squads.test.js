@@ -105,6 +105,7 @@ test('六队满员共十八人分入口出生，队内邻近且无重叠或穿�
 test('编队顺序对应个人档案，队友不共享物资且只接收公开昵称和行动状态', () => {
   const accounts = ['private-user-2', 'private-user-1', 'private-user-3']
   const profiles = accounts.map(() => fresh())
+  profiles[1].collection = { ...profiles[1].collection, melee: 35 }
   profiles[0].prepared = ['wire']
   profiles[1].prepared = ['aid']
   profiles[1].secured = ['gold']
@@ -120,6 +121,8 @@ test('编队顺序对应个人档案，队友不共享物资且只接收公开�
   const b = room.connect('player-2')
   const c = room.connect('player-3')
   const before = a.read()
+  assert.equal(before.players.find((p) => p.id === 'player-2').appearance.melee, 35)
+  assert.equal(b.read().self.cosmetics.melee, 35)
   assert.deepEqual(before.self.bag, ['wire'])
   assert.deepEqual(b.read().self.bag, ['aid'])
   assert.deepEqual(b.read().self.secured, ['gold'])
@@ -269,4 +272,29 @@ test('同帧倒计时归零优先判超时，队内无人获得撤离奖励', ()
   assert.ok(a.read().squad.every((m) => m.status === 'timeout'))
   assert.equal(b.read().result.win, false)
   assert.ok(!b.read().result.together)
+})
+
+test('手选入口会落到真实出生坐标，同点或相邻选点冲突由种子打散，无冲突的队伍保留选择', () => {
+  for (const [entry, point] of world.map.entries.entries()) {
+    const solo = provision(world, { squads: [{ ...squad('solo', '独行'), entry }] })
+    assert.ok(distance(solo.connect('player-1').read().self, point) < 0.01)
+    const custom = provision(world, { entry, count: 2, spread: false })
+    const a = custom.connect('player-1').read().self
+    const b = custom.connect('player-2').read().self
+    assert.ok(distance(a, point) < 0.01 && distance(b, point) < 3 && distance(a, b) >= 1.2)
+  }
+  const winners = new Set()
+  for (let seed = 0; seed < 12; seed++) {
+    const requests = [0, 0, 1, 7, 9, null]
+    const squads = requests.map((entry, i) => ({ ...squad('s' + i, '队员' + i), entry }))
+    const room = provision(world, { squads, seed })
+    const points = squads.map((_, i) => room.connect('player-' + (i + 1)).read().self)
+    const actual = points.map((p) => world.map.entries.findIndex((e) => distance(e, p) < .01))
+    assert.equal(actual[4], 9)
+    assert.notEqual(actual[2] === 1, actual[3] === 7)
+    assert.ok([0, 1].includes(actual.indexOf(0)))
+    winners.add(actual.indexOf(0))
+    for (const [i, p] of points.entries()) assert.ok(points.slice(0, i).every((q) => distance(p, q) > 120))
+  }
+  assert.equal(winners.size, 2)
 })

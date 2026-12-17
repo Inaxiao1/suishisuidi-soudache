@@ -25,16 +25,17 @@ test('地图可直接由 Node 读取，整个依赖树不加载 Three、浏览�
   }
   assert.equal(typeof document, 'undefined')
   assert.equal(map.id, 'spillway-17')
-  assert.equal(map.version, 1)
+  assert.equal(map.version, 8)
   assert.deepEqual(
     [map.entries.length, map.exits.length, map.buildings.length, map.containers.length],
-    [10, 9, 35, 398],
+    [10, 9, 36, 401],
   )
-  assert.equal(new Set(map.containers.map((c) => c.id)).size, 398)
-  assert.equal(map.points.length, 398)
+  assert.equal(new Set(map.containers.map((c) => c.id)).size, 401)
+  assert.equal(map.points.length, 401)
   for (const [i, c] of map.containers.entries()) {
     const [x, z, name, base = 0, bonus] = map.points[i]
-    assert.deepEqual(c, { id: c.id, x, z, name, base, bonus })
+    const {room, reverse, ...address} = c
+    assert.deepEqual(address, { id: c.id, x, z, name, base, bonus })
     assert.equal(containerId({ x, z, base }), c.id)
     assert.ok(inside(x, z))
   }
@@ -74,16 +75,16 @@ test('箱位重新排序后，验收台、首批必出、门卡和任务物资�
 })
 
 test('地图坐标、地形、区域名称和扩展目录的整局掉落序列可复现', () => {
-  // Captured from the original world, valley and dispatch modules, before migration.
+  // v4 preserves socket IDs and ordering but moves exposed finds into rooms.
   assert.equal(
     digest([map.points, map.buildings, map.entries, map.exits, map.patrolRoutes, map.shafts]),
-    '5ef7c759555ff308caeeeae498b647045b67bcc1c73db6a9c06c637dde8c7342',
+    'a19f729bfc499986f801e1a01d559e473bcb90ea09e539d0e05d308dc45cf06e',
   )
   const terrain = []
   for (let x = -550; x <= 550; x += 13)
     for (let z = -550; z <= 550; z += 11)
       for (const y of [0, 4.2, -6]) terrain.push([inside(x, z), elevation(x, z), zone(x, z, y)])
-  assert.equal(digest(terrain), 'a3246b54d8c5921e4bf1b066bd2583b6a4a94b9c208526169b228b89be57e07a')
+  assert.equal(digest(terrain), '38c400810d1a00342b649c9a158a1df58e0f916cdf1e85c1e974c31600086f11')
   const seeds = [0, 1, 2, 999, 1324, 0xdeadbeef, 0xffffffff, 892345, 0x718301]
   const runs = seeds.map((seed) => {
     const m = dispatch(seed)
@@ -102,7 +103,7 @@ test('地图坐标、地形、区域名称和扩展目录的整局掉落序列�
       ]),
     ]
   })
-  assert.equal(digest(runs), 'e094c660a35a374ab0e5270d4278f2761836699d836baf7950021ef34e40e9ad')
+  assert.equal(digest(runs), 'd327035dbf23bccb2b750584bd93480ace2822e7bd85cfa2411558409a945023')
 })
 
 test('完整碰撞快照与当前地图身份、箱位和楼层一致', () => {
@@ -115,11 +116,29 @@ test('完整碰撞快照与当前地图身份、箱位和楼层一致', () => {
   assert.throws(() => validateGeometry({ ...data, version: map.version + 1 }), /地图版本/)
   assert.throws(() => validateGeometry({ ...data, boxes: [] }), /碰撞盒/)
   assert.throws(() => validateGeometry({ ...data, extra: {} }), /额外字段/)
-  const sockets = data.boxes.filter((b) => b.w === 1.32 && b.h === 0.56 && b.d === 0.69)
+  const sockets = data.boxes.filter((b) => b.socket)
+  assert.deepEqual(sockets.map((b) => b.socket), map.containers.map((c) => c.id))
+  assert.ok(new Set(sockets.map((b) => b.w)).size > 5)
   assert.deepEqual(
     sockets.map((b) => [b.x, b.z, b.y]),
     map.containers.map((c) => [c.x, c.z, c.base]),
   )
   sockets[0].y += 0.3
   assert.throws(() => validateGeometry(data), /物资箱位置/)
+})
+
+test('每个出口都在不规则地图外缘，撤离圈、出生点和物资区之间留出转移距离', () => {
+  for (const { x, z, id, mode } of map.exits) {
+    const distances = map.perimeter.map(([a, b], i) => {
+      const [c, d] = map.perimeter[(i + 1) % map.perimeter.length]
+      const u = c - a, v = d - b
+      const t = Math.min(1, Math.max(0, ((x - a) * u + (z - b) * v) / (u * u + v * v)))
+      return Math.hypot(x - a - u * t, z - b - v * t)
+    })
+    const edge = Math.min(...distances)
+    const nearest = (list) => Math.min(...list.map((p) => Math.hypot(p.x - x, p.z - z)))
+    assert.ok(edge >= 12 && edge <= 60, id + ' 距离边界 ' + edge)
+    assert.ok(nearest(map.containers) >= 40, id + ' 物资过近')
+    assert.ok(nearest(map.entries) >= (mode ? 70 : 130), id + ' 出生点过近')
+  }
 })

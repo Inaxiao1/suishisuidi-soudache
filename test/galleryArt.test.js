@@ -19,8 +19,8 @@ const ids = rows.map((d) => d.id)
 test('展台资源和库存图标的编号、内容指纹及数量一致', () => {
   const models = unpackGallery(buffer)
   assert.deepEqual([...models.keys()], ids)
-  assert.deepEqual(Object.keys(renders).map(Number), ids)
-  assert.equal(new Set(Object.values(renders)).size, 28)
+  assert.deepEqual(Object.keys(renders).map(Number), library.filter(d=>d.slot!=='special').map(d=>d.id))
+  assert.equal(new Set(Object.values(renders)).size, 85)
   assert.equal(createHash('sha256').update(bytes).digest('hex'), iconHash)
   const fingerprints = new Set()
   for (const { layers } of models.values()) {
@@ -28,7 +28,7 @@ test('展台资源和库存图标的编号、内容指纹及数量一致', () =>
     for (const layer of layers) stamp.update(layer.points).update(layer.indices)
     fingerprints.add(stamp.digest('hex'))
   }
-  assert.equal(fingerprints.size, 28)
+  assert.equal(fingerprints.size, 77)
 })
 test('校验失败不覆盖现有模型，拒绝缺失、截断、多余、坏色板、越界三角形及重复模型', () => {
   const original = installGallery(buffer)
@@ -53,7 +53,7 @@ test('校验失败不覆盖现有模型，拒绝缺失、截断、多余、坏�
     assert.throws(() => installGallery(data), /Invalid gallery artwork/)
   assert.equal(galleryMesh(ids[0]), original.get(ids[0]))
 })
-test('28 件游戏展品均有独立三维网格，材质绘制通道与顶点完整对齐', () => {
+test('全部游戏展品均有独立三维网格，材质绘制通道与顶点完整对齐', () => {
   installGallery(buffer)
   const m = { slate: new T.MeshStandardMaterial() }
   for (const design of rows) {
@@ -105,14 +105,17 @@ test('新档以石墨色展示，已有的底色与个人涂装不被覆盖', ()
   assert.equal(restored.finish, 'prism')
   assert.deepEqual(restored.livery, q.livery)
 })
-test('联机武器库只展示配装已有的 28 件物资，切换、比较与预览不改动档案', () => {
+test('联机武器库包含主副武器及近战，切换、比较与预览不改动档案', () => {
   const profile = loadProfile().profile
   const before = structuredClone(profile)
   const state = { page: 'armory', raid: { profile }, catalogOnly: true, gallery: newGallery(profile) }
   const act = (a, key) => armoryAction(state, a, key, { repaint() {} })
-  assert.match(armoryPage(state), /arFit/)
+  assert.match(armoryPage(state), /data-ar-orbit/)
+  assert.doesNotMatch(armoryPage(state), /arFit|ar-list|ar-cards/)
   assert.doesNotMatch(armoryPage(state), /arStar|arEquip|arShow|arGroup-6|arGroup-8/)
-  for (const row of rows) {
+  const catalog = library.filter((d) => d.slot !== 'special')
+  assert.equal(catalog.length, 85)
+  for (const row of catalog) {
     act('arItem', String(row.id))
     assert.equal(state.gallery.id, row.id)
     assert.ok(armoryPage(state).includes(row.code))
@@ -123,7 +126,10 @@ test('联机武器库只展示配装已有的 28 件物资，切换、比较与�
   for (const action of ['arEquip', 'arStar', 'arShow', 'arStars']) assert.equal(act(action), false)
   const current = state.gallery.id
   act('arItem', '24')
-  act('arGroup', '8')
   assert.equal(state.gallery.id, current)
+  act('arGroup', String(library[32].group))
+  assert.equal(state.gallery.id, 32)
+  act('arPrev')
+  assert.equal(state.gallery.id, 88)
   assert.deepEqual(profile, before)
 })

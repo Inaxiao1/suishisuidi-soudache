@@ -1,4 +1,5 @@
-import { attachGlove, wristPoint } from './grasp.js'
+import { wristPoint } from './grasp.js'
+import { operatorHand, supportWrist } from './operatorHands.js'
 import { center, turn, chain, plant, gesture } from './pose.js'
 import * as T from 'three'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
@@ -148,43 +149,43 @@ export function outfit(o, index, blink, dyes, badge = index === 0 ? insignia() :
   return badge
 }
 
-// A separate elbow pole lets each relaxed arm hang beside the hip. The gloves
-// have different bind axes, so align the palms and soften each digit separately.
-function idleArm(upper, elbow, hand, side) {
+// Only the arms have independent elbow poles. Both use the same open
+// hand, mirrored in wrist space, when the prop is released.
+function idleArm(upper, elbow, hand, side, glove) {
   const left = side > 0
   const { solve, reach } = chain(upper, elbow, hand, new V(side * 0.34, 0, -1))
-  const palm = hand.getObjectByName(left ? 'LeftPalm' : 'RightPalm')
-  const base = left ? new Q(Math.SQRT1_2, -Math.SQRT1_2, 0, 0) : new Q(0, Math.SQRT1_2, Math.SQRT1_2, 0)
-  base.multiply(new Q().setFromAxisAngle(axisY, left ? -0.31 : 0.18))
-  const axis = left ? new V(0, 0, 1) : axisY
-  const joints = []
-  for (const [i, digit] of ['Index', 'Middle', 'Ring', 'Little', 'Thumb'].entries()) {
-    let angles = [-0.31, -0.95, -0.84]
-    if (!left) angles = i ? [-0.47, -1.06, -0.91] : [0.02, 0.21, 0.17]
-    if (digit === 'Thumb') angles = left ? [-0.51, -0.16, 0] : [0.26, 0.12, 0]
-    angles.forEach((angle, j) => {
-      const bone = palm.getObjectByName((left ? 'Left' : 'Right') + digit + (j + 1))
-      const rotation = new Q().setFromAxisAngle(axis, angle * (1 - i * 0.04))
-      if (!left && digit === 'Index' && !j)
-        rotation.premultiply(new Q().setFromAxisAngle(new V(1, 0, 0), -0.14))
-      if (!left && digit === 'Thumb' && !j)
-        rotation.premultiply(new Q().setFromAxisAngle(new V(0, 0, 1), -0.8))
-      joints.push([bone, rotation])
-    })
-  }
-  const tilt = new Q(),
-    angles = new T.Euler(),
-    wrist = new Q()
-  return (time, relaxed) => {
+  const support = new V()
+  return (time, climb, motion) => {
     const sway = wave(time, 1.17, side * 0.9)
     const target = center(upper)
-    target.x += side * ((relaxed ? 0.079 : 0.106) + 0.004 * sway)
-    target.y -= reach * (relaxed && left ? 0.93 : 0.957)
-    target.z += 0.091 + 0.012 * sway + side * 0.012
+    target.x += side * (0.129 + 0.003 * sway)
+    target.y -= reach * 0.945
+    target.z += 0.126 + 0.008 * sway
+    if (motion) {
+      const swing = side * Math.cos(motion.gait) * motion.stride
+      target.z += 0.26 * swing + 0.12 * motion.air + 0.17 * motion.search
+      target.y += 0.13 * Math.abs(swing) + 0.08 * motion.land + 0.19 * motion.slide
+      target.x += side * (0.18 * motion.air + 0.09 * motion.slide)
+    }
+    const carrying = motion?.melee && !left
+    const sweep = carrying ? motion.sweep : 0
+    if (carrying) {
+      const pump = Math.cos(motion.gait) * motion.stride
+      target.x += .072 + .38 * sweep - .02 * pump
+      target.y += .225 + .155 * motion.raise + .04 * motion.extend - .064 * pump
+      target.z += .23 + .20 * motion.extend - .056 * sweep + .079 * pump
+    } else if (motion?.melee) {
+      target.y += .175 - .096 * motion.retreat + .058 * Math.cos(motion.gait) * motion.stride
+      target.z += .215 - .155 * motion.retreat
+      target.x -= .069 - .071 * motion.retreat
+    }
+    const brace = climb?.reach ?? 0
+    if (brace) {
+      support.set(side * 0.204, climb.height + 0.033, climb.depth - 0.082)
+      target.lerp(support, brace)
+    }
     solve(target)
-    tilt.setFromEuler(angles.set(-0.19 - 0.02 * sway, side * 0.25, side * 0.08))
-    palm.quaternion.copy(hand.getWorldQuaternion(wrist).invert()).multiply(tilt).multiply(base)
-    for (const [bone, rotation] of joints) bone.quaternion.copy(rotation)
+    glove.relax(sway, brace, motion)
   }
 }
 
@@ -206,10 +207,11 @@ function solveArm(model, bones, side, m, prop) {
   const base = upper.position.clone()
   const cuff = wristBridge(model, m, side)
   const grip = wristPoint(side)
-  const updateGlove = attachGlove(hand, side, m.glove)
-  const restArm = idleArm(upper, elbow, hand, side)
+  const glove = operatorHand(hand, side, m.glove)
+  const restArm = idleArm(upper, elbow, hand, side, glove)
   function heldPose() {
-    const target = grip.clone().applyQuaternion(prop.quaternion).add(prop.position)
+    const target = (prop.userData.pistol && side > 0 ? supportWrist : grip).clone()
+    target.applyQuaternion(prop.quaternion).add(prop.position)
     let origin = center(upper)
     const l = target.distanceTo(origin)
     const collar = origin.clone()
@@ -225,17 +227,17 @@ function solveArm(model, bones, side, m, prop) {
     }
     solve(target)
   }
-  return (release, time, relaxed = false) => {
+  return (release, time, relaxed = false, climb = null, motion = null) => {
     clavicle.quaternion.copy(rest)
     upper.position.copy(base)
     const posed = prop.visible && (!relaxed || side < 0)
     if (posed) heldPose()
-    else restArm(time, relaxed)
+    else restArm(time, climb, motion)
     const end = center(hand),
       from = center(elbow)
-    if (posed) updateGlove(prop, release)
+    if (posed) glove.hold(prop, release)
     from.sub(end).normalize()
-    cuff.position.copy(end).addScaledVector(from, 0.007)
+    cuff.position.copy(end).addScaledVector(from, 0.004)
     cuff.quaternion.setFromUnitVectors(axisY, from)
   }
 }

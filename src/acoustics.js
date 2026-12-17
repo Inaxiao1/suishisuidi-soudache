@@ -1,4 +1,4 @@
-import { channels, channelAt, annex, sites, outer, roadDistance, waysideAt, wading } from './valley.js'
+import { channels, channelAt, annex, sites, outer, roadDistance, waysideAt } from './valley.js'
 import { inlet } from './coast.js'
 import { level } from './basin.js'
 import { lookouts } from './gorge.js'
@@ -51,7 +51,6 @@ export function shelter({x,y,z},buildings){
 
 export function stepSurface(p,solids){
   const {x,z,y}=p
-  if(wading(p))return 'splash'
   for(const b of solids.local?.(x,z)??solids)
     if(b.stairs&&Math.abs(b.y+b.h-y)<.21&&x>b.left-.13&&x<b.right+.13&&z>b.top-.13&&z<b.bottom+.13)return 'grate'
   if(y>=-.3&&!outer(x,z)){
@@ -67,7 +66,7 @@ export function stepSurface(p,solids){
   const i=branch.cuts.findIndex(([a,b])=>z>=a&&z<b)
   if(i!==-1){
     const [l,r]=channelAt(branch.rows,z)
-    if(x>=l-2&&x<=r+2)return i===2?'timber':'step'
+    if(x>=l-2&&x<=r+2)return i===2||i===4?'timber':'step'
   }
   const hall=hallAt(x,y,z)
   if(hall)return hall.floor

@@ -1,14 +1,17 @@
+import { keyHint, keyName, mobile } from './online/controls.js'
+import { activeGear, usingRifle } from './simulation/weaponSlots.js'
+import { findTraversal } from './simulation/traversal.js'
+import { caseTitle, searchPoint } from './content/maps/furnishing.js'
 import { opticalPower, zoomAlpha } from './opticView.js'
-import { partName } from './kitCatalog.js'
+import { partName, designOf } from './kitCatalog.js'
 import { gameStats } from './simulation/gameStats.js'
 import { dispersion } from './simulation/fieldEffects.js'
 import { hasLoot } from './simulation/interaction.js'
 import { personalCapacity } from './cargo.js'
 import { selected } from './armory.js'
-import { nextProject, goalText, stampName } from './outpost.js'
-import { atRegister } from './register.js'
+import { nextProject, desks, stampName } from './outpost.js'
 import { exitNote } from './dispatch.js'
-import { accessibleDesk, chart, destination, guidance } from './atlas.js'
+import { chart, destination, guidance } from './atlas.js'
 import { exitStatus } from './basin.js'
 import { V, PI } from './render.js'
 import { zone, exits } from './world.js'
@@ -20,9 +23,12 @@ import { renders } from './galleryIcons.js'
 // transparent background to keep the HUD in sync with the selected design.
 const silhouettes = new Map()
 function silhouette(design) {
-  if (!renders[design.id]) return icon('rifle')
+  if (!renders[design.id]) return icon(design.slot === 'melee' ? 'blade' : 'rifle')
   if (!silhouettes.has(design.id))
-    silhouettes.set(design.id, '<img alt="" data-design="'+design.id+'" src="data:image/webp;base64,'+renders[design.id]+'">')
+    silhouettes.set(
+      design.id,
+      '<img alt="" data-design="' + design.id + '" src="data:image/webp;base64,' + renders[design.id] + '">',
+    )
   return silhouettes.get(design.id)
 }
 
@@ -37,7 +43,7 @@ export function set(id, text) {
 export const clock = (t) =>
   String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(Math.floor(t % 60)).padStart(2, '0')
 export const cash = (v) => v.toLocaleString('en-US')
-const mint = '#65f5c8'
+const tacticalBlue = '#58c5f5'
 const tau = PI * 2
 function rect(c, x, z, w, d, color) {
   c.fillStyle = color
@@ -74,9 +80,9 @@ function arrow(c, x, y, r, rot) {
   c.lineTo(0, 0.45)
   c.lineTo(-0.77, 0.78)
   c.closePath()
-  c.fillStyle = mint
+  c.fillStyle = tacticalBlue
   c.fill()
-  c.strokeStyle = '#0a382f'
+  c.strokeStyle = '#062337'
   c.lineWidth = 0.12
   c.stroke()
   c.restore()
@@ -147,7 +153,7 @@ export class HUD {
     if (!big) {
       c.save()
       c.translate(200, 200)
-      circle(c, 0, 0, 187, null, '#142126ad', 7)
+      circle(c, 0, 0, 187, null, '#0b1d33ad', 7)
       circle(c, 0, 0, 188, null, '#ffffff8e', 2)
       for (let j = 0; j < 72; j++) {
         const a = p.yaw + (j * PI) / 36
@@ -156,7 +162,7 @@ export class HUD {
         rect(c, 0, -181, 2, j % 3 ? 5 : 10, '#eee9')
         c.restore()
         if (j === 0) {
-          circle(c, Math.sin(a) * 179, -Math.cos(a) * 179, 19, '#182529e0')
+          circle(c, Math.sin(a) * 179, -Math.cos(a) * 179, 19, '#0b2139e0')
           text(c, 'N', Math.sin(a) * 179, -Math.cos(a) * 179, 24, '#faf4e4')
         }
       }
@@ -179,7 +185,7 @@ export class HUD {
     }
     c.globalAlpha = 1
     text(c, String(Math.round(deg) % 360).padStart(3, '0'), 725, 55, 38)
-    c.fillStyle = mint
+    c.fillStyle = tacticalBlue
     c.beginPath()
     c.moveTo(725, 82)
     c.lineTo(715, 99)
@@ -188,8 +194,8 @@ export class HUD {
     const guide = guidance(this.raid)
     if (guide) {
       const x = 725 + 8.6 * Math.max(-71, Math.min(71, guide.turn))
-      const color = guide.loot ? '#ffd36f' : mint
-      circle(c, x, 113, 22, '#0c252cdd', color, 2)
+      const color = guide.loot ? '#ffd36f' : tacticalBlue
+      circle(c, x, 113, 22, '#082640e6', color, 2)
       text(c, guide.icon, x, 114, 27, color)
       if (Math.abs(guide.turn) > 71)
         text(c, guide.turn < 0 ? '‹' : '›', x + Math.sign(guide.turn) * 36, 107, 43, color)
@@ -201,38 +207,27 @@ export class HUD {
       this.drawMap()
       this.compass()
     }
-    if (this.raid.online) {
-      set('contract', (this.raid.squad ? '小队行动' : '联机行动') + '　 /　' + this.raid.seatNumber + ' 号位')
-      set('objective', '已击败 ' + p.kills + '　·　搜索 ' + p.searches + '　·　M 规划撤离')
-    } else {
-      const contract = contracts[profile.mission % contracts.length]
-      const goal = !trial && nextProject(profile)
-      const delivery = !trial && (this.raid.via?.freight || p.shipments === 3)
-      set(
-        'contract',
-        trial
-          ? '装备试用　 /　Esc 返回'
-          : delivery
-            ? '◈ &nbsp; ' + p.dispatch.name + '　' + p.shipments + '/3'
-            : '◇ &nbsp; ' + contract[0],
-      )
-      set(
-        'objective',
-        trial
-          ? 'I 检视　 R 换弹　 V 隐藏界面　 P 设置'
-          : delivery
-            ? (p.shipments === 3 ? '已查齐，撤离结算' : p.dispatch.site) +
-              '　·　' +
-              p.dispatch.destination +
-              ' 点额外 +' +
-              cash(p.dispatch.premium)
-            : contract[1] +
-              (goal ? '<br><span class="field-goal">◇ ' + goalText(profile, p) + '</span>' : ''),
-      )
-    }
+    const contract = contracts[profile.mission % contracts.length]
+    const goal = nextProject(profile)
+    const delivery = p.dispatch && (this.raid.via?.freight || p.shipments === 3)
+    const task = delivery ? p.dispatch.name + '　' + p.shipments + ' 件，共 3 件' : contract[0]
+    set('contract', this.raid.practice ? '自定义训练' : (this.raid.squad ? '小队行动' : '撤离行动') + ' · ' + task)
+    const goalNote = goal
+      ? stampName(goal.site) + (p.inspections?.includes(goal.site) ? ' · 已登记' : ' · '+keyName('KeyM')+' 规划路线')
+      : '已击败 ' + p.kills + '　·　搜索 ' + p.searches + '　·　'+keyName('KeyM')+' 规划撤离'
+    set(
+      'objective',
+      this.raid.practice ? '装备不消耗，物资不带出<br>已击败 ' + p.kills + '　·　搜索 ' + p.searches :
+      (delivery
+        ? p.dispatch.site + '　·　' + p.dispatch.destination + ' 点额外 +' + cash(p.dispatch.premium)
+        : contract[1]) +
+        '<br><span class="field-goal">' +
+        goalNote +
+        '</span>',
+    )
     set('zone', zone(p.x, p.z, p.y))
     set('timer', clock(Math.ceil(p.clock)))
-    set('life', p.hp + '<small> / ' + p.maxHp + '</small>')
+    set('life', p.hp + '<small>　上限 ' + p.maxHp + '</small>')
     for (const [k, cap] of [
       ['armor', p.maxArmor],
       ['hp', p.maxHp],
@@ -242,57 +237,62 @@ export class HUD {
     el('hp').style.background = p.hp < 30 ? '#ff785a' : '#fff'
     set(
       'amount',
-      p.slot ? '∞' : String(p.ammo).padStart(2, '0') + '<small>/ ' + (trial ? '∞' : p.reserve) + '</small>',
+      p.slot === 1 ? '∞' : String(p.ammo).padStart(2, '0') + '<small>备 ' + (trial ? '∞' : p.reserve) + '</small>',
     )
-    const design = selected(p, p.slot ? 'melee' : 'primary')
-    set('gun',p.slot ? icon('blade') : silhouette(design))
-    const stat = gameStats(p.gear, p.moduleOn)
-    const smart = stat.hasModule && !p.slot
-    set('weapon', design.name + ' &nbsp; / &nbsp; ' + (p.slot ? design.code : stat.mode))
+    el('sidearmKey').hidden = !p.gear.sidearm
+    el('secondaryKey').hidden = !p.gear.secondary
+    const held = activeGear(p)
+    const design = p.slot === 3 ? designOf('weapon', held.weapon) : selected(p, p.slot === 1 ? 'melee' : p.slot === 2 ? 'sidearm' : 'primary')
+    set('gun', silhouette(design))
+    const stat = gameStats(p.gear, p.moduleOn, p.slot)
+    const smart = stat.hasModule && usingRifle(p)
+    set('weapon', design.name + ' · ' + (p.slot === 1 ? design.code : stat.mode))
     const power = opticalPower(p)
     const mask = el('opticalMask'),
       opacity = zoomAlpha(p)
     mask.hidden = opacity === 0
     if (!mask.hidden) mask.style.opacity = opacity
     const optic = el('viewMode')
-    optic.hidden = !!p.slot || !p.gear.optic
+    optic.hidden = !usingRifle(p) || !held.optic
     if (!optic.hidden)
       set(
         'viewMode',
-        partName('optic', p.gear.optic) +
+        partName('optic', held.optic) +
           (power > 1 ? '　<b>' + power + '×</b>' : '') +
-          (p.gear.optic === 4 ? '　<kbd>X</kbd> 切换' : ''),
+          (held.optic === 4 ? '　'+keyHint('KeyX')+'切换' : ''),
       )
     const module = el('kitModule')
     module.hidden = !smart
     if (smart) {
-      set('kitModule', 'L　' + partName('device', p.gear.device) + (p.moduleOn ? '　开启' : '　关闭'))
+      set('kitModule', keyHint('KeyL') + partName('device', held.device) + (p.moduleOn ? '　开启' : '　关闭'))
       module.classList.toggle('active', !!p.moduleOn)
     }
     const focus = el('focusMeter')
-    focus.hidden = p.slot || p.aim < 0.84
+    focus.hidden = p.slot === 1 || p.aim < 0.84
     if (!focus.hidden) {
       const amount = Math.max(0, Math.min(1, p.focusLeft / Math.max(0.001, p.focusMax)))
       focus.style.setProperty('--remaining', Math.round(100 * amount) + '%')
       focus.classList.toggle('steady', p.focus > 0)
       focus.classList.toggle('empty', !!p.focusLocked)
       focus.lastElementChild.textContent = p.focusLocked
-        ? '松开 Shift'
+        ? mobile()?'松开屏息':'松开 '+keyName('ShiftLeft')
         : p.focus > 0
           ? p.focusLeft.toFixed(1) + 's'
-          : 'Shift 屏息'
+          : mobile()?'长按屏息':keyName('ShiftLeft')+' 屏息'
     }
-    set('space', slots(p.bag) + '/' + personalCapacity(p))
+    set('space', '余' + (personalCapacity(p) - slots(p.bag)))
     set('meds', String(p.meds))
     // Clear the inspection diagonal, keeping navigation and squad data visible.
     this.ammo.style.opacity = 1 - p.inspectWeight
     if (!trial) this.radar.style.setProperty('--inspect', p.inspectWeight)
     const cross = el('cross')
     cross.style.opacity = 1 - Math.max(p.aim, p.sprint, p.inspectWeight, Number(Boolean(p.reload)))
-    cross.style.transform = 'scale(' + (p.slot ? 1 : Math.min(2.67, 0.76 + dispersion(p) * 2)) + ')'
+    const focal = innerHeight / (2 * Math.tan((render.cam.fov * PI) / 360))
+    const gap = p.slot === 1 ? 7.5 : Math.max(4, focal * Math.tan((dispersion(p) * PI) / 180))
+    cross.style.setProperty('--cross-arm', (gap + 3.5).toFixed(2) + 'px')
     cross.classList.toggle('module-active', smart && !!p.moduleOn)
     if (smart && p.moduleOn)
-      cross.style.setProperty('--module-color', ['', '#ff5845', '#73fda0', '#62baff'][p.gear.device])
+      cross.style.setProperty('--module-color', ['', '#ff5845', '#73fda0', '#62baff'][held.device])
     const hit = el('hit')
     hit.style.opacity = Math.min(1, p.hit * 12)
     if (p.hit) {
@@ -318,7 +318,7 @@ export class HUD {
           : !hasLoot(target) || d > 12 || target === near || p.aim > 0.72
       )
         return
-      const wp = new V(target.x, exit ? (target.base || 0) + 3.96 : target.base + 1.13, target.z)
+      const wp = new V(target.x, exit ? (target.base || 0) + 3.96 : searchPoint(target).y + 0.66, target.z)
       if (!exit && !clearLine(render.cam.position, wp, world.solids)) return
       wp.project(render.cam)
       if (wp.z > 1 || wp.z < 0 || Math.abs(wp.x) > 0.95 || wp.y > 0.7 || wp.y < -0.8) return
@@ -328,48 +328,40 @@ export class HUD {
       const active = !exit && stop?.boxId === i - exits.length
       o.classList.toggle('selected', active)
       const v =
-        (exit ? target.id + ' · ' + target.name + '  ' : active ? target.name + '  ' : '') +
+        (exit ? target.id + ' · ' + target.name + '  ' : active ? caseTitle(target) + '  ' : '') +
         Math.round(d) +
         ' m'
       if (o.lastChild.textContent !== v) o.lastChild.textContent = v
     })
-    const inspect = this.raid.online ? -1 : accessibleDesk(this.raid)
-    set(
-      'hint',
-      p.escape
-        ? '撤离中　' + (5 - p.escape).toFixed(1) + ' s'
-        : p.reload
-          ? '更换弹匣　' + (p.reload * p.reloadTime).toFixed(1) + ' s'
-          : p.heal
-            ? '正在急救　' + (p.heal * 2.25).toFixed(1) + ' s'
-            : this.raid.blocked
-              ? this.raid.blocked
-              : inspect >= 0
-                ? '<kbd>V</kbd> 登记 ' + stampName(inspect) + (near ? '　 <kbd>F</kbd> 搜索' : '')
-                : !trial && !this.raid.online && atRegister(p) && !p.synced
-                  ? p.sync
-                    ? '正在同步北岸台账　' + p.sync.toFixed(1) + ' s　·　请留在沙盘旁'
-                    : '<kbd>F</kbd> 同步北岸物资点　·　4 秒'
-                  : this.raid.panel && this.raid.power < 0
-                    ? '<kbd>F</kbd> 接通升降台电源'
-                    : near
-                      ? '<kbd>F</kbd> ' +
-                        (near.shipment ? '◈ 本班货物　' : '') +
-                        near.name +
-                        '　<kbd>G</kbd> 搜索并收取'
-                      : !p.ammo && !p.slot
-                        ? '<kbd>R</kbd> 换弹'
-                        : this.raid.power > 0
-                          ? '地下升降台　' + Math.ceil(this.raid.power) + ' s'
-                          : this.raid.via
-                            ? '经停　·　' +
-                              this.raid.via.name +
-                              '　' +
-                              Math.round(distance(p, this.raid.via)) +
-                              ' m'
-                            : selectedExit?.mode === 'power' && this.raid.power < 0
-                              ? '跟随地图路线　·　前往 B1 供电柜'
-                              : '',
-    )
+    if (p.traversal) return set('hint', '')
+    const ledge = !p.aim && findTraversal(p, world.solids)
+    const jumpHint = ledge ? keyHint('Space') + (ledge.vault ? '翻越' : '攀爬') : ''
+    const inspect = near ? desks.findIndex((i) => crates[i] === near) : -1
+    let hint = ''
+    if (p.escape) hint = '撤离中　' + (5 - p.escape).toFixed(1) + ' s'
+    else if (p.reload) hint = '更换弹匣　' + (p.reload * p.reloadTime).toFixed(1) + ' s'
+    else if (p.heal) hint = '正在急救　' + (p.heal * 2.25).toFixed(1) + ' s'
+    else if (this.raid.blocked) hint = this.raid.blocked
+    else {
+      if (inspect >= 0 && !p.inspections?.includes(inspect))
+        hint = keyHint('KeyF')+'搜索并登记 ' + stampName(inspect)
+      else if (this.raid.panel && this.raid.power < 0) hint = keyHint('KeyF')+'接通升降台电源'
+      else if (near)
+        hint =
+          keyHint('KeyF') +
+          (near.shipment ? '◈ 本班货物　' : '') +
+          (!near.opened && near.name === '保险箱' ? '解锁 ' : '搜索 ') +
+          caseTitle(near) +
+          '　'+keyHint('KeyG')+'搜索并收取'
+      if (jumpHint) hint += (hint ? '　' : '') + jumpHint
+      if (!hint) {
+        if (!p.ammo && p.slot !== 1) hint = keyHint('KeyR')+'换弹'
+        else if (this.raid.power > 0) hint = '地下升降台　' + Math.ceil(this.raid.power) + ' s'
+        else if (this.raid.via)
+          hint = '经停　·　' + this.raid.via.name + '　' + Math.round(distance(p, this.raid.via)) + ' m'
+        else if (selectedExit?.mode === 'power' && this.raid.power < 0) hint = '跟随地图路线　·　前往 B1 供电柜'
+      }
+    }
+    set('hint', hint)
   }
 }

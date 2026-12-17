@@ -123,3 +123,21 @@ for (const empty of [false, true]) {
     }
   })
 }
+
+test('近战检视可重复和中断，切换、翻越与挥动不会同时开始检视', () => {
+  const p = spawn()
+  p.slot = 1
+  assert.ok(inspect(p))
+  advancePose(p, 1, false, false)
+  assert.equal(p.inspectWeight, 1)
+  advancePose(p, .2, false, true)
+  assert.equal(p.inspectWeight, 0)
+  for (const key of ['swing', 'traversal', 'switching']) {
+    p[key] = 1
+    assert.ok(!inspect(p))
+    p[key] = 0
+  }
+  assert.ok(inspect(p))
+  advancePose(p, INSPECTION, false, false)
+  assert.equal(p.inspectWeight, 0)
+})

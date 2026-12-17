@@ -183,10 +183,10 @@ export function firForest(root,flow) {
       list.push({meshes,shape,center,radius})
     }
     clusters.clear()
-    return (p)=>{
+    return (p,compact)=>{
       for(const {meshes,shape,center,radius} of list) {
         const d=(center.x-p.x)**2+(center.z-p.z)**2
-        const level=d<(radius+62)**2?0:1
+        const level=d<(radius+(compact?12:62))**2?0:1
         for(let i=0;i<2;i++){
           const tree=meshes[i]
           tree.visible=d<(331+radius)**2

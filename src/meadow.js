@@ -3,7 +3,7 @@ import { randomSequence } from './render.js'
 import { inPort } from './coast.js'
 import { inDrive } from './approaches.js'
 import { isApproach } from './passes.js'
-import { elevation, channels, channelAt, roadDistance, sites, services, inside } from './valley.js'
+import { elevation, channels, channelAt, onBranchDeck, roadDistance, sites, services, inside } from './valley.js'
 
 // One clump contains curved stems, darker roots and sun-bleached seed heads.
 // Wind is evaluated in world space, so adjacent patches sway in phase.
@@ -19,7 +19,10 @@ function clump(rand, kind) {
     colors.push(...a, ...b, ...c)
     indices.push(i, i + 1, i + 2)
   }
-  for (let i = 0; i < (bloom ? 44 : grass ? 68 : 39); i++) {
+  const stems = bloom ? 44 : grass ? 68 : 39
+  let compactCount
+  for (let i = 0; i < stems; i++) {
+    if (i === Math.ceil(stems / 3)) compactCount = indices.length
     const a = rand() * Math.PI * 2,
       s = Math.sin(a),
       c = Math.cos(a),
@@ -75,6 +78,7 @@ function clump(rand, kind) {
   g.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
   g.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
   g.setIndex(indices)
+  g.userData.compactCount = compactCount
   g.computeVertexNormals()
   return g
 }
@@ -103,10 +107,12 @@ export function meadow(root, flow, tufts = []) {
       const bank = channelAt(rows, z)
       if (bank && x > bank[0] + 0.27 && x < bank[1] - 0.27) return
     }
+    const angle = rand() * 6.28
+    if (onBranchDeck(x, z, w + 0.25)) return
     const bin = [Math.floor(x / 25), Math.floor(z / 25), kind].join('/')
     if (!cells.has(bin)) cells.set(bin, { x, z, kind, matrices: [] })
     rig.position.set(x, elevation(x, z) - Math.min(0.13, h * 0.15), z)
-    rig.rotation.y = rand() * 6.28
+    rig.rotation.y = angle
     rig.scale.set(w, h, w)
     rig.updateMatrix()
     const m = rig.matrix.elements
@@ -192,9 +198,14 @@ export function meadow(root, flow, tufts = []) {
     root.add(patch)
     list.push({ x, z, patch })
   }
-  let prevX = Infinity,
+  let previousQuality,
+    prevX = Infinity,
     prevZ = Infinity
-  return (p) => {
+  return (p, compact) => {
+    if (compact !== previousQuality) {
+      for (const g of patches) g.setDrawRange(0, compact ? g.userData.compactCount : Infinity)
+      previousQuality = compact
+    }
     if (Math.abs(prevX - p.x) + Math.abs(prevZ - p.z) < 4) return
     prevX = p.x
     prevZ = p.z

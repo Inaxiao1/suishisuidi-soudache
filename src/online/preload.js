@@ -1,7 +1,10 @@
 // Fetch into the browser's normal HTTP cache, freeing each chunk immediately.
 // A page can swap panels while the two low priority downloads continue.
 const bytes = globalThis.spillwayAssetSizes ?? {}
-const total = Object.values(bytes).reduce((n, v) => n + v, 0)
+// Fetch exposes decoded chunks even on a Brotli connection. Weight the
+// progress bar by transfer size while validating the exact decoded length.
+const transfer = globalThis.spillwayTransferSizes ?? bytes
+const total = Object.values(transfer).reduce((n, v) => n + v, 0)
 const done = new Set()
 let current,
   active,
@@ -14,7 +17,7 @@ function paint() {
     ? '地图已预载'
     : active
       ? '暂停预载　' + Math.min(99, Math.floor((100 * progress) / total)) + '%'
-      : (done.size ? '继续预载' : '预载地图') + '　' + Math.ceil((total - progress) / 1048576) + ' MB'
+      : (done.size ? '继续预载' : '预载地图') + '　' + Math.ceil(Math.max(0, total - progress) / 1048576) + ' MB'
 }
 async function start(info) {
   const controller = new AbortController()
@@ -34,7 +37,7 @@ async function start(info) {
       while (true) {
         const part = await reader.read()
         if (part.done) break
-        progress += part.value.length
+        progress += part.value.length * transfer[name] / bytes[name]
         received += part.value.length
         if (performance.now() - stamp > 180) {
           paint()
@@ -55,7 +58,7 @@ async function start(info) {
     controller.abort()
     await Promise.allSettled(workers)
   } finally {
-    progress = [...done].reduce((n, key) => n + bytes[key], 0)
+    progress = [...done].reduce((n, key) => n + transfer[key], 0)
     active = null
     paint()
   }

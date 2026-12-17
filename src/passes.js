@@ -18,7 +18,7 @@ export function passes(api){
   quarry(api)
   scale(api)
 }
-function tunnel({B,C,L,S,scan,tree,bush}) {
+function tunnel({B,C,S,scan,tree,bush}) {
   const x=118,face=-450
   function roll(z,depth,r,t,m,segments=29,from=-pi*.5,to=pi*.5) {
     const angle=(to-from)/segments
@@ -38,7 +38,6 @@ function tunnel({B,C,L,S,scan,tree,bush}) {
       B(u,1+i*.72,-448.46,3.62,.28,.28,i%2?'steel':'gold')
       B(u,5+i*1.56,-448.55,3.62,.04,.3,'steel')
     }
-    L(x+s*12.14,7.47,-448.32,2.86,2.41,'G','green')
     B(x+s*6.31,1.18,-465,.13,.74,30,'gold')
     B(x+s*6.29,.66,-465,.13,.23,30,'black')
     B(x+s*6.18,.22,-465,.47,.44,30,'cement')
@@ -68,7 +67,6 @@ function tunnel({B,C,L,S,scan,tree,bush}) {
   for(let i=0;i<6;i++)roll(-451.2-5.4*i,.334,5.99,.33,i%2?'cement':'steel',19)
   S(x,0,-479.62,12.6,9.33,.46,'steel')
   for(let i=0;i<34;i++)B(x,.17+i*.254,-479.29,12.19,.237,.25,i%7?'teal':'black')
-  L(x,3.83,-479.11,8.15,1.17,'北 岭   /   换 乘 区','blue')
   for(let j=0;j<3;j++){
     const a=x+(j-1)*3.05
     C(a,8.04,-462,.82,4.78,'steel','z')
@@ -78,7 +76,6 @@ function tunnel({B,C,L,S,scan,tree,bush}) {
       B(a+.41*Math.sin(k*pi/3),8.04+.41*Math.cos(k*pi/3),-459.46,.24,.55,.096,'teal',0,0,-k*pi/3-.34)
   }
   B(x,10.99,-449.72,22.44,1.68,1.04,'teal')
-  L(x,11.01,-449.16,16.92,1.44,'北 岭 隧 道     /     NORTH    RANGE','teal')
   B(x,12.06,-449.76,22.27,.29,1.57,'cream')
   B(x,6.94,-449.55,7.94,1.49,.89,'black')
   for(const d of [-1,1]){
@@ -100,7 +97,7 @@ function tunnel({B,C,L,S,scan,tree,bush}) {
     tree?.(a,22+Math.cos(j)*1.4,-470+3*Math.sin(j*3),6+j%4,.79)
   }
 }
-function quarry({B,C,L,S,scan,bush}){
+function quarry({B,C,S,scan,bush}){
   const x=-490,z=-209
   for(const s of [-1,1]){
     const v=z+s*6.89
@@ -125,14 +122,12 @@ function quarry({B,C,L,S,scan,bush}){
   }
   B(x-3.32,7.59,z,24.57,.24,16.94,'rust')
   B(-481.03,7.21,z,.47,1.31,16.92,'gold')
-  L(-480.72,7.19,z,12.79,1.01,'F     /     采 石 公 路     01','rust',pi/2)
   B(-483.89,5.47,z,1.17,1.47,8.85,'black')
   for(const s of [-1,1])B(-483.88,6.31,z+s*3.51,.18,1.56,.14,'steel')
   S(-494.14,0,-218.48,8.7,3.54,4.15,'slab')
   B(-494.14,2.31,-218.48,8.81,1.46,4.31,'glass')
   B(-494.14,3.64,-218.48,9.91,.22,5.4,'teal')
   for(let i=-2;i<=2;i++)B(-494.14+i*1.86,2.32,-216.24,.104,1.54,.132,'cream')
-  L(-494.14,1.08,-216.31,6,.63,'车辆称重   /   SCALE','rust')
   for(const s of [-1,1]){
     const a=-516.3,b=z+11.23*s
     S(a,-.6,b,12.23,10.1,8.16,'cement')
@@ -162,9 +157,8 @@ function quarry({B,C,L,S,scan,bush}){
   function sweep(j){return j%2?5.32:-5.32}
   S(-527,0,z,.39,7.4,11.26,'teal')
   for(let i=0;i<15;i++)B(-526.7,.21+i*.48,z,.38,.32,11.32,'steel')
-  L(-526.46,4,z,6.74,1.14,'西 线    /    通 勤 车','gold',pi/2)
 }
-function scale({B,C,L,S,palm,bush}){
+function scale({B,C,S,palm,bush}){
   const x=471,z=313
   for(const s of [-1,1]){
     const u=x+s*6.8
@@ -175,7 +169,6 @@ function scale({B,C,L,S,palm,bush}){
       B(u,5.46,v-d*.82,.31,2.45,.28,'teal',0,-d*.79)
     }
     B(x,6.21,z+s*5.85,15.43,1.37,.79,'teal')
-    L(x,6.28,z+s*6.28,12.46,1.16,'H    /   南湾驿站   ·   轻装','green',s>0?0:pi)
     B(x,4.48,z+s*6.19,8.08,1.4,.52,'black')
     for(const d of [-1,1])B(x+d*3.41,5.29,z+s*6.19,.13,.86,.16,'steel')
     B(u,5.91,z,.36,.67,13.55,'teal')
@@ -194,7 +187,6 @@ function scale({B,C,L,S,palm,bush}){
       B(cx,1.77,z+j*1.53,1.72,.63,1.38,j%2?'cream':'wood')
       B(cx,1.82,z+j*1.53,1.81,.72,.16,'gold')
     }
-    L(cx-s*2.34,.85,z,6.11,.79,'随身物资    ≤   12 kg','teal',-s*pi/2)
     for(const k of [-1,1]){
       const a=cx+s*k*1.56,b=z+k*9
       S(a,-.44,b,.58,10,.58,null)

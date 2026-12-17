@@ -6,7 +6,7 @@ const pi = Math.PI,
 const height = 4.2
 
 function westCrossing(api) {
-  const { B, C, S, L, rail, stair, floor } = api
+  const { B, C, S, rail, stair, floor } = api
   const y = height
   // Split the elevated walk at the winch house so the southern stair
   // cannot see straight through to both northern stair landings.
@@ -109,8 +109,6 @@ function westCrossing(api) {
     B(x, 7.521, z, 6.377, 0.18, 6.767, 'rust')
     for (let j = -6; j <= 6; j++) B(x + j * 0.495, 7.644, z, 0.064, 0.079, 6.709, 'rust')
     B(x, 7.114, z, 2.66, 0.121, 0.251, 'light')
-    L(x, 7.002, z + 2.798, 4.37, 0.628, z < -63 ? '西  闸    /    11' : '西 岸   ·   启 闭 机 廊', 'teal')
-    L(x, 7.002, z - 2.798, 4.37, 0.628, '南岸   ·   急救中心   21', 'teal', pi)
   }
   // Service shed on the north bank. A separate column grid leaves two
   // aisles below the 2F catwalk and a tall central equipment bay.
@@ -159,19 +157,9 @@ function westCrossing(api) {
   for (const z of [-73.899, -90.661]) {
     B(-155.5, 8.352, z, 28.366, 0.931, 0.364, 'rust')
     B(-155.5, 8.172, z, 28.397, 0.137, 0.406, 'gold')
-    B(-155.5, 7.21, z, 10.422, 1.521, 0.457, 'teal')
-    L(
-      -155.5,
-      7.249,
-      z + (z < -80 ? -0.253 : 0.253),
-      10.061,
-      1.188,
-      '西 闸    /    绞 车 房     W  2',
-      'teal',
-      z < -80 ? pi : 0,
-    )
     for (const k of signs) {
-      B(-155.5 + k * 4.912, 7.844, z, 0.134, 1.512, 0.197, 'steel')
+      B(-155.5 + k * 4.912, 7.81, z, 2.62, 0.19, 0.531, 'steel')
+      B(-155.5 + k * 4.912, 7.69, z, 2.28, 0.069, 0.422, 'light')
       B(-155.5 + k * 10.182, 7.173, z + 0.1, 0.41, 0.48, 0.634, 'safety')
     }
   }
@@ -192,7 +180,6 @@ function westCrossing(api) {
     }
     for (let j = -5; j <= 5; j++) C(x, 1.431, -82.238 + 0.218 * j, 1.087, 0.097, 'bronze', 'z')
   }
-  for (const x of [-164, -145]) L(x, 3.178, -90.017, 3.912, 0.698, '↑    2F  启闭机廊', 'teal', pi)
   for (const s of signs) {
     const x = -155.5 + s * 7.09
     S(x, 4.2, -76.741, 3.312, 1.293, 1.224, 'teal')
@@ -204,7 +191,7 @@ function westCrossing(api) {
 
 // Two pedestrian spans retain the same width but have different profiles.
 function footways(api) {
-  const { B, C, L, S } = api
+  const { B, C, S } = api
   for (const side of signs) {
     const x = side * 56,
       c = side > 0 ? 'rust' : 'teal'
@@ -238,7 +225,6 @@ function footways(api) {
       }
     }
     B(x, 5.677, -53.844, 5.213, 1.068, 0.293, c)
-    L(x, 5.673, -72.304, 4.994, 0.679, side < 0 ? '泵站   /  12' : '取样站   /   E', 'teal', pi)
     for (const t of signs)
       for (let j = -4; j <= 4; j++) B(x + 1.842 * t, 0.017, -63 + j * 2.122, 0.113, 0.021, 1.016, 'safety')
   }
@@ -281,7 +267,7 @@ function planter(g, len, h, flowers = 1) {
 function fountain(api) {
   const { x, z } = waterCourt
   const g = localFrame(api, x, z)
-  const { B, C, L, S, frame } = g
+  const { B, C, S, frame } = g
   B(0, -0.042, 0, 21.22, 0.129, 18.38, 'pavers')
   for (const s of signs) {
     B(0, 0.031, 8.69 * s, 21.242, 0.018, 0.348, 'ivory')
@@ -298,7 +284,7 @@ function fountain(api) {
     C(0, h, 0, r, d, m)
   for (let i = 0; i < 11; i++) {
     const u = (i - 5) * 0.787
-    S(u, 0, 0, 0.787, 0.627, 2 * Math.sqrt(4.272 ** 2 - u * u), null)
+    S(u, 0, 0, 0.787, 0.627, 2 * Math.sqrt(4.272 ** 2 - u * u), null, 'basin')
   }
   for (let j = 0; j < 24; j++) {
     const a = ((j + 0.5) * pi) / 12
@@ -313,8 +299,6 @@ function fountain(api) {
   axis.S(0, 0.625, 0, 4.619, 0.66, 1.781, 'ivory')
   axis.B(0, 1.317, 0, 4.9, 0.149, 2.068, 'bronze')
   axis.S(0, 1.39, 0, 2.477, 0.686, 1.352, 'teal')
-  for (const s of signs)
-    axis.L(0, 1.047, 0.904 * s, 3.673, 0.424, '峡谷水电   •   1978', 'teal', s < 0 ? pi : 0)
   axis.S(0, 2.061, 0, 4.694, 5.824, 1.003, null)
   api.runner?.(x, 4.943, z)
   for (const s of signs) {
@@ -331,14 +315,13 @@ function fountain(api) {
       f.C(1.143 * t, 5.071, 0, 0.278, 0.074, 'bronze')
     }
   }
-  L(0, 0.048, -7.476, 5.29, 0.886, '01     水   位   广   场', 'teal', pi, true)
 }
 
 // A covered sampling counter, three filtration columns and a shaded
 // loading strip facing the canal. The eastern utility mast remains clear.
 function samplingStation(api) {
   const g = localFrame(api, 153, -83.5)
-  const { B, C, S, L, frame } = g
+  const { B, C, S, frame } = g
   B(0, -0.079, 0, 23.16, 0.181, 17.84, 'floor')
   for (const s of signs) {
     B(10.882 * s, 0.022, 0, 0.173, 0.024, 17.49, 'safety')
@@ -362,7 +345,6 @@ function samplingStation(api) {
     for (const x of [-9, -2.71, 3.989]) B(x, 5.872, s * 3.276, 0.231, 0.332, 7.104, 'steel', 0, theta * s)
     B(-2.5, 5.96, 3.351 * s, 11.799, 0.131, 0.138, 'light')
     B(-2.5, 4.287, 5.673 * s, 6.886, 1.209, 0.261, 'teal')
-    L(-2.5, 4.228, 5.819 * s, 6.493, 0.928, '东 闸   /   取 样 站    E', 'blue', s < 0 ? pi : 0)
   }
   B(-2.556, 7.299, 0, 15.787, 0.176, 0.712, 'safety')
   for (const x of [-9.007, 4.186]) {
@@ -383,8 +365,6 @@ function samplingStation(api) {
     C(x + 1.628, 6.313, z, 0.181, 1.835, 'steel')
     C(x + 0.813, 7.236, z, 0.191, 1.976, 'gold', 'x')
     C(x, 6.841, z, 0.181, 0.913, 'steel')
-    B(x, 3.402, z - 1.51, 1.693, 1.051, 0.211, 'teal')
-    L(x, 3.407, z - 1.637, 1.537, 0.826, 'E / 0' + (z / 5 + 2), 'teal', pi)
   }
   for (let j = 0; j < 2; j++) {
     const z = -2.5 + 5 * j
@@ -422,7 +402,7 @@ function samplingStation(api) {
 }
 function landscapedWalk(api) {
   const f = (x, z, a = 0) => localFrame(api, x, z, a)
-  const { B, S, C, L } = api
+  const { B, S, C } = api
   // Groups of different lengths leave the bridge mouths legible.
   for (const [x, z, angle, n, h, i] of [
     [-132.96, -88.202, 0.153, 7.712, 6.123, 3],
@@ -463,12 +443,6 @@ function landscapedWalk(api) {
     for (let j = 0; j < 4; j++) {
       g.B(-3.206 + j * 1.134, 1.459, -1.302, 1.042, 0.52, 0.797, j % 2 ? 'sage' : 'wood')
       g.B(-3.206 + j * 1.134, 1.807, -1.301, 1.069, 0.163, 0.884, 'wood')
-    }
-    const text = kind === 2 ? '西  岸   /   泵  站' : kind ? '水  质   /   回  收' : '总  署   /   邮  务'
-    for (const t of signs) {
-      g.B(0, 3.474, t * 3.093, 4.592, 0.579, 0.163, 'teal')
-      g.L(0, 3.471, 3.189 * t, 4.397, 0.497, text, 'teal', t < 0 ? pi : 0)
-      g.B(t * 1.926, 3.802, t * 3.097, 0.048, 0.524, 0.05, 'steel')
     }
   }
 }

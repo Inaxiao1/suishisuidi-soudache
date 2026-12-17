@@ -241,6 +241,8 @@ export function openProfiles(path, { trading = false, now = Date.now } = {}) {
   }
   return Object.freeze({
     acquire,
+    // Training uses a detached profile without retaining a write lease.
+    practiceCopy: (account) => checkout(account, null).profile,
     commit,
     commitAll,
     visit,

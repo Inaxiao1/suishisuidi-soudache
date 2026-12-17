@@ -1,3 +1,4 @@
+import { attachGateway } from '../server/gateway.js'
 import http from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { resolve, extname, sep } from 'node:path'
@@ -40,6 +41,29 @@ export function serveGame(port = 0) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const server = serveGame(Number(process.env.PORT || 5173))
-  server.on('listening', () => console.log('http://127.0.0.1:' + server.address().port))
+  await import('./build.mjs')
+  await import('../output/online/app.mjs')
+}
+
+// For deterministic browser tests only. Supply the seat response for a seeded
+// room without adding a second connection path to the browser client.
+export function fixtureRoom(web, room, tickets, nextRoom) {
+  const host = attachGateway(room, tickets, { persistent: false, nextRoom })
+  const origin = 'http://127.0.0.1:' + web.address().port
+  web.on('upgrade', (req, socket, head) => {
+    const actor = req.url.slice('/play/'.length)
+    if (req.headers.origin !== origin || !req.url.startsWith('/play/')) return socket.destroy()
+    host.upgrade(req, socket, head, actor)
+  })
+  return {
+    close: host.close,
+    async enter(page, ticket) {
+      const seat = tickets.get(ticket)
+      await page.route(origin + '/api/seat', (route) =>
+        route.fulfill({ json: { seat, ticket, count: tickets.size, matchId: seat } }),
+      )
+      await page.goto(origin + '/#match=' + seat, { timeout: 60000 })
+      await page.waitForFunction(() => window.ready, null, { timeout: 65000 })
+    },
+  }
 }

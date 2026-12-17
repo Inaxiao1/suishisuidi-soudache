@@ -1,5 +1,7 @@
+import { chosenEntry, canChoose } from './entryPicker.js'
 import { bindAttachmentIndex, indexOpen } from '../fitting/attachmentIndex.js'
-import { templateData, loadTemplate } from './templateView.js'
+import { createBenchCatalog } from './benchCatalog.js'
+import { templateData, loadTemplate, previewTemplate } from './templateView.js'
 import { createFitting } from '../fitting/controller.js'
 import { bindAttributes, isAttributesOpen } from '../fitting/attributes.js'
 import { planEntries } from '../planLibrary.js'
@@ -7,21 +9,36 @@ import { makeLeader } from './leader.js'
 import { engine, loadAssets } from '../render.js'
 import { createStage } from '../stage.js'
 import { createGallery } from '../galleryStage.js'
-import { armoryPage, armoryAction, galleryKey } from '../armoryUI.js'
-import { library, newGallery } from '../armory.js'
 import { loadProfile } from '../application/profile.js'
-import { accessorySlots, compatible, itemForDesign, designOf } from '../kitCatalog.js'
+import { socket, labels, accessorySlots, compatible } from '../kitCatalog.js'
 import { lootCatalog } from '../content/loot.js'
-import { outfit, selectCopy, selectedCopies, resolveCopies } from '../kit.js'
-import { readEditor, editorGear, setChoice } from './editor.js'
-import { previewStored } from '../workshop.js'
-import { markup, catalogView, self, locked, queueTime, queueCount } from './lobbyViews.js'
+import { tryChoice } from '../fitting/data.js'
+import { outfit, selectCopy } from '../kit.js'
+import { rebaseDraft } from '../fitting/data.js'
+import { readEditor, editorGear, workshopTarget } from './editor.js'
+import { workshopTrial } from './workshopTrial.js'
+import { workshopControls } from './workshopControls.js'
+import { serviceIntent } from './services.js'
+import { bindSettings } from './controlSettings.js'
+import { preferences, saveCamera } from './preferences.js'
+import { ids as facilities, suggestions } from '../outpost.js'
+import { bulkQuote } from './lobbyStock.js'
+import { bindPacking } from './packing.js'
+import { nav, markup, self, locked, queueTime, queueCount } from './lobbyViews.js'
 import { lobbyStage } from './lobbyStage.js'
 import { bindPreload } from './preload.js'
 import { request } from './api.js'
 import { purchaseIds } from '../application/procurement.js'
 import {
-  acceptMarket, marketAction, marketInput, queryMarket, settlementNotice, startMarket, tradeMessage, walletOnly,
+  acceptMarket,
+  chooseCatalogueItem,
+  marketAction,
+  marketInput,
+  queryMarket,
+  settlementNotice,
+  startMarket,
+  tradeMessage,
+  walletOnly,
 } from './market.js'
 
 function invitation() {
@@ -53,28 +70,37 @@ export async function startLobby({ canvas, info, sound }) {
   const root = document.getElementById('ops')
   const loading = document.getElementById('loading')
   root.className = 'sw-lobby'
+  let render
+  const dismissSettings = bindSettings(root, { info, sound, changed: (prefs) => render?.setQuality(prefs.quality) })
   bindAttributes(root)
   bindAttachmentIndex(root)
   // A deep link can request a preview. It never confirms a purchase or
   // bypasses account selection, and the live room always takes priority.
+  let requestedStash = location.hash === '#stash'
   let requestedKit = location.hash.match(/^#kit(?:=([1-5]))?$/)
   const model = {
     data: { user: null, room: null, profile: null },
     view: 'home',
     key: '',
-    login: !!requestedKit,
+    login: !!requestedKit || requestedStash,
     draft: null,
+    trail: [],
+    facility: null,
+    get previous() {
+      return this.trail.at(-1) ?? 'home'
+    },
     index: 0,
     confirm: '',
     joinCode: invitation(),
-    options: { capacity: 4, spread: true, patrols: true },
+    options: { capacity: 4, spread: true, patrols: true, entry: null },
     unsecured: !window.isSecureContext,
     get locked() {
       return locked(this.data)
     },
   }
+  bindPacking(root, model, { update, info })
   const guest = loadProfile().profile
-  const display = { raid: { profile: guest }, page: 'stash', squad: null, catalogOnly: true }
+  const display = { raid: { profile: guest }, page: 'stash', squad: null }
   let stage,
     timer,
     polling,
@@ -87,7 +113,21 @@ export async function startLobby({ canvas, info, sound }) {
   // Other sessions of the same account can explicitly choose to reconnect.
   let armedRoom = ''
   const input = (key) => root.querySelector('[name="' + key + '"]')
+  const bench = createBenchCatalog(root, model, display, {
+    busy: () => busy || redirect,
+    info,
+    edit: (target, slot, preset) => {
+      if (openEditor(target, model.draft, preset) && slot) workshop.openSlot(slot)
+    },
+    equip: (row) => {
+      if (model.locked) return info('请先取消准备')
+      model.draft = tryChoice(model.data.profile, model.draft, row.k, row)
+      fitting.applyWorkshop()
+      view('kit')
+    },
+  })
   const fitting = createFitting(root, display, {
+    bench,
     profile: () => model.data.profile,
     draft: () => model.draft,
     setDraft: (plan) => {
@@ -97,15 +137,23 @@ export async function startLobby({ canvas, info, sound }) {
     busy: () => busy || redirect,
     info,
     revision: () => model.data.revision,
-    navigate: (key) => view(key === 'party' ? 'home' : key),
-    apply: (body, ticket) => update('kit', { ...body, orders: purchaseIds(ticket), revision: model.data.revision }),
+    preparing: () => model.data.room?.phase === 'lobby',
+    approved: () => {
+      view('home')
+      if (model.data.room?.phase === 'lobby' && !self(model.data)?.ready)
+        return update('ready', { ready: true, revision: model.data.revision })
+    },
+    navigate: (key) => (key === 'back' ? back() : view(key === 'party' ? 'home' : key)),
+    catalogHeader: () => nav(model),
+    apply: (body, ticket) =>
+      update('kit', { ...body, orders: purchaseIds(ticket), revision: model.data.revision }),
     save: (body) => update('template', { ...body, revision: model.data.revision }),
-    edit: (plan, slot) => {
-      model.editor = { plan: structuredClone(plan), slot: slot || 'optic', returnPlan: model.draft }
-      model.draft = plan
-      view('workshop')
+    edit: (plan, slot, target, gun) => {
+      if (openEditor(target, plan, undefined, gun) && slot) workshop.openSlot(slot)
     },
   })
+  let range
+  const workshop = workshopControls(model, { view, paint, info, update, trial: () => range?.open() })
   function status() {
     root.classList.toggle('sw-disconnected', offline)
     const message = root.querySelector('[data-server-state]')
@@ -119,22 +167,34 @@ export async function startLobby({ canvas, info, sound }) {
       root.querySelector('[data-queue-count]').textContent = queueCount(queue)
     }
   }
-  function centerSelection() {
-    const active = root.querySelector('.sw-ports button[aria-pressed=true]')
-    if (!active) return
-    const band = active.parentElement
-    if (band.scrollWidth > band.clientWidth)
-      band.scrollLeft = active.offsetLeft - (band.clientWidth - active.offsetWidth) / 2
-  }
-  window.addEventListener('resize', centerSelection)
   function paint() {
     const { profile, user, room } = model.data
     if (!profile) model.view = 'home'
+    if (model.view === 'home') {
+      model.trail.length = 0
+      model.catalog = null
+    }
+    if (model.view !== 'kit' && fitting.active())
+      fitting.hide(model.view === 'workshop' || model.view === 'bench')
+    if (model.view !== 'bench' && root.dataset.sw === 'bench') bench.hide()
+    if ((model.view === 'home' || model.view === 'stash') && profile) {
+      model.accepted = fitting.accepted()
+      model.pending = !model.accepted && fitting.pending()
+    }
     const editing = model.view === 'workshop'
-    const page = editing ? 'bench' : model.view === 'armory' ? 'armory' : 'stash'
+    if (!editing) model.report = null
+    const page = editing ? 'bench' : 'stash'
+    if (!editing) range?.close()
+    const switchingSlot = editing && display.page === 'bench' && display.bench?.detail !== model.editor.slot
     if (editing) {
       model.report = readEditor(model)
-      display.bench = { slot: 'weapon', role: false, gear: editorGear(model, model.report) }
+      display.bench = {
+        slot: 'weapon',
+        role: false,
+        gear: editorGear(model, model.report),
+        detail: model.editor.slot,
+        look: model.editor.panel === 'paint' ? model.editor.look : profile,
+      }
     }
     if (display.page !== page) {
       display.page = page
@@ -146,21 +206,18 @@ export async function startLobby({ canvas, info, sound }) {
       display.raid.profile =
         profile || (member?.gear ? { ...guest, gear: member.gear, characterId: member.characterId } : guest)
     }
+    if(model.view!=='settings'||!user||model.key)dismissSettings()
     root.dataset.sw = model.key || !user ? 'auth' : model.view
-    const squad = root.dataset.sw === 'home' && room?.mode === 'squad'
+    const squad = root.dataset.sw === 'home' && room?.mode === 'squad' && room.capacity > 1
     display.squad = squad ? room.members.filter((m) => m.id !== user.id) : null
     root.toggleAttribute('data-squad', squad)
-    root.classList.toggle('screen-armory', root.dataset.sw === 'armory')
-    if (root.dataset.sw === 'kit') {
-      fitting.paint()
+    if (root.dataset.sw === 'bench') {
+      bench.paint()
       status()
       return
     }
-    if (fitting.active()) fitting.hide()
-    if (root.dataset.sw === 'armory') {
-      if (!display.gallery) display.gallery=newGallery(profile,designOf('weapon',profile.gear?.weapon)?.id)
-      root.innerHTML=catalogView(model,armoryPage(display))
-      root.hidden=false
+    if (root.dataset.sw === 'kit') {
+      fitting.paint({ header: nav(model) })
       status()
       return
     }
@@ -170,9 +227,13 @@ export async function startLobby({ canvas, info, sound }) {
     const bands = new Map(
       [...root.querySelectorAll('[data-band]')].map((el) => [el.dataset.band, el.scrollLeft]),
     )
-    const focused = model.view === 'market' && root.contains(document.activeElement) &&
-      ['mxQuery', 'mxPrice'].includes(document.activeElement.name) ? document.activeElement : null
+    const focused =
+      root.contains(document.activeElement) &&
+      ['mxQuery', 'mxPrice', 'code'].includes(document.activeElement.name)
+        ? document.activeElement
+        : null
     root.innerHTML = markup(model)
+    root.querySelector('.sw-nav [aria-current=page]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     if (focused && !model.confirm) {
       const field = input(focused.name)
       if (field) {
@@ -181,32 +242,42 @@ export async function startLobby({ canvas, info, sound }) {
       }
     }
     if (editing) {
+      if (switchingSlot) root.querySelector('.sw-mod-view').classList.add('ws-enter')
       display.bench.viewport = root.querySelector('.sw-inspect-view')
       display.bench.leader = makeLeader(root, display.bench)
     }
     for (const band of root.querySelectorAll('[data-band]'))
       band.scrollLeft = bands.get(band.dataset.band) ?? 0
-    if (editing) centerSelection()
     if (user && !model.key) bindPreload(root.querySelector('[data-preload]'), info)
     for (const el of root.querySelectorAll('[data-scroll]'))
       el.scrollTop = offsets.get(el.dataset.scroll) || 0
+    root.querySelector('.fo-nav [aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     if (editing && !model.confirm) {
       const selected = root.querySelector('.sw-choices [aria-pressed=true]')
       if (selected) {
-        const pane = selected.parentElement
+        const pane = selected.closest('.sw-choices')
         const bounds = selected.getBoundingClientRect(),
           frame = pane.getBoundingClientRect()
         if (bounds.top < frame.top || bounds.bottom > frame.bottom)
           pane.scrollTop += bounds.top - frame.top - (frame.height - bounds.height) / 2
       }
     }
+    if (editing && model.editor.switching) {
+      for (const el of root.querySelectorAll('.sw-main > :not(.bc-discard)')) el.inert = true
+      root.querySelector('.bc-discard button').focus({ preventScroll: true })
+    }
+    if (editing && model.editor.panel === 'bill') {
+      for (const el of root.querySelectorAll('.sw-main > :not(.ws-bill)')) el.inert = true
+      root.querySelector('.ws-bill [data-lobby=editBack]').focus({ preventScroll: true })
+    }
     if (model.confirm) {
       root.querySelector('.sw-main').inert = true
-      root.querySelector('.sw-nav').inert = true
-      root.querySelector('.sw-rail').inert = true
-      root.querySelector('[data-lobby=cancel]').focus()
+      for (const node of root.querySelectorAll('.sw-nav,.sw-rail')) node.inert = true
+      const choice = root.querySelector('.ep-list [aria-pressed=true]')
+      if (choice) choice.focus()
+      else root.querySelector('[data-lobby=cancel]').focus()
     }
-    root.hidden = false
+    root.hidden = !!range?.active()
     status()
   }
   function launch() {
@@ -216,21 +287,28 @@ export async function startLobby({ canvas, info, sound }) {
     clearTimeout(timer)
     location.replace('/?play#match=' + encodeURIComponent(id))
   }
-  const showSupplies = () => model.view === 'kit' || model.view === 'workshop'
-  function accept(next, force = false, preserveDraft = false) {
+  const showSupplies = () => ['kit', 'bench', 'workshop'].includes(model.view)
+  function accept(next, force = false, preserveDraft = false, rebased = null) {
     const old = model.data
     const { key, settlement, ...data } = next
     const paid = !force && walletOnly(old, data)
+    if (preserveDraft || paid) fitting.walletChanged(data.revision)
     if (paid) {
-      fitting.walletChanged(data.revision)
       if (model.confirm === 'trade') {
         model.confirm = ''
         model.market.ticket = null
       }
     }
     if (data.user?.id !== old.user?.id) {
-      display.gallery=null
-      model.market=null
+      fitting.forget()
+      model.options.entry = null
+      model.joinCode = invitation()
+      model.partyOpen = !!model.joinCode
+      model.customOpen = false
+      model.filter = ''
+      display.gallery = null
+      model.market = null
+      model.facility = null
       model.view = 'home'
       model.key = ''
     }
@@ -238,6 +316,7 @@ export async function startLobby({ canvas, info, sound }) {
     if (data.room && !old.room) {
       model.view = 'home'
       model.joinCode = ''
+      model.partyOpen = model.customOpen = false
       if (location.hash) history.replaceState(null, '', location.pathname)
     }
     if (
@@ -245,19 +324,40 @@ export async function startLobby({ canvas, info, sound }) {
       data.user?.id !== old.user?.id ||
       !model.draft
     ) {
-      if (model.view === 'workshop') model.view = model.editor?.parent ? 'stash' : 'kit'
+      const resumePicker =
+        model.view === 'workshop' &&
+        (model.editor?.returnView === 'kit' ||
+          (model.editor?.returnView === 'bench' && model.previous === 'kit'))
+      if (model.view === 'workshop') model.view = model.editor?.returnView ?? 'home'
       model.editor = null
-      model.draft = data.profile ? outfit(data.profile) : null
-      fitting.reset()
+      model.draft = rebased ?? (data.profile ? outfit(data.profile) : null)
+      fitting.reset(resumePicker)
+      if (rebased) fitting.markDirty()
+      model.drawer = ''
+      model.bulk = null
       model.index = 0
       model.confirm = ''
     }
-    if (data.room?.phase === 'playing' || (data.room?.phase === 'queued' && old.room?.phase !== 'queued'))
+    if (
+      (data.room?.phase === 'playing' && !data.room.settled) ||
+      (data.room?.phase === 'queued' && old.room?.phase !== 'queued')
+    )
       model.view = 'home'
-    if (locked(data)) model.confirm = ''
+    if (model.confirm === 'entries' && (!canChoose(data) || data.room?.code !== old.room?.code))
+      model.confirm = ''
+    if (locked(data) && model.confirm !== 'entries') {
+      model.confirm = ''
+      model.bulk = null
+    }
+    if (model.market && data.profile && model.view !== 'market' && data.revision !== old.revision && !paid)
+      acceptMarket(model.market, data, true)
     if (model.view === 'market' && data.profile) {
       acceptMarket(model.market, data, !paid && data.revision !== old.revision)
-      if (data.market?.paused && model.confirm==='trade' && model.market.ticket?.command.kind!=='cancel') {
+      if (
+        data.market?.paused &&
+        model.confirm === 'trade' &&
+        !['cancel', 'supply'].includes(model.market.ticket?.command.kind)
+      ) {
         model.confirm = ''
         model.market.ticket = null
         info('交易行维护中，已取消本次确认')
@@ -277,17 +377,25 @@ export async function startLobby({ canvas, info, sound }) {
     // Don't replace input fields on an unchanged heartbeat.
     // Keep the orbit surface, keyboard focus and scroll position while queue counters tick.
     const room = data.room?.queue ? { ...data.room, queue: null } : data.room
-    const current = JSON.stringify([data.user?.id, data.registrationRequired, data.revision, room,
+    const current = JSON.stringify([
+      data.user?.id,
+      data.registrationRequired,
+      data.revision,
+      room,
       model.view === 'market' ? model.market.signature : null,
-      showSupplies() ? data.profile?.marketOffers : null])
+      showSupplies() ? data.profile?.marketOffers : null,
+    ])
     offline = false
-    if (requestedKit && data.profile && !model.key && !data.room) {
-      const slot = Number(requestedKit[1]) - 1
+    if ((requestedKit || requestedStash) && data.profile && !model.key) {
+      const slot = Number(requestedKit?.[1]) - 1
+      const destination = requestedStash ? 'stash' : 'kit'
       requestedKit = null
-      model.view = 'kit'
-      refresh()
-      paint()
-      fitting.previewSlot(slot)
+      requestedStash = false
+      if (/^#(kit|stash)$/.test(location.hash)) history.replaceState(null, '', location.pathname)
+      if (!data.room || data.room.phase === 'lobby' || data.room.settled) {
+        view(destination)
+        if (Number.isInteger(slot)) fitting.previewSlot(slot)
+      } else paint()
     } else if (force || signature !== current) paint()
     else status()
     signature = current
@@ -295,8 +403,11 @@ export async function startLobby({ canvas, info, sound }) {
   }
   function schedule(delay) {
     clearTimeout(timer)
-    if (!redirect) timer = setTimeout(poll, refreshRequired ? 0 :
-      delay ?? (model.view === 'market' ? 1800 : model.data.room ? 1500 : 3000))
+    if (!redirect)
+      timer = setTimeout(
+        poll,
+        refreshRequired ? 0 : (delay ?? (model.view === 'market' ? 1800 : model.data.room ? 1500 : 3000)),
+      )
   }
   function refresh() {
     refreshRequired = true
@@ -345,7 +456,7 @@ export async function startLobby({ canvas, info, sound }) {
         info('档案或房间状态已变化，请重新确认')
         return
       }
-      if (['ready', 'leave', 'start', 'queue', 'dequeue'].includes(action))
+      if (['ready', 'leave', 'start', 'queue', 'dequeue', 'entry'].includes(action))
         fields.stamp = expected.room?.stamp
       const next = await request(action, fields)
       if (action === 'trade') {
@@ -353,36 +464,40 @@ export async function startLobby({ canvas, info, sound }) {
         model.confirm = ''
         model.market.ticket = null
       }
-      if ((action === 'ready' && fields.ready) || action === 'start' || action === 'queue')
+      if (
+        (action === 'ready' && fields.ready) ||
+        action === 'start' ||
+        action === 'queue' ||
+        (action === 'create' && fields.launch)
+      )
         armedRoom = next.room?.code
       if (action === 'logout') model.login = true
       const target = action === 'detach' || action === 'workshop' ? fields.parent : null
-      const draft = model.draft
-      const selection = target ? selectedCopies(expected.profile, draft) : null
-      if (action === 'template') model.confirm = ''
-      accept(next, true, action === 'template')
-      if (target && next.profile) {
-        model.index = Math.max(
-          0,
-          next.profile.layout.stash.findIndex((at) => at.uid === target),
-        )
-        // Single-item edits can shift supply indices, but never change the
-        // relative order of supplies. Remap queued moves to the same copies.
-        for (const move of draft.moves ?? [])
-          if (move.from === 'stash') {
-            const id = expected.profile.stash[move.i]
-            const ordinal = expected.profile.stash.slice(0, move.i).filter((v) => v === id).length
-            move.i = next.profile.stash.flatMap((v, i) => (v === id ? [i] : []))[ordinal]
-          }
-        if (resolveCopies(next.profile, draft, selection)) {
-          if (selection.weapon === target)
-            selectCopy(next.profile, draft, 'weapon', draft.gear.weapon, model.index)
-          model.draft = draft
-        } else message += '，占用的物品已变更，配装预览已重置'
+      const keep = action === 'template' || (action === 'inventory' && fields.kind === 'look')
+      const editedWorn = action === 'kit' && model.editor?.equipped && model.editor.gun
+      const changedStock =
+        !keep &&
+        (editedWorn || ['inventory', 'sell', 'claim', 'trade', 'workshop', 'detach'].includes(action))
+      if (action === 'template' || action === 'entry') model.confirm = ''
+      let rebased
+      if (changedStock && next.profile && next.user?.id === expected.user?.id && fitting.pending()) {
+        rebased = rebaseDraft(expected.profile, next.profile, model.draft, target)
+        if (!rebased) message = [message, '草稿物资已变动，已恢复当前配装'].filter(Boolean).join('，')
+      }
+      accept(next, true, keep, rebased)
+      if (editedWorn && model.view === 'stash') {
+        model.drawer = 'wear'
+        model.wearSlot = editedWorn
+        paint()
+      }
+      if (target && next.profile && model.view === 'stash') {
+        model.drawer = 'item'
+        model.index = next.profile.layout.stash.findIndex((at) => at.uid === target)
+        if (model.index < 0) model.drawer = ''
         if (next.profile.inbox.length > expected.profile.inbox.length) message += '，多余物品已转待收取'
         paint()
       }
-      if (showSupplies()) refresh()
+      if (model.view === 'market' || showSupplies()) refresh()
       if (message) info(message)
       return true
     } catch (error) {
@@ -396,7 +511,11 @@ export async function startLobby({ canvas, info, sound }) {
         offline = true
         status()
       }
-      if (model.confirm) {
+      if (action === 'entry' && error.status === 409) {
+        // Leave the proposed selection visible after a concurrent roster change.
+        // The state refresh below closes the picker if we lost ownership.
+        refresh()
+      } else if (model.confirm) {
         model.confirm = ''
         paint()
       }
@@ -408,14 +527,57 @@ export async function startLobby({ canvas, info, sound }) {
     }
   }
 
-  function view(name, index) {
-    if (name !== 'workshop') {
-      if (model.editor?.returnPlan) model.draft = model.editor.returnPlan
-      model.editor = null
+  function openEditor(target, plan = model.draft, preset, gun) {
+    const q = model.data.profile
+    const editor = workshopTarget(q, target, plan, gun)
+    if (!editor) return info('该物品已锁定或无法编辑')
+    if (preset && !previewTemplate(q, editor, readEditor({ editor, data: model.data, draft: plan }), preset))
+      return info('方案无法预览，请检查库存与交易行供给')
+    model.editor = { ...editor, returnView: model.view, origin: model.drawer }
+    view('workshop')
+    return true
+  }
+  function view(name, index, route = 'child') {
+    const old = model.view
+    const returning = route === 'resume' || route === 'back'
+    const editor = model.editor
+    if (editor?.applied) fitting.applyWorkshop()
+    if (name === 'bench' && (!model.catalog || !returning))
+      model.catalog = {
+        group: 0,
+        scroll: {},
+        target: editor?.parent || (editor?.equipped ? model.data.profile.gearUids[editor.gun] : editor?.preview ? model.report.id : null),
+      }
+    if (name !== 'workshop') model.editor = null
+    if (route === 'tab') model.trail.length = 0
+    if (old === 'home' && name !== 'home') model.partyOpen = model.customOpen = false
+    if (old !== name) {
+      info('')
+      model.drawer = ''
+      model.bulk = null
+      const source = old === 'workshop' ? editor?.returnView : old
+      if (route === 'resume') {
+        if (name === 'stash') model.drawer = editor.origin
+      } else if (route === 'back') {
+        model.trail.pop()
+      } else if (route === 'child' && name !== 'workshop' && name !== source) {
+        // Explicit shortcuts push their origin even when the destination was
+        // just visited. Keep only the latest pass through a navigation loop.
+        const i = model.trail.lastIndexOf(name)
+        if (i >= 0) model.trail.length = i
+        if (source && source !== 'home') model.trail.push(source)
+      }
     }
-    if (name !== model.view) info('')
+    if (name === 'base') model.facility ??= model.data.profile?.goal || facilities[0]
     if (name === 'market') {
-      model.market = startMarket(model.data.profile, index)
+      if (!model.market || route === 'tab' || index !== undefined || !returning) {
+        const item = typeof index === 'string' ? index : null
+        model.market = startMarket(model.data.profile, item ? undefined : index)
+        if (item) {
+          chooseCatalogueItem(model.market, item)
+          model.market.search = lootCatalog.byId[item].name
+        }
+      }
       refresh()
     }
     model.view = name
@@ -440,21 +602,80 @@ export async function startLobby({ canvas, info, sound }) {
     if (
       model.confirm &&
       !(
+        model.confirm === 'entries' ? ['entryPick', 'confirm', 'cancel'] :
         model.confirm === 'library' ? ['bookLoad', 'bookSlot', 'bookSave', 'cancel'] : ['confirm', 'cancel']
       ).includes(id)
     )
       return
     if (['gesture', 'recenter', 'loFlip'].includes(id)) return stage?.action(id)
-    if (id==='armory' && !profile) return
+    if (id === 'back') return back()
+    if (id === 'inbox') {
+      view('stash')
+      model.drawer = 'mail'
+      return paint()
+    }
     if (id === 'consign') return view('market', model.index)
-    if (['home', 'kit', 'stash','armory', 'market'].includes(id)) return view(id)
+    if (['home', 'kit', 'stash', 'market', 'tasks', 'base', 'settings'].includes(id))
+      return view(id, undefined, button.closest('.sw-nav nav') ? 'tab' : 'child')
     if (['showLogin', 'showRegister'].includes(id)) {
       model.login = id === 'showLogin'
       paint()
       return
     }
-    if (model.editor && id !== 'editSave') model.editor.paying = false
+    if (model.editor && id.startsWith('edit')) return workshop.action(id, button)
     switch (id) {
+      case 'facility':
+        if (model.view !== 'base' || !facilities.includes(button.dataset.key)) return
+        model.facility = button.dataset.key
+        paint()
+        root.querySelector('.fo-nav [aria-pressed=true]')?.focus({ preventScroll: true })
+        return
+      case 'findMaterial':
+        if (model.view !== 'base' || !Object.hasOwn(lootCatalog.byId, button.dataset.key)) return
+        return view('market', button.dataset.key)
+      case 'service':
+        model.intent = serviceIntent(model, button)
+        if (['track', 'exhibit'].includes(model.intent.payload.kind))
+          return update('inventory', model.intent.payload)
+        model.confirm = 'service'
+        return paint()
+      case 'lock':
+        return update('inventory', {
+          kind: 'lock',
+          index: model.index,
+          locked: !profile.layout.stash[model.index].locked,
+          revision,
+        })
+      case 'actor': {
+        const origin = model.view
+        view('kit')
+        return fitting.previewOperator(origin === 'kit' ? '' : origin)
+      }
+      case 'bench':
+        return view('bench')
+      case 'wear':
+        if (model.bulk) return info('请先退出批量出售')
+        model.wearSlot = button.dataset.slot
+        model.drawer = 'wear'
+        return paint()
+      case 'chooseWear':
+        view('kit')
+        return fitting.previewWear(model.wearSlot, 'stash')
+      case 'stow':
+        return update(
+          'inventory',
+          { kind: 'stow', slot: model.wearSlot, uid: profile.gearUids[model.wearSlot], revision },
+          '装备已收回仓库',
+        )
+      case 'equipSecondary':
+      case 'equip': {
+        const slot = id === 'equipSecondary' ? 'secondary' : lootCatalog.byId[profile.stash[model.index]].slot
+        return update(
+          'inventory',
+          { kind: 'equip', slot, uid: profile.layout.stash[model.index].uid, revision },
+          '已装备',
+        )
+      }
       case 'library':
       case 'bookSlot': {
         const weapon = model.editor ? editorGear(model, model.report).weapon : 0
@@ -487,52 +708,9 @@ export async function startLobby({ canvas, info, sound }) {
         }
         return update('template', row, '方案已保存')
       }
-      case 'editStats':
-        button.setAttribute('aria-expanded',button.getAttribute('aria-expanded')!=='true')
-        return
-      case 'editCompare':
-        model.editor.original = !model.editor.original
-        paint()
-        return
       case 'workshop': {
-        const parent = profile.layout.stash[model.index]?.uid
-        if (!previewStored(profile, parent, {})) return info('无法编辑该物品')
-        model.editor = { parent, slot: 'optic', changes: {} }
-        return view('workshop')
+        return openEditor(model.drawer === 'wear' ? profile.gearUids[model.wearSlot] : profile.layout.stash[model.index]?.uid)
       }
-      case 'editSlot':
-        model.editor.slot = button.dataset.part
-        paint()
-        return
-      case 'editCopy': {
-        if (!setChoice(model, button.dataset.uid)) return info('该选项无法使用')
-        paint()
-        root.querySelector('.sw-choices [aria-pressed=true]')?.scrollIntoView({ block: 'nearest' })
-        return
-      }
-      case 'editReset':
-        model.editor.changes = {}
-        model.editor.original = false
-        if (!model.editor.parent) model.editor.plan = structuredClone(model.draft)
-        paint()
-        return
-      case 'editSave':
-        if (!model.editor.parent) {
-          delete model.editor.returnPlan
-          model.draft = model.editor.plan
-          return view('kit')
-        }
-        if (model.report.cost && !model.editor.paying) {
-          model.editor.paying = true
-          paint()
-          return
-        }
-        return update(
-          'workshop',
-          { parent: model.editor.parent, changes: model.editor.changes, cost: model.report.cost,
-            orders: purchaseIds(model.report), revision },
-          '组合已存回原仓位',
-        )
       case 'reveal': {
         const field = input('personal')
         const hidden = field.type === 'password'
@@ -549,15 +727,30 @@ export async function startLobby({ canvas, info, sound }) {
         return
       case 'logout':
         return update('logout')
+      case 'entries':
+        if (!canChoose(data)) return
+        model.entryDraft = chosenEntry(model) ?? -1
+        model.confirm = 'entries'
+        return paint()
+      case 'entryPick':
+        if (model.confirm !== 'entries') return
+        model.entryDraft = index
+        return paint()
       case 'create':
         return update('create', { ...model.options })
       case 'squad':
-        return update('create', { mode: 'squad', capacity: Number(button.dataset.size) })
+        return update('create', { mode: 'squad', entry: model.options.entry, capacity: Number(button.dataset.size) })
       case 'ready':
-        return update('ready', { ready: !self(data)?.ready })
-      case 'leave':
+        if (!self(data)?.ready && !fitting.accepted()) return view('kit')
+        return update('ready', { ready: !self(data)?.ready, revision })
       case 'start':
       case 'queue':
+        if (!room) {
+          if (!fitting.accepted()) return view('kit')
+          return update('create', { mode: 'squad', entry: model.options.entry, capacity: 1, revision, launch: id })
+        }
+        return update(id)
+      case 'leave':
       case 'dequeue':
         return update(id)
       case 'return':
@@ -570,18 +763,52 @@ export async function startLobby({ canvas, info, sound }) {
         window.prompt('复制邀请链接，或让玩家输入房间码', url)
         return
       }
+      case 'mail':
+      case 'dismiss':
+        model.drawer = id === 'mail' ? 'mail' : ''
+        return paint()
+      case 'bulk':
+        if (model.locked) return
+        model.drawer = ''
+        model.bulk = model.bulk ? null : new Set()
+        return paint()
+      case 'extras':
+        model.bulk = new Set(suggestions(profile, model.filter, ''))
+        return paint()
+      case 'bulkSell':
+        if (!model.bulk?.size || model.locked) return
+        info('')
+        model.confirm = 'bulkSell'
+        return paint()
+      case 'filter':
+        model.bulk?.clear()
+        model.filter = button.dataset.mode
+        model.drawer = ''
+        return paint()
+      case 'sort':
+        return update('inventory', { kind: 'sort', revision }, '已整理仓库')
       case 'inspect':
+        if (model.bulk) {
+          if (model.bulk.has(index)) model.bulk.delete(index)
+          else model.bulk.add(index)
+          return paint()
+        }
+        model.drawer = 'item'
         model.index = index
         paint()
         return
       case 'plan': {
         const item = lootCatalog.byId[profile.stash[model.index]]
         if (!item?.slot || profile.layout.stash[model.index].locked) return
-        if (!model.draft.gear.weapon && accessorySlots.includes(item.slot))
-          return info('请先在配装台选择主武器')
-        if (accessorySlots.includes(item.slot) && !compatible(model.draft.gear.weapon, item.slot, item.tier))
-          return info('当前型号不支持此配件，请先更换主装备')
-        selectCopy(profile, model.draft, item.slot, item.tier, model.index)
+        const gun = button.dataset.gun === 'secondary' ? 'secondary' : 'weapon'
+        const mod = accessorySlots.includes(item.slot)
+        if (mod && !model.draft.gear[gun]) return info('请先在配装中选择' + labels[gun])
+        if (mod && !compatible(model.draft.gear[gun], item.slot, item.tier))
+          return info('当前型号不支持此配件')
+        const key = item.slot === 'weapon' ? gun : mod ? socket(gun, item.slot) : item.slot
+        if (Object.entries(model.draft.pick ?? {}).some(([k,i]) => k !== key && i === model.index))
+          return info('这件实物已在另一个栏位选用')
+        selectCopy(profile, model.draft, key, item.tier, model.index)
         fitting.markDirty()
         return view('kit')
       }
@@ -593,18 +820,44 @@ export async function startLobby({ canvas, info, sound }) {
         return update('claim', { index, revision }, '物资已入库')
       case 'sell':
       case 'cancel':
+        info('')
         model.confirm = id === 'cancel' ? '' : id
         paint()
         return
       case 'confirm':
-        if (model.confirm === 'trade') return update('trade', model.market.ticket.command)
-        if (model.confirm === 'sell') return update('sell', { index: model.index, revision }, '物资已回收')
+        if (model.confirm === 'entries') {
+          if (!canChoose(data)) return back()
+          const entry = model.entryDraft === -1 ? null : model.entryDraft
+          if (room) return update('entry', { entry })
+          model.confirm = ''
+          model.options.entry = entry
+          return paint()
+        }
+        if (model.confirm === 'bulkSell' || model.confirm === 'sell')
+          return update('inventory', bulkQuote(model), '物资已出售')
+        if (model.confirm === 'service') return update('inventory', model.intent.payload, model.intent.message || '操作完成')
+        if (model.confirm === 'trade') {
+          const { command } = model.market.ticket
+          if (command.kind === 'supply')
+            return update('inventory', command, '系统补给 × ' + command.quantity + ' 已入库')
+          return update('trade', command)
+        }
         return
     }
   }
   root.addEventListener('input', (e) => {
     const t = e.target
     if (fitting.active()) return
+    if (t.dataset.camera && model.editor?.panel === 'tune') {
+      try {
+        saveCamera(display.bench.gear.weapon, t.dataset.camera, t.valueAsNumber)
+        t.nextElementSibling.textContent = t.value
+      } catch {
+        info('本机无法保存视角设置')
+        paint()
+      }
+      return
+    }
     if (model.view === 'market' && !e.isComposing) return marketInput(model.market, t, paint)
     if (t.name === 'bookName' && model.book) {
       model.book.name = t.value
@@ -617,75 +870,78 @@ export async function startLobby({ canvas, info, sound }) {
   root.addEventListener('compositionend', (e) => {
     if (model.view === 'market') marketInput(model.market, e.target, paint)
   })
+  root.addEventListener(
+    'toggle',
+    (event) => {
+      const panel = event.target
+      if (!panel.isConnected) return
+      if (panel.matches('.sw-custom')) model.customOpen = panel.open
+      if (panel.matches('.sw-party')) {
+        model.partyOpen = panel.open
+        if (!panel.open) panel.querySelector('.sw-custom').open = false
+      }
+    },
+    true,
+  )
   root.addEventListener('submit', (e) => {
     e.preventDefault()
     sendForm(e.target)
   })
   root.addEventListener('pointerdown', () => {
     if (sound.pcm) {
-      if (!sound.ctx) sound.start(model.data.profile?.settings.volume ?? 0.35)
+      if (!sound.ctx) sound.start(preferences().volume)
       sound.play(840, 440, 0.043, 0.022)
     }
   })
-  function browse(key) {
-    if (!key || busy || redirect || model.view!=='armory' || !model.data.profile) return
-    if (key==='back') return view('home')
-    if (key==='arFit') {
-      const item=itemForDesign(library[display.gallery.id])
-      if (!item) return
-      view('kit')
-      fitting.previewItem(item.k,item.t)
+  root.addEventListener('click', (e) => {
+    const bc = e.target.closest('[data-bc]')
+    if (bc && model.view === 'bench') {
+      if (!busy && !redirect) bench.action(bc).catch((err) => info(err.message))
       return
     }
-    const [action,arg]=key.split('-')
-    armoryAction(display,action,arg,{repaint:paint,info})
-  }
-  root.addEventListener('click', (e) => {
     const marketButton = e.target.closest('[data-mx]')
     if (marketButton && model.view === 'market') {
       if (!busy && !redirect && !model.confirm)
         marketAction(model, marketButton, { paint, refresh, info, update })
       return
     }
-    const catalogButton=e.target.closest('.arsenal [data-action]')
-    if (catalogButton) return browse(catalogButton.dataset.action)
     const button = e.target.closest('[data-lobby]')
     if (!button || button.form) return
     act(button).catch((e) => info(e.message))
   })
+  function back() {
+    if (model.view === 'bench' && bench.back()) return
+    if (!model.confirm && model.view === 'workshop') return workshop.back()
+    if (model.confirm || model.drawer || model.bulk) {
+      if (model.confirm) model.confirm = ''
+      else if (model.bulk) model.bulk = null
+      else model.drawer = ''
+      return paint()
+    }
+    if (model.view !== 'home') return view(model.previous, undefined, 'back')
+    const panel = root.querySelector('.sw-custom[open]') || root.querySelector('.sw-party[open]')
+    if (panel) {
+      panel.open = false
+      panel.querySelector('summary').focus({ preventScroll: true })
+    }
+  }
   window.addEventListener('keydown', (e) => {
-    if (indexOpen() || isAttributesOpen()) return
-    if (model.view==='armory' && !e.metaKey && !e.altKey && !e.ctrlKey) {
-      const key=galleryKey(display,e.code)
-      if (key) {
-        e.preventDefault()
-        if (!e.repeat||e.code.startsWith('Arrow')) browse(key)
-        return
-      }
-    }
-    if (e.key === 'Escape' && !busy) {
-      const statsButton = root.querySelector('[data-lobby="editStats"][aria-expanded=true]')
-      if(statsButton && statsButton.offsetWidth) {
-        statsButton.setAttribute('aria-expanded','false')
-        statsButton.focus({preventScroll:true})
-        return
-      }
-      if (model.confirm) {
-        model.confirm = ''
-        paint()
-      } else if (model.view !== 'home')
-        view(model.view === 'workshop' ? (model.editor.parent ? 'stash' : 'kit') : 'home')
-    }
+    if (document.querySelector('dialog[open]') || range?.active() || indexOpen() || isAttributesOpen() || e.repeat || e.isComposing || busy) return
+    if (model.view === 'bench') bench.key(e)
+    if (e.key === 'Escape' && !e.defaultPrevented) back()
   })
   window.addEventListener('hashchange', () => {
     requestedKit = location.hash.match(/^#kit(?:=([1-5]))?$/)
-    if (requestedKit && !model.data.room && !busy && model.view === 'home') {
+    requestedStash = location.hash === '#stash'
+    if ((requestedKit || requestedStash) && !model.data.room && !busy && model.view === 'home') {
       if (!model.data.user) model.login = true
       return accept({ ...model.data }, true)
     }
     const target = invitation()
     if (target && !model.data.room) {
       model.joinCode = target
+      model.partyOpen = true
+      model.customOpen = false
       view('home')
     }
   })
@@ -721,13 +977,17 @@ export async function startLobby({ canvas, info, sound }) {
       sound.preload().catch(() => {}),
     ])
     if (redirect) return
-    const render = engine(canvas)
-    stage = createStage(render, display, lobbyStage)
+    render = engine(canvas, preferences().quality)
+    range = workshopTrial({ model, root, render, canvas, info, sound })
+    stage = createStage(render, display, { createLineup: lobbyStage })
     stage.pageChanged()
     let catalog
     const draw = (dt) => {
-      if (display.page === 'armory') {
-        catalog ??= createGallery(render,display)
+      if (range.active()) return range.draw(dt)
+      // Both screens cover the full canvas. Keep the rig loaded for instant return.
+      if (model.view === 'base' || model.view === 'market') return
+      if (display.gallery) {
+        catalog ??= createGallery(render, display)
         catalog.draw(dt)
       } else stage.draw(dt)
     }
@@ -736,7 +996,7 @@ export async function startLobby({ canvas, info, sound }) {
     let last = performance.now()
     function frame(now) {
       if (redirect) return
-      if (!document.hidden && now - last >= 1000 / 40) {
+      if (!document.hidden && (range.active() || now - last >= 1000 / (render.lowQuality ? 24 : 40))) {
         draw(Math.min(0.1, (now - last) / 1000))
         last = now
       }

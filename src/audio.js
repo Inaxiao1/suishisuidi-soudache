@@ -1,3 +1,4 @@
+import { heldDesign, shotIds, shotSource } from './weaponPerformance.js'
 import { contactResonance } from './reload.js'
 import { sourcePan } from './acoustics.js'
 import { waterCourt } from './canalDistrict.js'
@@ -89,9 +90,14 @@ function textile(c) {
 }
 export class Mixer {
   async preload() {
-    const res = await fetch(globalThis.spillwayAssets?.['contacts.bin'] || 'assets/contacts.bin')
-    if (!res.ok) throw Error('无法载入动作音效')
-    this.pcm = new Int16Array(await res.arrayBuffer())
+    const bank = async (name) => {
+      const res = await fetch(globalThis.spillwayAssets?.[name] || 'assets/' + name)
+      if (!res.ok) throw Error('无法载入动作音效')
+      return new Int16Array(await res.arrayBuffer())
+    }
+    const [pcm, handling] = await Promise.all([bank('contacts.bin'), bank('handling.bin')])
+    this.pcm = pcm
+    this.handling = handling
   }
   start(volume) {
     if (this.ctx) {
@@ -108,6 +114,19 @@ export class Mixer {
       contactResonance(dst, b.sampleRate, i)
       return b
     })
+    // Short, gated one-shots from the supplied footage. Keep their
+    // original pitch and mix the existing room response underneath.
+    this.shots = new Map()
+    let offset = 0
+    const read = (length) => {
+      const sample = c.createBuffer(1, length, 32000)
+      const dst = sample.getChannelData(0)
+      for (let j = 0; j < length; j++) dst[j] = this.handling[offset++] / 32768
+      return sample
+    }
+    for (const id of shotIds) this.shots.set(id, read(9600))
+    if ((this.handling.length - offset) % 5760) throw Error('武器动作音轨长度有误')
+    while (offset < this.handling.length) this.contacts.push(read(5760))
     this.fabric = textile(c)
     this.master = c.createGain()
     const limiter = (this.output = c.createDynamicsCompressor())
@@ -307,27 +326,38 @@ export class Mixer {
     this.nextShot = 0
     this.previousEta=undefined
   }
-  fire(indoors, burst,gear,active=false) {
+  fire(indoors, burst,gear,active=false,slot=0) {
     const c = this.ctx
     if (!c) return
     const src = c.createBufferSource()
-    src.buffer = this.clips[Number(indoors)][burst % 3]
+    const room = this.clips[Number(indoors)][burst % 3]
+    const recording = this.shots.get(shotSource(heldDesign(gear, slot)))
+    src.buffer = recording || room
     const at =
       burst === 1 ? c.currentTime : Math.min(c.currentTime + 0.014, Math.max(this.nextShot || 0, c.currentTime))
-    this.nextShot = at + cadence(gear,active)
+    this.nextShot = at + cadence(gear,active,slot)
     src.playbackRate.value = 0.981 + Math.random() * 0.038
-    // Two quieter game mixes, based on the game's synthetic sample bank.
-    const soft=gear?.muzzle===1 || gear?.muzzle===2
+    const bus = c.createGain()
+    bus.gain.value = recording ? .82 : 1
+    src.connect(bus)
+    if (recording) {
+      const tail = c.createBufferSource(), level = c.createGain()
+      tail.buffer = room
+      level.gain.value = indoors ? .25 : .16
+      tail.connect(level).connect(bus)
+      tail.start(at)
+    }
+    const muzzle = slot === 3 ? gear?.['secondary.muzzle'] : slot === 0 ? gear?.muzzle : 0
+    const soft = muzzle === 1 || muzzle === 2
     if(soft){
       const filter=c.createBiquadFilter(),gain=c.createGain()
       filter.type='lowpass'
-      filter.frequency.value=gear.muzzle===1?1750:3350
+      filter.frequency.value=muzzle===1?1750:3350
       filter.Q.value=.52
-      gain.gain.setValueAtTime(gear.muzzle===1?.5:.74,at)
-      gain.gain.exponentialRampToValueAtTime(.001,at+(gear.muzzle===1?.22:.31))
-      src.connect(filter).connect(gain).connect(this.master)
-      src.onended=()=>{src.disconnect();filter.disconnect();gain.disconnect()}
-    }else src.connect(this.master)
+      gain.gain.setValueAtTime(muzzle===1?.5:.74,at)
+      gain.gain.exponentialRampToValueAtTime(.001,at+(muzzle===1?.22:.31))
+      bus.connect(filter).connect(gain).connect(this.master)
+    }else bus.connect(this.master)
     src.start(at)
     this.play(8200, 1500, 0.052, soft?.064:.17, 0.014, 0.32, true)
     if (burst % 3 === 1) this.play(2460, 1800, 0.091, soft?.01:.026, 0.256, 0.74)

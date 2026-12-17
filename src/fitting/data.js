@@ -1,27 +1,99 @@
-import { available, appearanceOf, encodeKit, previewKit, selectCopy } from '../kit.js'
-import { personal, mass, worth, items, canPack, room, fits, slots } from '../cargo.js'
-import { accessorySlots, kitValue, kitSlots, gearId, labels, levels, partName } from '../kitCatalog.js'
+import { carriedTotals } from '../packingRoom.js'
+import {
+  available,
+  appearanceOf,
+  encodeKit,
+  previewKit,
+  selectCopy,
+  selectedCopies,
+  resolveCopies,
+} from '../kit.js'
+import { metadata, personal, items, canPack, room, fits, slots } from '../cargo.js'
+import {
+  gunSlots,
+  socket,
+  baseSlot,
+  parentGun,
+  accessorySlots,
+  gearId,
+  labels,
+  levels,
+  partName,
+} from '../kitCatalog.js'
 import { planMoves, packingList } from '../packingList.js'
 import { library } from '../armory.js'
 import { gearOffer, supplyName } from '../application/procurement.js'
 import { sectionAt } from '../compartments.js'
 import { zoneNames } from '../carryPlan.js'
 
+// A warehouse operation changes array indices. Reuse the player's exact gear
+// and the same unbound/bound supplies, or ask for a new selection.
+export function rebaseDraft(previous, q, draft, edited) {
+  if (previous.runs !== q.runs) return null
+  const plan = structuredClone(draft)
+  const copies = selectedCopies(previous, plan)
+  if (!resolveCopies(q, plan, copies)) return null
+  // Carry unedited slots forward when the player changes real gear outside
+  // the draft. Never resurrect a sold item or undo a warehouse swap on submit.
+  const inherited = (k) => !copies[k] && (draft.gear[k] ?? 0) === (previous.gear[k] ?? 0)
+  for (const gun of gunSlots) {
+    if (edited && edited === copies[gun]) selectCopy(q, plan, gun, plan.gear[gun], plan.pick[gun])
+    if (!inherited(gun) || (!previous.gear[gun] && !q.gear[gun])) continue
+    const swapped = previous.gearUids[gun] !== q.gearUids[gun]
+    const keys = accessorySlots.map((k) => socket(gun, k))
+    if (swapped && keys.some((k) => !inherited(k))) return null
+    plan.gear[gun] = q.gear[gun] ?? 0
+    for (const k of keys) if (inherited(k)) plan.gear[k] = q.gear[k] ?? 0
+  }
+  for (const k of ['sidearm', 'helmet', 'vest', 'rig', 'pack']) {
+    if (!inherited(k) || previous.gearUids[k] === q.gearUids[k]) continue
+    plan.gear[k] = q.gear[k]
+    if (plan.refresh) delete plan.refresh[k]
+  }
+  for (const move of plan.moves ?? []) {
+    const { from, i } = move
+    if (from === 'shop') continue
+    const pos = previous.layout[from][i]
+    if (!pos) return null
+    const tag = JSON.stringify(metadata(pos))
+    const matches = (owner, j) =>
+      owner[from][j] === previous[from][i] && JSON.stringify(metadata(owner.layout[from][j])) === tag
+    // Identical consumables have no UID. Reject ambiguous removals,
+    // including a lock or transfer of a previously chosen copy.
+    const indices = (owner) => owner[from].flatMap((_, j) => (matches(owner, j) ? [j] : []))
+    const old = indices(previous),
+      current = indices(q)
+    if (old.length !== current.length) {
+      move.i = current.find((j) => {
+        const at = q.layout[from][j]
+        return at.zone === pos.zone && at.x === pos.x && at.y === pos.y
+      })
+    } else move.i = current[old.indexOf(i)]
+    if (move.i === undefined) return null
+  }
+  const result = previewKit(q, plan)
+  if (!result?.refs) return null
+  const before = previewKit(previous, draft)?.report.lines ?? []
+  if (result.report.lines.some((line) => line.cost && !before.some((old) => old.k === line.k && old.cost)))
+    return null
+  return plan
+}
+
 export const names = {
   ...labels,
   weapon: '主武器',
-  special: '副武器',
+  secondary: '副武器',
   sidearm: '手枪',
   melee: '近战武器',
   vest: '防弹衣',
   pack: '背包',
   rig: '胸挂',
 }
-export const equipmentOrder = ['weapon', 'special', 'sidearm', 'melee', 'helmet', 'vest', 'pack', 'rig']
-export const cosmetics = ['special', 'melee']
+export const equipmentOrder = ['weapon', 'secondary', 'sidearm', 'melee', 'helmet', 'vest', 'pack', 'rig']
+export const cosmetics = ['melee']
 export const grids = (q) => personal(q, 3 + q.levels[0])
 export const regions = (q) => Object.fromEntries(grids(q).map((d) => [d.zone, d]))
-export const num = (n) => Number(n).toLocaleString('en-US')
+export { num } from '../currency.js'
 export const clean = (s) =>
   String(s ?? '').replace(
     /[&<>"']/g,
@@ -34,14 +106,7 @@ export function metrics(q, draft) {
   if (!stage) return null
   const { report, next } = stage
   const carrier = stage.refs ? next : q
-  const weight =
-    mass(kitSlots.map((k) => gearId(k, draft.gear[k])).filter(Boolean)) +
-    mass(carrier.prepared, carrier.layout.prepared) +
-    mass(carrier.secured, carrier.layout.secured)
-  const value =
-    kitValue(draft.gear) +
-    worth(carrier.prepared, carrier.layout.prepared) +
-    worth(carrier.secured, carrier.layout.secured)
+  const { weight, value } = carriedTotals(carrier, draft.gear)
   return {
     stage,
     carrier,
@@ -60,7 +125,8 @@ export function recall(q, draft, row) {
   const pick = Object.fromEntries(
     Object.entries(draft.pick ?? {}).filter(
       ([k]) =>
-        gear[k] === draft.gear[k] && (!accessorySlots.includes(k) || gear.weapon === draft.gear.weapon),
+        gear[k] === draft.gear[k] &&
+        (!accessorySlots.includes(baseSlot(k)) || gear[parentGun(k)] === draft.gear[parentGun(k)]),
     ),
   )
   const plan = { gear: { ...gear }, orderLife: { ...orderLife }, pick }
@@ -139,11 +205,13 @@ export function choices(q, draft, slot) {
       .map((p) => ({ t: p.id, name: p.name, active: p.id === active, style: true }))
   }
   const list = []
-  for (let t = 1; t <= levels[slot]; t++) {
+  for (let t = 1; t <= levels[baseSlot(slot)]; t++) {
     const id = gearId(slot, t),
       name = partName(slot, t),
       active = t === draft.gear[slot]
-    const owned = available(q, id)
+    const owned = available(q, id).filter(
+      ({ i }) => !Object.entries(draft.pick ?? {}).some(([k, index]) => k !== slot && index === i),
+    )
     const worn = t === q.gear[slot]
     const current = draft.pick?.[slot]
     if (worn)

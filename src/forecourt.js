@@ -48,7 +48,6 @@ export function fuel(f,i){
     B(u,.094,0,1.538,.16,6.471,'slab')
     for(const k of sides)B(u+k*.712,.171,0,.154,.09,6.372,'gold')
     B(0,5.712,-.326+5.611*s,8.883,.953,.21,hue)
-    L(0,5.714,-.326+5.736*s,8.419,.755,'17   /   峡 谷 能 源',i===2?'rust':'teal',s>0?0:pi)
     dispenser(frame(u,.438),s,hue)
     B(u-1.743*s,.047,.247,.143,.028,12.745,'cream')
     B(u+1.658*s,.047,.247,.148,.028,12.745,'cream')
@@ -92,14 +91,13 @@ export function relay(f,i){
   louver(frame(-1.721,2.719),'forest')
   S(1.974,0,2.811,1.961,1.936,.81,'cream')
   B(1.989,1.46,3.221,1.848,.559,.106,'teal')
-  L(1.989,1.466,3.291,1.741,.436,'R 17  /  继电','blue')
 }
 
 export function freightDepot(api,f,i,color){
   const {S,B,C,wire,pt,frame}=f
   const tilt=i===1?.123:i===9?-.106:.189
   B(0,-.056,0,16.91,.193,16.328,'floor')
-  boxcar(frame(-.914,-6.281),color,'17   /   LY '+(260+i))
+  boxcar(frame(-.914,-6.281),color,'17   · LY '+(260+i))
   if(i!==9) {
     const [x,z]=pt(-3.614,.421)
     api.asset?.('portable_generator',x,.046,z,2.489,0)
@@ -160,5 +158,4 @@ export function lumber(f,i) {
   S(.546,0,-4.122,6.78,.681,.953,'drift')
   S(-3.371,0,4.963,3.102,.832,.967,'teak')
   B(-3.371,.914,4.963,3.29,.171,1.073,'drift')
-  L(-3.371,.558,5.469,2.51,.548,'防 火   /   禁 烟','red')
 }

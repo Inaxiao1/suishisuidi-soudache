@@ -1,9 +1,10 @@
 // Headless game actions. No command carries a target, a result or an elapsed
 // time. All actors finish moving before same-tick contacts are evaluated.
-import { advanceTrigger, pulse, sample } from '../src/action.js'
+import { advanceTrigger, pulse, sample, SWING_SECONDS } from '../src/action.js'
 import { advanceReload, reloadLength } from '../src/reload.js'
 import { wearCost } from '../src/kit.js'
-import { createTrace, advanceTrace, losses } from '../src/simulation/fieldEffects.js'
+import { sightOrigin, createTrace, advanceTrace, losses } from '../src/simulation/fieldEffects.js'
+import { advanceSwitch, startSwitch } from '../src/simulation/weaponSlots.js'
 import { STEP } from '../src/simulation/timing.js'
 
 export function initActions(p) {
@@ -53,7 +54,7 @@ export function requestAction(p, msg, tick) {
       return 'ok'
     }
     case 'reload':
-      if (p.slot || p.ammo >= p.magSize || p.reserve <= 0 || p.reload || p.heal || p.switching)
+      if (p.slot === 1 || p.ammo >= p.magSize || p.reserve <= 0 || p.reload || p.heal || p.switching)
         return 'denied'
       reload(p)
       break
@@ -62,16 +63,13 @@ export function requestAction(p, msg, tick) {
       p.heal = 1
       break
     case 'switch':
-      if (p.slot === msg.slot || p.heal || p.switching || (!msg.slot && !p.gear.weapon)) return 'denied'
-      p.switching = 1
-      p.reload = p.swing = 0
-      p.wait = 0.26
+      if (!startSwitch(p, msg.slot)) return 'denied'
       break
     case 'fire':
       if (p.reload || p.heal || p.switching || p.swing || p.request) return 'denied'
       p.yaw = msg.yaw
       p.pitch = msg.pitch
-      if (p.slot || p.ammo) {
+      if (p.slot === 1 || p.ammo) {
         // One buffered click may wait for the shared simulation cadence.
         // An input burst cannot accumulate extra future attacks.
         p.request = { yaw: msg.yaw, pitch: msg.pitch }
@@ -91,12 +89,8 @@ export function requestAction(p, msg, tick) {
 const silent = () => {}
 export function advanceActions(p) {
   p.pain = Math.max(0, (p.pain || 0) - STEP)
-  p.swing = Math.max(0, p.swing - STEP / 0.42)
-  if (p.switching) {
-    const before = p.switching
-    p.switching = Math.max(0, before - STEP / 0.34)
-    if (before > 0.5 && p.switching <= 0.5) p.slot = 1 - p.slot
-  }
+  p.swing = Math.max(0, p.swing - STEP / SWING_SECONDS)
+  advanceSwitch(p, STEP)
   if (advanceReload(p, STEP, silent)) {
     const count = Math.min(p.magSize - p.ammo, p.reserve)
     p.ammo += count
@@ -125,7 +119,7 @@ export function advanceContact(p, state, solids) {
   p.shotsFired++
   const trace = createTrace(
     p,
-    { x: p.x, y: p.y + p.height, z: p.z },
+    sightOrigin(p, solids, pose.yaw),
     pose,
     solids,
     p.shotsFired,
@@ -133,19 +127,13 @@ export function advanceContact(p, state, solids) {
   )
   state.traces.push(trace)
   p.audible = trace.stats?.sound ?? 5
-  if (p.slot) {
+  if (p.slot === 1) {
     p.swing = 1
     p.wait = 0.55
   } else {
     p.ammo--
-    pulse(p, now)
+    pulse(p, now, p.shotsFired)
     sample(p, now)
-    for (const other of state.actors.around(p, p.audible)) {
-      if (!other.bot || other.alert || other.hp <= 0) continue
-      other.alert = Math.round(3.3 / STEP)
-      other.seen = { x: p.x, y: p.y, z: p.z }
-      other.reroute = state.tick
-    }
   }
 }
 export function sweepContacts(state, active, contacts) {
@@ -160,8 +148,30 @@ export function sweepContacts(state, active, contacts) {
   state.traces = pending
 }
 
+// Measure the uninterrupted descent from its apex to the collision floor.
+// Snapping to the floor on the last tick must not add a tick of damage.
+export function resolveLanding(p, tick, previousY) {
+  if (p.traversal || p.vy > 0) {
+    p.fallStart = undefined
+    return
+  }
+  if (!p.ground) {
+    p.fallStart = Math.max(previousY, p.fallStart ?? previousY)
+    return
+  }
+  const height = (p.fallStart ?? p.y) - p.y
+  p.fallStart = undefined
+  if (height <= 3 || p.hp <= 0) return
+  const loss = Math.min(p.hp, Math.ceil((height - 3) * 12))
+  p.hp -= loss
+  p.pain = 0.45
+  p.fallTick = p.hurtTick = tick
+  p.fallLoss = loss
+  if (!p.hp) cancelInput(p)
+}
+
 export function resolveContact(
-  { from, to, precise, points = from.slot ? 75 : precise ? 56 : 36, armorPoints },
+  { from, to, precise, points = from.slot === 1 ? 75 : precise ? 56 : 36, armorPoints },
   tick,
 ) {
   if (to.hp <= 0 || (from.squadId && from.squadId === to.squadId)) return

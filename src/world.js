@@ -1,5 +1,6 @@
+import { fixTransform } from './staticScene.js'
 import { gatePanel } from './gate.js'
-import { fileCase, softContainer } from './containers.js'
+import { searchObjects } from './searchObjects.js'
 import { currentMap, exits } from './content/maps/index.js'
 import { indexTerrain } from './transit.js'
 import { expand } from './works.js'
@@ -241,7 +242,6 @@ export function createWorld(scene) {
     B(x - 5.9, 24.4, -163.0, 2.2, 1.65, 3.2, steel)
     B(x - 5.9, 25.3, -163.0, 3, 0.23, 4, cream)
     for (let v of [-1, 1]) B(x + v * 4.1, 11, -163.1, 0.48, 21, 1, cement)
-    L(x, 17.8, -163.38, 4, 1.55, 'S  ' + String(12 + i).padStart(2, '0'), '#dfdad1')
   }
   function railing(x, y, z, len, alongX = true) {
     for (let h of [0.48, 1]) B(x, y + h, z, alongX ? len : 0.055, 0.056, alongX ? 0.055 : len, safety)
@@ -301,11 +301,11 @@ export function createWorld(scene) {
       for (let y = 0; y < h; y += 24) c.fillRect(0, y, w, 1)
       c.fillStyle = '#dcffff'
       c.font = 'bold 32px monospace'
-      c.fillText('HYDRA    /    CONTROL     04', 36, 55)
+      c.fillRect(32, 42, 84, 8)
       c.font = '18px monospace'
       for (let j = 0; j < 4; j++) {
         c.fillStyle = j === 3 ? '#ffb946' : '#6cfbe4'
-        c.fillText('SYS   0' + (j + 1) + '   ' + (82 - j * 7) + '%', 32, 129 + 90 * j)
+        c.fillRect(32, 116 + 90 * j, 78 + 15 * j, 9)
         for (let i = 0; i < 48; i++)
           c.fillRect(33 + i * 11, 145 + j * 90, 7, 10 + 7 * Math.sin(i * 0.37 + j) + (i % 5))
         c.strokeStyle = c.fillStyle
@@ -347,6 +347,7 @@ export function createWorld(scene) {
         const px = x + dir * 2.87
         B(px, 2.16, face - k * 0.094, 0.084, 3.85, 0.033, strip)
         for (let i = 0; i < 4; i++) {
+          if (dir > 0 && i < 3) continue
           const pz = z + dir * (3.12 + 1.14 * i)
           B(side, 2.22, pz, 0.11, 4.21, 1.117, cladding, 0.019)
           B(side - 0.06 * k, 1.03, pz, 0.033, 0.115, 1.11, enamel)
@@ -355,7 +356,6 @@ export function createWorld(scene) {
         const py = face - 0.116 * k
         B(x + dir * 5.49, 2.28, py, 3.42, 1.83, 0.117, black, 0.04)
         plane(arch, x + dir * 5.49, 2.28, py - 0.061 * k, 3.25, 1.66, consoleFace, k < 0 ? 0 : PI)
-        L(x + dir * 3.52, 2.85, py - 0.01 * k, 0.65, 0.37, '04', '#204359', null, k < 0 ? 0 : PI)
       }
       const a = x + k * 8.27
       for (let i = 0; i < 3; i++) {
@@ -372,7 +372,7 @@ export function createWorld(scene) {
   }
 
   // Industrial halls have entrances on three sides and a darker mezzanine.
-  function hall(x, z, w, d, id, name) {
+  function hall(x, z, w, d, id) {
     const l = x - w / 2,
       r = x + w / 2,
       f = z + d / 2,
@@ -396,9 +396,28 @@ export function createWorld(scene) {
         B(center, 2.24, q, part, 0.18, 0.51, ochre)
         B(center, 0.23, q, part, 0.45, 0.53, slab)
         const split = (d - 4.7) / 2
-        obstacle(side, z + (s * (split + 4.7)) / 2, 0.48, 5, split, slab)
-        B(side, 1.1, z + (s * (split + 4.7)) / 2, 0.51, 1.91, split, trim)
-        B(side, 2.26, z + (s * (split + 4.7)) / 2, 0.53, 0.2, split, ochre)
+        const wall = z + (s * (split + 4.7)) / 2
+        if (s < 0) {
+          obstacle(side, wall, 0.48, 5, split, slab)
+          B(side, 1.1, wall, 0.51, 1.91, split, trim)
+          B(side, 2.26, wall, 0.53, 0.2, split, ochre)
+        } else {
+          // Side service windows are below the immovable clerestory band.
+          const center = z + 4.26
+          obstacle(side, wall, 0.48, 1.03, split, slab)
+          B(side, 0.54, wall, 0.51, 0.85, split, trim)
+          add(side, wall, 0.48, split, 1.98, 3.02)
+          B(side, 4.01, wall, 0.48, 1.98, split, slab)
+          for (const [start, end] of [[z + 2.35, center - 1.28], [center + 1.28, f]]) {
+            const mid = (start + end) / 2
+            add(side, mid, 0.48, end - start, 1.99, 1.03)
+            B(side, 2.025, mid, 0.48, 1.99, end - start, slab)
+            B(side, 2.26, mid, 0.53, 0.2, end - start, ochre)
+          }
+          B(side, 1.006, center, 0.74, 0.081, 2.84, steel)
+          B(side, 3.08, center, 0.78, 0.147, 2.94, trim)
+          for (const t of [-1, 1]) B(side, 2.04, center + t * 1.303, 0.56, 2.06, 0.092, steel)
+        }
         B(side, 4.6, q - s * 0.17, 0.83, 9.2, 0.85, cement)
         B(x + s * 2.66, 2.31, q + 0.06, 0.24, 4.64, 0.74, steel)
         B(side, 2.42, z + s * 2.34, 0.72, 4.8, 0.26, steel)
@@ -419,8 +438,8 @@ export function createWorld(scene) {
       }
       B(side, 5.22, z, 1.05, 0.17, d + 0.1, steel)
       for (let i = 0; i < 3; i++)
-        C(side + 0.56 * k, 4.8, f - 1.35 - i * 0.43, 0.125, 9.7, i === 2 ? safety : steel)
-      for (let i = 0; i < 6; i++) B(side + 0.55 * k, 1 + i * 1.53, f - 1.78, 0.31, 0.11, 1.37, black)
+        C(side + 0.56 * k, 4.8, b + 1.35 + i * 0.43, 0.125, 9.7, i === 2 ? safety : steel)
+      for (let i = 0; i < 6; i++) B(side + 0.55 * k, 1 + i * 1.53, b + 1.78, 0.31, 0.11, 1.37, black)
       B(x + k * 3, h - 1, z, 0.25, 1.72, d, black)
       for (let i = -1; i <= 1; i++) {
         let px = x + k * 3,
@@ -434,18 +453,13 @@ export function createWorld(scene) {
         B(side + i * 0.38, 2.1, z + k * 2.1, 0.13, 4.1, 0.15, safety)
       }
     }
-    B(x, 5.72, f + 0.33, 8, 1, 0.21, teal)
-    L(x, 5.72, f + 0.451, 7.1, 0.65, 'H Y D R A    /    ' + name)
-    L(x + 4.72, 3.41, f + 0.28, 3, 2.19, id, '#304652')
-    L(r + 0.33, 3.35, f - 2.68, 3.25, 2.45, id, '#2e4753', null, PI / 2)
+    for (let j = -2; j <= 2; j++) B(x, 5.72 + j * 0.162, f + 0.36, 5.71, 0.109, 0.26, steel)
     railing(x, h + 0.42, f + 0.22, w)
     for (let i = -1; i <= 1; i++) B(x + i * 3.4, h + 0.98, z, 2.96, 1.52, 2.4, steel)
     if (id === '17') {
       B(x + 4.8, 11.8, z - 1, 5, 7.4, 5.8, blue)
       B(x + 4.8, 15.65, z - 1, 5.7, 0.42, 6.58, cement)
       B(x + 4.8, 15.09, z - 1, 5.12, 0.45, 5.98, ochre)
-      L(x + 4.8, 12.38, z + 1.924, 4.7, 4.88, '17')
-      L(x + 7.32, 12.38, z - 1, 4.7, 4.88, '17', '#faf1db', null, PI / 2)
       railing(x + 4.8, 15.9, z + 2, 5.5)
       C(x + 3.4, 18, z - 1, 0.075, 5.7, steel)
       for (let j = 0; j < 4; j++) B(x + 3.4, 19.8 - j * 0.45, z - 1, 1.5 - j * 0.18, 0.04, 0.045, steel)
@@ -546,10 +560,8 @@ export function createWorld(scene) {
         B(x + t * 1.065, 3.35 - i * 0.48, start + side * i * 1.5, 0.12, 6.7 - i * 0.96, 0.22, steel)
     }
     B(x, 2.57, start, 2.28, 5.14, 0.16, slab)
-    L(x, 3.56, start - side * 0.092, 2.1, 0.71, '↑   WALKWAY', '#172125', '#e7b449', side === 1 ? PI : 0)
   }
   for (let i = -30; i < 39; i += 3.4) B(i, 5.63, -2, 0.27, 0.18, 4, black)
-  L(0, 6.39, 0.09, 5.2, 0.91, '↓  LIMIT   5.2 m   ↓', '#232324', '#e6aa35')
   for (let [x, z, h] of [
     [19, 9, 13.8],
     [28, 6, 11.5],
@@ -571,7 +583,6 @@ export function createWorld(scene) {
     for (let k of [0.51, 1.04])
       mesh(arch, new T.TorusGeometry(3.46, 0.05, 6, 32), safety, x, h + k, z).rotation.x = PI / 2
     C(x - 1.8, h / 2, z + 3.11, 0.22, h + 0.48, steel)
-    L(x, h * 0.68, z + 3.5, 2.1, 1.29, 'T ' + (x < 0 ? '2' : '1'), '#363636')
   }
   function container(x, z, angle, m, y = 0, open = false) {
     const g = group(arch, x, y, z)
@@ -589,20 +600,7 @@ export function createWorld(scene) {
           cyl(g, t * s, 1.34, k * 3.2, 0.034, 2.6, cream)
           for (let h of [0.22, 1.07, 2.5]) box(g, t * s, h, k * 3.2, 0.09, 0.12, 0.11, steel)
         }
-        label(
-          g,
-          0.66 * s,
-          2.2,
-          k * 3.19,
-          0.62,
-          0.22,
-          s < 0 ? 'HXCU' : '9413',
-          '#fff6d9',
-          null,
-          k === 1 ? 0 : PI,
-        )
       }
-      label(g, 1.39 * s, 1.4, 0.62, 3.52, 0.89, 'H Y D R A', '#ddd7c1', null, (s * PI) / 2)
     }
     if (open) add(x, z, 2.7, 6.34, 0.12, 2.64, 0)
     box(g, 0, 2.7, 0, 2.7, 0.12, 6.34, m)
@@ -1006,7 +1004,6 @@ export function createWorld(scene) {
       model(props, 'grass_medium_02', a, 0.016, b, rand(0.96, 2.09), rand(0, 6), i % 5)
     }
   }
-  L(9.46, 1.36, 25.27, 1.15, 0.37, 'CAUTION', '#212527', '#dca544')
   const glow = mat(0x83ffb8, 0.25, 0.4, { emissive: 0x41ffaf, emissiveIntensity: 2.1 })
   const signals = []
   for (const exit of exits) {
@@ -1033,102 +1030,9 @@ export function createWorld(scene) {
     signals.push({ exit, lamp, update: gatePanel(e, exit) })
     L(0, base < 0 ? 0.071 : 0.046, 0, 4, 1.3, 'E X I T   ' + id, '#b3ffd1', null, 0, true)
   }
-  // Share containers by type; lids and discovery state remain independent.
-  const templates = new Map()
-  for (const container of currentMap.containers) {
-    const { x, z, name, base } = container
-    const safe = name === '保险箱' || name === '机密箱'
-    if (templates.has(name)) {
-      const trunk = templates.get(name).clone()
-      trunk.position.set(x, base + 0.015, z)
-      items.add(trunk)
-      const lid = trunk.children[1],
-        frame = trunk.children[2],
-        led = lid.children.at(-1)
-      shadow(x, z, 2.55, 1.44, base + 0.024)
-      add(x, z, 1.32, 0.69, 0.56, base, 0)
-      cases.push({ ...container, lid, led, frame, trunk, tag: trunk.children[3] })
-      continue
-    }
-    const trunk = group(items, x, 0.015 + base, z),
-      body = group(trunk)
-    const [tint, stripe, serial] = {
-      医疗箱: [cream, red, 'MED   +'],
-      工具箱: [steel, ochre, 'TOOLS'],
-      设备箱: [blue, cream, 'SERVICE'],
-      数据终端: [black, blue, 'DATA'],
-      行李箱: [wood, cream, 'TRAVEL'],
-      保险箱: [black, safety, 'VAULT'],
-      机密箱: [black, red, 'LOCKED'],
-      配电柜: [teal, ochre, 'POWER'],
-    }[name] || [sage, cream, 'SUPPLY']
-    const lid = group(trunk, 0, 0.43, -0.33)
-    const soft = name === '随行包' || name === '勘测包'
-    const materials = { steel, black, bronze, cream, safety, red, teal, wood }
-    if (soft) softContainer(body, lid, name, materials)
-    else if (name === '档案匣') fileCase(body, lid, materials)
-    else {
-      box(body, 0, 0.21, 0, 1.26, 0.41, 0.66, tint, name === '行李箱' ? 0.086 : 0.047)
-      for (const side of [-1, 1]) {
-        const z = side * 0.34
-        if (name === '医疗箱') {
-          box(body, 0, 0.225, z, 0.305, 0.08, 0.024, red)
-          box(body, 0, 0.225, z, 0.08, 0.305, 0.024, red)
-        } else if (name === '数据终端' || name === '配电柜') {
-          for (let i = -4; i <= 4; i++)
-            box(body, i * 0.064, 0.23, z, 0.024, 0.21, 0.02, i === -4 ? glow : steel)
-        } else if (safe) {
-          box(body, 0, 0.211, z, 0.34, 0.25, 0.042, steel, 0.017)
-          for (let i = 0; i < 8; i++)
-            box(
-              body,
-              ((i % 4) - 1.5) * 0.065,
-              0.18 + Math.floor(i / 4) * 0.075,
-              z * 1.08,
-              0.047,
-              0.043,
-              0.02,
-              stripe,
-            )
-        } else {
-          box(body, 0, 0.21, z, 0.3, 0.055, 0.085, black, 0.011)
-          for (const k of [-1, 1]) box(body, k * 0.137, 0.26, z, 0.055, 0.13, 0.08, steel)
-        }
-      }
-      for (let k of [-1, 1]) {
-        box(body, k * 0.54, 0.22, 0, 0.092, 0.425, 0.67, steel, 0.016)
-        box(body, k * 0.64, 0.24, 0, 0.06, 0.17, 0.31, black, 0.02)
-        for (let i of [-1, 1]) box(body, k * 0.37, 0.34, i * 0.336, 0.1, 0.15, 0.042, bronze, 0.008)
-      }
-      box(lid, 0, 0.059, 0.33, 1.29, 0.14, 0.69, tint, 0.035)
-      box(lid, 0, 0.074, 0.33, 1.298, 0.043, 0.699, stripe)
-      for (let k of [-1, 1]) box(lid, k * 0.54, 0.108, 0.33, 0.091, 0.074, 0.68, steel, 0.019)
-      label(lid, 0, 0.133, 0.33, 0.6, 0.25, serial, '#eee6cc', null, 0, true)
-      for (let i = 0; i < 3; i++) box(body, (i - 1) * 0.32, 0.435, 0, 0.27, 0.055, 0.48, black, 0.015)
-    }
-    batch(lid)
-    const led = box(lid, 0, 0.075, soft ? 0.622 : name === '档案匣' ? 0.652 : 0.686, 0.21, 0.046, 0.014, glow)
-    shadow(x, z, 2.55, 1.44, base + 0.024)
-    add(x, z, 1.32, 0.69, 0.56, base, 0)
-    batch(body)
-    const line = new T.LineBasicMaterial({
-      color: 0xe1fff9,
-      transparent: true,
-      opacity: 0.72,
-      depthWrite: false,
-    })
-    const frame = new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(1.322, 0.595, 0.722)), line)
-    frame.position.y = 0.29
-    frame.visible = false
-    trunk.add(frame)
-    const tag = group(trunk)
-    for (const side of [-1, 1]) {
-      box(tag, 0.32, 0.22, 0.35 * side, 0.115, 0.23, 0.04, ochre)
-      box(tag, 0.32, 0.235, 0.38 * side, 0.089, 0.036, 0.02, light)
-    }
-    templates.set(name, trunk)
-    cases.push({ ...container, lid, led, frame, trunk, tag })
-  }
+  cases.push(...searchObjects(items, currentMap.containers, add, shadow, {
+    steel, black, bronze, cream, safety, red, teal, wood, sage, blue, ochre, glow, light, strip
+  }))
   // Install inspection readers after cloning the crate templates. Their
   // status is independent of whether a container has stock this round.
   for(const [i,id] of currentMap.desks.entries()){
@@ -1205,6 +1109,16 @@ export function createWorld(scene) {
   terrain.bake()
   batch(arch)
   batch(props, true, 49)
+  // A dirty scene root would force all 26k descendants to recompute their
+  // world matrices. Keep the fixed map out of the dynamic transform chain.
+  fixTransform(scene)
+  arch.traverse(fixTransform)
+  props.traverse(fixTransform)
+  items.traverse(fixTransform)
+  for (const { lid, frame } of cases) {
+    lid.matrixAutoUpdate = true
+    frame.children[1].matrixAutoUpdate = true
+  }
   const motes = []
   for (let i = 0; i < 780; i++) motes.push(rand(-43, 43), rand(0.15, 8), rand(-41, 41))
   const dust = new T.Points(

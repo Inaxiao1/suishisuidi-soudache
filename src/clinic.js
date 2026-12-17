@@ -56,7 +56,7 @@ function garden(f,len,trees,flower) {
 }
 function triage(api) {
   const f=localFrame(api,-134,41)
-  const {S,B,C,L,frame}=f
+  const {S,B,C,frame}=f
   B(0,-.081,0,12.872,.226,6.94,'floor')
   for(const s of sides){
     for(const k of sides){
@@ -74,7 +74,6 @@ function triage(api) {
     B(0,3.686,s*3.172,12.621,.13,.311,'pearl')
     B(s*2.36,3.356,0,2.441,.088,.163,'light')
     B(-.96,2.843,s*3.011,5.36,.826,.111,'teal')
-    L(-.89,2.839,s*3.093,4.987,.717,'西 岸  /  分 诊 处','blue',s>0?0:pi)
     for(let j=-4;j<=4;j++)B(j*1.371,3.655,s*1.442,.17,.067,3.437,'teal',0,s*.153)
   }
   C(0,3.889,0,.079,12.596,'steel','x')
@@ -104,7 +103,7 @@ function panelScreen({B,panel},x,y,z) {
 export function westWard(api){
   triage(api)
   const f=localFrame(api,-143,38)
-  const {B,S,C,L,frame,wire}=f
+  const {B,S,C,frame,wire}=f
   // Two open lanes meet before the service road. Leave the medical case
   // outside the kerb, in reach of the original west deployment point.
   B(0,-.084,4.38,10.692,.199,22.974,'road')
@@ -130,8 +129,6 @@ export function westWard(api){
   sign.S(0,0,0,1.338,4.261,.389,'teal')
   sign.B(0,3.497,.184,1.309,1.315,.131,'paint')
   emblem(sign,0,3.512,.26,.963)
-  sign.L(0,2.288,.219,1.29,.912,'22','teal')
-  sign.L(0,1.519,.22,1.286,.406,'康 复 楼','teal')
   for(let j=0;j<4;j++)sign.B(0,.37+j*.187,0,1.351,.087,.403,j%2?'teal':'gold')
   sign.B(0,4.309,0,1.414,.139,.572,'aluminum')
   sign.B(0,4.34,0,1.367,.103,.443,'light')
@@ -145,8 +142,7 @@ export function westWard(api){
   }
   B(0,4.214,-7.452,11.131,.226,6.699,'ivory')
   B(0,4.062,-4.058,11.179,.458,.219,'paint')
-  B(0,3.649,-4.068,6.96,.779,.182,'teal')
-  L(0,3.643,-3.946,6.378,.697,'急 救 车 道   /   EMS','blue')
+  B(0,3.817,-4.091,10.97,.076,.231,'teal')
   for(let j=-2;j<=2;j++)B(j*1.682,4.054,-7.132,.253,.148,5.491,'steel')
   for(const k of sides)B(2.119*k,4.041,-6.721,1.392,.069,.226,'light')
   wire([-5.11,4.28,-4.41],[-14.862,5.064,-2.52],.758,.021)

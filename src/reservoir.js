@@ -4,7 +4,7 @@ import { brace, fixedLadder, walkway } from './industry.js'
 const sides=[-1,1],pi=Math.PI
 
 function intake(f,n){
-  const {B,C,L,frame,wire}=f
+  const {B,C,frame,wire}=f
   const h=n===1?16.5:12.15,r=n===1?6.17:5.312
   // Rock socket, stepped penstock and a dark screened inlet below the valve house.
   C(0,2.657,0,r+.294,8.074,'slab')
@@ -45,7 +45,6 @@ function intake(f,n){
     drum.C(s*3.428,h+5.329,-2.201,.11,3.039,'aluminum')
     drum.C(s*3.428,h+6.952,-2.201,.134,.374,'beacon')
     B(0,h-.296,s*(r+.459),6.794,1.563,.362,'paint')
-    L(0,h-.29,s*(r+.663),6.528,1.257,'0'+n+'   /   取 水 塔','blue',s===1?0:pi)
     for(let j=0;j<3;j++)B(s*4.235,h+.236+j*.197,0,.148,.093,3.811,'steel')
   }
   fixedLadder(drum,2.351,2.973,4.069+h)
@@ -70,8 +69,8 @@ function intake(f,n){
     }
   }
 }
-function damHoist(f,id){
-  const {B,C,L,wire}=f
+function damHoist(f){
+  const {B,C,wire}=f
   for(const s of sides) {
     const u=9.996*s
     B(u,25.718,0,1.222,7.114,5.922,'gold')
@@ -88,7 +87,6 @@ function damHoist(f,id){
     B(0,31.338,s*3.356,26.218,.311,1.353,'steel')
     B(0,28.858,s*3.213,26.319,.246,1.017,'steel')
     B(0,30.146,s*3.771,13.193,1.683,.211,'teal')
-    L(0,30.127,s*3.91,12.912,1.421,'S 17    /    起 重 机   0'+id,'teal',s>0?0:pi)
     wire([s*6.38,28.733,-3.34],[s*6.38,21.433,-7.812],.016,.073)
   }
   B(-6.391,27.857,-3.18,3.327,2.963,2.871,'teal')
@@ -110,7 +108,7 @@ export function reservoir(api){
     B(0,23.113,s*5.641,359,.087,.094,'gold')
     for(let j=-43;j<=43;j++)B(4.137*j,23.016,s*5.641,.125,1.187,.125,'steel')
   }
-  for(const [i,x] of [-124,18,108].entries())damHoist(frame(x,0),i+1)
+  for(const x of [-124,18,108])damHoist(frame(x,0))
   for(const [i,x] of [18,-113,101].entries())intake(frame(x,i===0?-36:-28),i+1)
   for(const u of [-144,-108,-36,0,48,84,132]){
     for(let j=-1;j<=1;j++){

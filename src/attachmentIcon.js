@@ -1,11 +1,9 @@
 // Original inventory illustrations. The rarity stripe belongs to the card.
 // The same small artwork is used in the pack, catalogue and both editors.
 export function attachmentIcon(slot, t, m) {
-  const { alloy, dark, glass, gloss } = m
+  const { alloy, dark, glass, gloss, graphite, sand } = m
   const ink = '#10171b',
-    graphite = '#3f484a',
-    edge = '#a3afb1',
-    sand = '#a38d69'
+    edge = '#a3afb1'
   const rect = (x, y, w, h, c, r = 2) =>
     `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}" rx="${r}" stroke="#11191c" stroke-width="1.1"/>`
   const path = (d, c) =>
@@ -123,9 +121,10 @@ export function attachmentIcon(slot, t, m) {
         path('M40 14H69Q65 49 86 70L56 78Q38 50 40 14Z', dark) +
         line('M50 23Q47 48 62 69M60 23Q58 45 72 67', '#697575', 4) +
         rect(34, 9, 42, 9, graphite)
-    a +=
-      rect(45, 39, 31, 20, ink, 3) +
-      `<text x="60.5" y="54" text-anchor="middle" fill="#f0e9d8" font-size="16" font-weight="700">${[0, 35, 40, 50][t]}</text>`
+    if (t !== 3) {
+      a += line('M46 21Q44 49 58 72M54 21Q52 46 66 70M63 21Q61 45 75 68', '#151714', 2.6)
+      a += line('M50 81L93 71', '#131515', 6) + line('M50 79L93 69', edge, 1)
+    }
   } else if (slot === 'stock') {
     a =
       rect(11, 25, 72, 16, alloy) +

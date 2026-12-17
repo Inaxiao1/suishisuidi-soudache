@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { loadProfile } from '../src/application/profile.js'
-import { gearId, kitSlots, levels, accessorySlots, compatible, slotsFor, parts } from '../src/kitCatalog.js'
+import { gearId, kitSlots, levels, accessorySlots, compatible, slotsFor, overviewSlots, parts } from '../src/kitCatalog.js'
 import {
   kitQuote,
   applyKit,
@@ -35,7 +35,7 @@ test('全目录逐款筛选，所有可用组合中的单件可独立往返方�
   const q = start()
   assert.equal(accessorySlots.length, 18)
   assert.equal(addons.length, 58)
-  assert.equal(levels.weapon, 24)
+  assert.equal(levels.weapon, 69)
   const keys = new Set()
   const counts = []
   for (let weapon = 1; weapon <= levels.weapon; weapon++) {
@@ -56,7 +56,8 @@ test('全目录逐款筛选，所有可用组合中的单件可独立往返方�
     }
   }
   assert.equal(keys.size, 58)
-  assert.equal(Math.min(...counts), 32)
+  assert.equal(Math.min(...counts.slice(0,24)), 32)
+  assert.equal(Math.min(...counts), 23)
   assert.equal(Math.max(...counts), 58)
 })
 test('新增图标、市场报价与掉落池不缺项，普通与稀有池的总配件权重保持不变', () => {
@@ -190,4 +191,24 @@ test('携行和整件出库为一个事务，校验索引、位置重叠、锁�
   assert.equal(q.layout.prepared[0].zone, 'pack')
   assert.equal(q.stash.at(-1), 'aid')
   assert.ok(q.layout.stash.at(-1).bound)
+})
+
+test('改装概览只显示该款常用位，已装、预卸和图鉴定位的附加位始终可见', () => {
+  assert.deepEqual(overviewSlots(0), [])
+  assert.deepEqual(slotsFor(levels.weapon + 1), [])
+  const sizes = new Set()
+  for (let i = 1; i <= levels.weapon; i++) {
+    const full = slotsFor(i)
+    const main = overviewSlots(i)
+    sizes.add(main.length)
+    assert.ok(main.length >= (i === 57 ? 3 : 6) && main.length <= 10)
+    assert.deepEqual(overviewSlots(i, Object.fromEntries(accessorySlots.map((k) => [k, 1]))), full)
+    for (const slot of accessorySlots) {
+      const expected = full.filter((k) => main.includes(k) || k === slot)
+      assert.deepEqual(overviewSlots(i, { [slot]: 1 }), expected)
+      assert.deepEqual(overviewSlots(i, {}, { [slot]: 1 }), expected)
+      assert.deepEqual(overviewSlots(i, {}, {}, slot), expected)
+    }
+  }
+  assert.ok(sizes.size >= 4)
 })

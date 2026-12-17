@@ -23,7 +23,13 @@ export function variantArt(base, g = {}) {
   if (g.barrel) a.nose += g.barrel * 24
   return a
 }
-export function ornaments(m, a, p, g, border) {
+// Share the mounting point with the animated hand. The short M4 rail
+// needs space between the vertical grip and the folded bipod.
+export function gripStation(art, gear) {
+  return gear?.support && art.family === 'rifle' && art.index === 0 ? 233 : 266
+}
+
+export function ornaments(m, a, p, g, border, well = -98) {
   if (!g) return
   const { rect, ring, stud } = p
   const { dark, black, slate, steel, chrome, ochre, oxide, bronze, enamel } = m
@@ -60,31 +66,36 @@ export function ornaments(m, a, p, g, border) {
   }
   if (g.stock) relief(0, -16, a.tail - 30, 54, 54, 28, g.stock)
   if (g.frontGrip) {
-    join(-266, -34, false, 36, 50)
+    const z = -gripStation(a, g)
+    join(z, -34, false, 36, 50)
     const t = g.frontGrip
-    rect(0, -42, -266, 46, 26, 72, black, 4)
-    const panel = rect(0, -71 - t * 5, -256, 38, 72 + t * 12, 42, slate, 5)
+    rect(0, -42, z, 46, 26, 72, black, 4)
+    const panel = rect(0, -71 - t * 5, z + 10, 38, 72 + t * 12, 42, slate, 5)
     panel.rotation.x = 0.2 * t
     for (let j = 0; j < 5; j++)
-      rect(0, -59 - j * 10, -251 - j * t * 2, 41, 4, 43, j === 0 ? tint(t) : dark, 1).rotation.x = 0.2 * t
+      rect(0, -59 - j * 10, z + 15 - j * t * 2, 41, 4, 43, j === 0 ? tint(t) : dark, 1).rotation.x = 0.2 * t
   }
   if (g.rearGrip) {
     const y = border ? border(64).low + 12 : -110
     relief(0, y, 64, 49, 44, 34, g.rearGrip)
   }
   if (g.magwell) {
-    join(-98, -59, false, 47, 66)
-    relief(0, -66, -98, 65, 24, 95, g.magwell)
+    join(well, -59, false, 47, 66)
+    relief(0, -66, well, 65, 24, 95, g.magwell)
   }
   if (g.support)
     for (const side of [-1, 1]) {
+      // The folded legs must clear the palm on the short quad-rail jacket.
+      // Follow the last rail teeth when an appearance changes the gallery span.
+      const forward = a.family === 'rifle' && a.index === 0
       const t = g.support,
-        z = -a.span + 44
+        z = forward ? a.tail - 0.766 * (a.nose + a.tail) : -a.span + 44
+      const leg = forward ? z - 37 - t * 7 : z
       if (side === 1) join(z, -28, false, 41, 33)
       rect(side * 24, -39, z, 18, 40, 40, slate, 3)
-      rect(side * 27, -58, z, 15, 19, 88 + t * 14, black, 3)
-      rect(side * 32, -65, z - 8, 12, 15, 74 + t * 14, tint(t), 3)
-      stud(side * 35, -58, z + 22)
+      rect(side * 27, -58, leg, 15, 19, 88 + t * 14, black, 3)
+      rect(side * 32, -65, leg - 8, 12, 15, 74 + t * 14, tint(t), 3)
+      stud(side * 35, -58, z + (forward ? -9 : 22))
     }
   if (g.topRail) relief(0, border ? border(-142).high + 5 : 60, -142, 51, 17, 53 + 17 * g.topRail, g.topRail)
   if (g.mount) {

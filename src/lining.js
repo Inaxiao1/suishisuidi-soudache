@@ -1,6 +1,8 @@
 import * as T from 'three'
 import { canvasTex, mat, texture } from './render.js'
-import { blocks, level } from './basin.js'
+import { administration, blocks as wings, level } from './content/maps/spillway.js'
+
+const blocks = [...wings, administration]
 
 // Four independent occlusion cells per building, including the roof.
 // Building coordinates are separate from world position so a stair opening
@@ -22,6 +24,9 @@ function buildingIndex(x, z) {
 function surface(b, f) {
   const [, , , , id, , n, use] = b
   if (f === n) return 5
+  if (id === '02A') return 6 + f
+  if (id === '01') return 8
+  if (id === '03') return f === 1 ? 9 : 7
   if (id === '79' || id === '52') return 4
   if (use === 'home' || id === '73' || id === '24') return 1
   if (use === 'lab' || use === 'ward') return 2
@@ -139,7 +144,7 @@ export function lining(noise) {
       if(vBoard.z<-.5){
         // A suspended acoustic ceiling, or a deeper open industrial soffit.
         float grid=seam(q+.36,vec2(1.44,.72),.014);
-        surface=mix(vec3(.49,.48,.449),vec3(.163,.168,.165),grid);
+        surface=mix(vec3(.39,.41,.431),vec3(.078,.09,.09),grid);
         surface+=vec3(.163*dust+.129*fleck)+.197*stains;
         float vent=seam(q+.36,vec2(4.32,5.76),.064);
         surface=mix(surface,vec3(.087,.096,.1),vent);
@@ -187,10 +192,40 @@ export function lining(noise) {
           surface=mix(vec3(.47,.397,.281),vec3(.029,.124,.139),diamond+.74*detail)+.5*stains;
           surface*=1.-.658*seam(p,vec2(1.068),.009);
           polish=.344;
-        } else {
+        } else if(style<5.5) {
           surface=stains*.74+vec3(.14,.145,.153);
           surface*=1.-.563*seam(q,vec2(1.2,5.97),.024);
           polish=.727;
+        } else {
+          // Grey terrazzo, safety linoleum, inlaid dark stone and raised tiles.
+          float tile=seam(q+vec2(.16,.2),vec2(1.36),.009);
+          float variation=texture2D(closeGrain,floor((q+.16)/1.36)*.078).x-.5;
+          float wear=.02*fleck+.019*dust+.075*variation;
+          if(style<6.5){
+            surface=vec3(.137,.15,.161)+wear+.183*stains;
+            surface*=1.-tile*.74;
+            polish=.27+.41*tile;
+          } else if(style<7.5){
+            float stripe=1.-smoothstep(1.21,1.23,abs(abs(q.y)-7.71));
+            float edge=bevel(abs(abs(q.y)-7.71)-1.311,.026);
+            surface=mix(vec3(.082,.094,.105),vec3(.51,.164,.03),stripe)+wear+.098*stains;
+            surface*=1.-tile*.5-edge*.73;
+            polish=.43;
+          } else if(style<8.5){
+            float gold=bevel(abs(q.x)-3.62,.03);
+            float band=bevel(abs(q.x)-3.49,.077);
+            float carpet=step(abs(q.x),3.322)*step(abs(q.y),3.633);
+            vec3 stone=vec3(.065,.058,.054)+wear+.119*stains;
+            stone*=1.-tile*.82-band*.53;
+            stone=mix(stone,vec3(.42,.236,.072),gold);
+            surface=mix(stone,vec3(.098,.078,.074)+.067*fleck,carpet);
+            polish=.225+.63*carpet;
+          } else {
+            float edge=seam(q,vec2(.67),.011);
+            surface=vec3(.11,.13,.17)+wear+.085*stains;
+            surface*=1.-edge*.79;
+            polish=.48;
+          }
         }
         surface*=mix(.24,1.,contact)*clamp(.991+.587*dust+.371*fleck,.612,1.23);
       }

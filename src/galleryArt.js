@@ -1,3 +1,5 @@
+import { rigId } from './content/armoryExpansion.js'
+import { equipment } from './content/equipment.js'
 // Nonfunctional game artwork. Every shape is in a unit box. Its placement
 // uses only Spillway's art frame and never consumes simulation parameters.
 import * as T from 'three'
@@ -13,7 +15,7 @@ const V = T.Vector3
 // used by commerce. The off-white neutral is kept for studio reflections.
 const graphite = 0x424448
 const swatches = [
-  [0x38393c, 0x74644c, 0.71],
+  [0x393c41, 0x33373b, 0.71],
   [0x3b3c3d, 0x754733, 0.77],
   [0x3b3f3d, 0x56564d, 0.69],
   [0x383b36, 0x353932, 0.76],
@@ -46,6 +48,42 @@ const swatches = [
   [0x525451, 0x2b2c2a, 0.73],
   [0x777774, 0x4a2c22, 0.71],
 ]
+// Independent surface finishes for designs sharing an animation rig.
+// Coated alloys, polymer furniture and stained wood receive different grades.
+const finishes = {
+  36: [0x34383c, 0x292a2c],
+  37: [0x757478, 0x713d28],
+  38: [0x323438, 0x242626],
+  39: [0x444446, 0x7b482d],
+  41: [0x292d31, 0x282b2a],
+  42: [0x353336, 0x804328],
+  43: [0x383a40, 0x2b2d31],
+  45: [0x6c6250, 0x8b7a5d],
+  47: [0x303438, 0x383b3d],
+  48: [0x887b66, 0x73644f],
+  49: [0x383c3b, 0x414235],
+  50: [0x3b403f, 0x292d2c],
+  52: [0x363636, 0x312e2a],
+  53: [0x3b3e40, 0x393a39],
+  55: [0x373839, 0x393737],
+  57: [0x786957, 0x857259],
+  59: [0x7c725f, 0x9a876e],
+  60: [0x907f61, 0x766345],
+  61: [0x393c3e, 0x292b2c],
+  62: [0x333639, 0x26292d],
+  63: [0x404449, 0x684630],
+  64: [0x333637, 0x2c2d2e],
+  70: [0x383b3f, 0x79432b],
+  71: [0x35393e, 0x27292b],
+  74: [0x706653, 0x695f4f],
+  76: [0x404344, 0x77422f],
+  77: [0x3b3937, 0x81462c],
+  79: [0x35383b, 0x26292a],
+  80: [0x595b5c, 0x834c30],
+  82: [0x383b39, 0x434d3c],
+  83: [0x393e42, 0x454442],
+  84: [0x303438, 0x494f45],
+}
 const frames = new Map()
 const ribbons = new WeakMap()
 function motionBounds(shape) {
@@ -66,28 +104,29 @@ function motionBounds(shape) {
   return ribbons.get(shape)
 }
 export function studioFrame(style, gear, actor = false) {
+  const rig = equipment.library[rigId(style?.id)] ?? style
   const shape = galleryMesh(style?.id),
-    grade = swatches[style?.id]
+    grade = finishes[style?.id] ? [...finishes[style.id], swatches[rig.id][2]] : swatches[rig?.id]
   if (!shape || !grade) return null
   const mark = shape.mark
   const small = style.slot === 'sidearm'
-  const base = artwork(style)
+  const base = artwork(rig)
   const art = variantArt(base, gear)
   if (actor) {
     // A costume follows the wrist animation without stretching either arm.
     art.nose = base.nose
     art.tail = base.tail
   }
-  const width = small ? [0.222, 0.254, 0.245, 0.303][style.index] : (art.nose + art.tail) * 0.001
+  const width = small ? [0.222, 0.254, 0.245, 0.303][rig.index] : (art.nose + art.tail) * 0.001
   const x = small ? width * 0.5 : art.tail * 0.001
   const height = small || mark ? width * shape.h : T.MathUtils.clamp(width * shape.h, 0.19, 0.334)
   const depth = small ? width * shape.depth : T.MathUtils.clamp(width * shape.depth, 0.045, 0.105)
   // Register the moving band at its upper seam before any camera or
   // character transforms. The draft, thumbnails and animated view agree.
-  const band = gear?.mag ? motionBounds(shape) : null
-  const variant = band ? Math.max(0, Math.min(3, gear.mag)) : 0
+  const band = gear?.mag || gear?.magwell ? motionBounds(shape) : null
+  const variant = band && gear?.mag ? Math.max(0, Math.min(3, gear.mag)) : 0
   const stretch = small ? 1 : width / ((base.nose + base.tail) * 0.001)
-  return { shape, style, grade, mark, art, width, height, x, depth, small, band, variant, stretch }
+  return { shape, style, rig, grade, mark, art, base, width, height, x, depth, small, band, variant, stretch }
 }
 
 function paintedMaterial(m, { style, grade, small, mark }, pigment) {
@@ -96,7 +135,7 @@ function paintedMaterial(m, { style, grade, small, mark }, pigment) {
   const glass = pigment === 'Glass'
   const soft = pigment === 'Black' || pigment === 'Black2'
   const accent = pigment === 'LightMetal' || pigment === 'Grey'
-  const grain = pigment === 'MainLight' || pigment === 'Main' || pigment === 'Green'
+  const grain = style.id !== 0 && (pigment === 'MainLight' || pigment === 'Main' || pigment === 'Green')
   const base = wood
     ? trim
     : ({
@@ -136,7 +175,7 @@ function surfaceGeometry(layer, frame) {
   const { points, indices } = layer
   const { width, x, height, depth, grade, small } = frame
   const ribbon = layer.region === 1 && frame.band
-  const dy = frame.variant * (frame.style.id === 7 ? 0.033 : 0.085)
+  const dy = frame.variant * (frame.rig.id === 7 ? 0.033 : 0.085)
   const vertex = [],
     keys = [],
     joined = new Map(),
@@ -185,7 +224,9 @@ function surfaceGeometry(layer, frame) {
       face.sides.push({ shared, len: vertex[i].distanceTo(vertex[k]) })
     }
   }
-  surfaceCharts(faces, vertex, small)
+  // Authored hardware already includes all the recesses and pin heads.
+  // A generic panel chart would print spurious cutouts under controls.
+  if (frame.style.id !== 0 && frame.style.id !== 1) surfaceCharts(faces, vertex, small)
   // Size the output once. Positions and UVs stay full precision. Unit vectors,
   // edge weights and print coordinates use normalized attributes on WebGL 2.
   const count = faces.length * 3
@@ -284,8 +325,8 @@ const costumeFit = new Map([
   [22, [-0.042, 1]],
 ])
 function geometryFor(frame, posed) {
-  if (posed && costumeFit.has(frame.style.id)) {
-    const [bias, scale] = costumeFit.get(frame.style.id)
+  if (posed && costumeFit.has(frame.rig.id)) {
+    const [bias, scale] = costumeFit.get(frame.rig.id)
     frame.registration = { offset: bias + frame.x * (1 - scale), scale }
     frame = { ...frame, x: frame.x + bias, width: frame.width * scale }
   }
@@ -299,7 +340,7 @@ function geometryFor(frame, posed) {
   const data = frame.shape.layers.map((l) => {
     const raw = surfaceGeometry(l, frame)
     if (!posed) return raw
-    const ends = actorSurface(raw, l.region, frame.style.id)
+    const ends = actorSurface(raw, l.region, frame.rig.id)
     raw.dispose()
     return ends
   })
@@ -318,7 +359,8 @@ export function mountGallery(root, m, style, gear, posed = false) {
   ribbon.name = 'GalleryMotion-' + style.id
   const batches = new Map()
   for (const [i, layer] of frame.shape.layers.entries()) {
-    if (layer.region === 2 && (gear?.optic || posed === 'view')) continue
+    const carryHandle = style.id === 41 || style.id === 43
+    if (layer.region === 2 && (gear?.optic || (posed === 'view' && !carryHandle))) continue
     if (!shapes[i].attributes.position.count) continue
     const animated = layer.region === 1 && posed === 'view'
     const key = layer.pigment + (animated ? '/animated' : '')

@@ -740,7 +740,11 @@ export function previewDress(model, m, frame, gear, camera = false) {
       }
     }
   }
-  ornaments(m, a, p, gear, border)
+  // On bullpups the magazine is behind the hand. Use its own centre
+  // for the surround, including when a barrel swaps the preview length.
+  const aft = frame.rig.id === 3 && frame.band
+  const well = aft ? (frame.x - frame.band.cx * frame.width) * 1000 : undefined
+  ornaments(m, a, p, gear, border, well)
   p.finishUV()
 }
 

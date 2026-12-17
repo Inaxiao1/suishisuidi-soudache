@@ -22,10 +22,10 @@ test('exposure follows every rotated hall, the two portals, and the rock overhan
   assert.equal(c(7,-42,11),0)
 })
 
-test('each moving actor has an independent foot surface and only grounded steps disturb the ford',()=>{
+test('each moving actor has an independent foot surface and the former ford has a timber deck',()=>{
   const tread={x:0,z:0,h:.2,y:0,stairs:true,left:-1,right:1,top:-.25,bottom:.25}
   const at=(x,z,y=0)=>stepSurface({x,y,z},[tread])
-  assert.equal(at(-228,16),'splash')
+  assert.equal(at(-228,16),'timber')
   assert.notEqual(at(-228,16,.45),'splash')
   assert.equal(at(-232,59),'timber')
   assert.equal(at(-228,-98),'step')

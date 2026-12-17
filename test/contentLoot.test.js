@@ -74,7 +74,7 @@ test('具名物资、旧格子元组和交易分组共用一份只读目录，�
   // DL3 with revised catalogue labels. The same order, non-label columns and commerce tabs are preserved.
   assert.equal(
     digest([items, tradeGroups, prices, plans, lootCatalog.displayItems]),
-    '7d3a9944c496b1f416edb93f17539fb99117af532e9fae6493739189d7942343',
+    '4bd5bd6664541d0f3a5f81a8284e3bd2ffdec54369d44e55c407755c013ca508',
   )
 })
 
@@ -110,10 +110,10 @@ test('扩展配件目录的固定种子序列、未知容器回退、每件装�
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
   // One uninterrupted stream catches changes to draw counts and RNG consumption, too.
   const draws = [...names, '未知容器'].map((name) => Array.from({ length: 512 }, () => roll(name, random)))
-  assert.equal(digest(draws), '8dc81cf5397c9a54213c8dfddf289e73ff1225b76fbf06feb40225c46aa835ca')
+  assert.equal(digest(draws), '452aee3932e9e00db43f000293314db75528cde1fe2df90387ef06cc2d4681c9')
   assert.equal(
     digest(Object.keys(items).map(gearSources)),
-    'af40bf95495876f974010f870a98de19552961fc05475cf5c67861b6ff739893',
+    '3116592c996528addf1d60e02891c13bc93aa9d0aa9e443ff97a3fcf82c0d90e',
   )
 })
 

@@ -12,12 +12,13 @@ const primary = [
   ['hip', '腰际射击精度', 'M2 12h5m10 0h5M12 2v5m0 10v5M10 12h4m-2-2v4'],
 ]
 const groups = primary.filter(([id]) => id !== 'range')
+const metresPerSecond = (value) => `每秒 ${value} 米`
 const secondary = [
   ['armor', '护甲伤害'],
-  ['rpm', '射速', ' 发/分'],
+  ['rpm', '射速', ' RPM'],
   ['capacity', '容量'],
   ['mode', '开火模式'],
-  ['speed', '枪口初速', ' 米/秒'],
+  ['speed', '枪口初速', metresPerSecond],
   ['sound', '枪声传播距离', ' 米'],
 ]
 const descriptions = {
@@ -32,11 +33,12 @@ const icon = (d) =>
 const number = (v, n = 2) => (typeof v === 'string' ? v : String(Number(v.toFixed(n))))
 const polarity = (delta) => (delta > 0 ? 'ga-up' : delta < 0 ? 'ga-down' : '')
 const signed = (v) => `${v > 0 ? '+' : ''}${number(v)}`
-const fmt = (value, unit = '') => number(value) + unit
+const fmt = (value, unit, digits) => typeof unit === 'function' ? unit(number(value, digits)) : number(value, digits) + unit
 function difference(value, old, unit = '', lower = false) {
   if (typeof value === 'string' || number(value) === number(old)) return fmt(value, unit)
   const delta = Number((value - old).toFixed(2))
-  return `<span class="${polarity(lower ? -delta : delta)}">${number(value)}<span class="ga-delta">(${signed(delta)})</span>${unit}</span>`
+  const amount = `${number(value)}<span class="ga-delta">(${signed(delta)})</span>`
+  return `<span class="${polarity(lower ? -delta : delta)}">${fmt(amount, unit)}</span>`
 }
 function meter(value, original) {
   // Preserve the interval past 100 when a build exceeds the ordinary scale.
@@ -48,6 +50,12 @@ function meter(value, original) {
 function headline([key, name, symbol, unit], next, prev) {
   return `<span class="ga-key">${icon(symbol)}${name}</span><span class="ga-amount">${difference(next[key], prev[key], unit)}</span>${meter(next[key], prev[key])}`
 }
+// Non-interactive raid readout, with the same labels, units and scales as the bench.
+export function statLines(stats) {
+  return `<div class="ga-summary">${primary.map(row =>
+    `<div class="ga-line">${headline(row, stats, stats)}</div>`).join('')}</div>`
+}
+
 function getView({ gear, base, initial, moduleOn }) {
   const naked = { weapon: gear.weapon }
   const active = gameStats(gear, moduleOn)
@@ -146,9 +154,9 @@ function damageChart(next, prev, distance) {
      ${Array.from({ length: 6 }, (_, i) => `${tick(0, (i * chartHeight) / 5, chartWidth, 0)}<text x="-7" y="${(i * chartHeight) / 5 + 4}" text-anchor="end">${(1 - i / 5).toFixed(1)}</text>`).join('')}
      ${Array.from({ length: 5 }, (_, i) => `${tick((i * chartWidth) / 4, 0, 0, chartHeight)}<text x="${(i * chartWidth) / 4}" y="169" text-anchor="${i === 4 ? 'end' : 'middle'}">${(i * end) / 4}${i === 4 ? ' (米)' : ''}</text>`).join('')}
      ${changed ? stepCurve(prev, end, '#bac6cd80') : ''}
-     ${stepCurve(next, end, changed ? '#72e2c1' : '#b4c2ce')}
+     ${stepCurve(next, end, changed ? '#58c5f5' : '#b4c2ce')}
      <path data-ga-mark stroke="#adccdb" stroke-width=".75" stroke-dasharray="3 3" fill="none"/>
-     <circle data-ga-dot r="3" fill="#c7fff2" stroke="#5fa699" stroke-width="1.3"/>
+     <circle data-ga-dot r="3" fill="#daf1ff" stroke="#4286ba" stroke-width="1.3"/>
    </g>
  </svg>
  <input type="range" min="0" max="${end}" value="${distance}" data-attr-distance aria-label="查看距离" step="1">
@@ -157,7 +165,7 @@ function damageChart(next, prev, distance) {
    changed
      ? legend([
          ['原值', '#aab7c4'],
-         ['当前', '#72e2c1'],
+         ['当前', '#58c5f5'],
        ])
      : ''
  }`
@@ -187,7 +195,7 @@ const details = {
   handling: [
     ['adsMs', '当前开镜时间', ' ms', true],
     ['sprintMs', '当前跑停恢复时间', ' ms', true],
-    ['walkSpeed', '开镜时移动速度', ' 米/秒'],
+    ['walkSpeed', '开镜时移动速度', metresPerSecond],
   ],
   stability: [
     ['sway', '当前呼吸晃动范围', '°', true],
@@ -203,7 +211,7 @@ const details = {
   ],
 }
 const light = '#c5d2dd'
-const mint = '#71e9bf'
+const mint = '#58c5f5'
 const coral = '#e78982'
 function legend(items) {
   return `<div class="ga-legend">${items.map(([caption, color]) => `<span style="--ga-color:${color}"><i></i>${caption}</span>`).join('')}</div>`
@@ -211,7 +219,7 @@ function legend(items) {
 function lines(id, next, prev) {
   return `<div class="ga-breakdown">${details[id]
     .map(([k, label, unit = '', lower]) => {
-      const format = (v) => number(v, ['sway', 'maxSpread', 'spread'].includes(k) ? 3 : 2) + unit
+      const format = (v) => fmt(v, unit, ['sway', 'maxSpread', 'spread'].includes(k) ? 3 : 2)
       const changed = format(next[k]) !== format(prev[k])
       const dir = polarity((next[k] - prev[k]) * (lower ? -1 : 1))
       return `<div data-ga-detail="${k}"><span>${label}</span><span>${changed ? `<span class="ga-was">${format(prev[k])}</span><i class="${dir}">➜</i>` : ''}${format(next[k])}</span></div>`

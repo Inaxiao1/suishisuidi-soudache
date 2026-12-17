@@ -1,7 +1,7 @@
 /* Reference canvas 960 × 720. The summary also lives inside the host's
    narrow inventory and preview panels. All measurements below are local. */
 :is(.ga-summary, dialog[data-attributes]) {
-  --ga-mint: #72e7bf;
+  --ga-mint: var(--ui-accent);
   --ga-red: #ed8a85;
   --ga-edge: #b4c0cb3d;
   color: #e1e6ed;
@@ -63,7 +63,7 @@ dialog[data-attributes] button:hover:not(:disabled) {
 }
 .ga-summary button:focus-visible,
 dialog[data-attributes] button:focus-visible {
-  outline: 1px solid #b4eedd;
+  outline: 1px solid #b4dcee;
   outline-offset: -1px;
 }
 :is(.ga-summary, dialog[data-attributes]) .ga-options button:disabled {
@@ -317,7 +317,7 @@ dialog[data-attributes] [data-attr-tab] {
 dialog[data-attributes] [data-attr-tab][aria-pressed='true'] {
   border-color: #e5edf5d6;
   color: #fff;
-  background: linear-gradient(104deg, #c7d4df35, #a6adba1b);
+  background: var(--ui-tab);
 }
 .ga-banner {
   position: absolute;
@@ -335,7 +335,6 @@ dialog[data-attributes] [data-attr-tab][aria-pressed='true'] {
   font-size: 2.02em;
   font-weight: 640;
   line-height: 1.2;
-  background: repeating-linear-gradient(-50deg, transparent 0 2px, #c2d0d90b 2px 3px);
   padding-right: 1rem;
   margin: 0;
   color: #d5dbe3;
@@ -474,7 +473,7 @@ dialog[data-attributes] input[data-attr-distance]::-moz-range-thumb {
   width: 1px;
 }
 .ga-curve:has(input:focus-visible) {
-  outline: 1px solid #7ffdd678;
+  outline: 1px solid #7fd6fd78;
   outline-offset: 2px;
 }
 .ga-legend {
