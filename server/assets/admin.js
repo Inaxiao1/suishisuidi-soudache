@@ -82,7 +82,11 @@ function totals(db, accountDb) {
   }
   const read = assets ? assetReader(db) : null
   for (const row of db.prepare('SELECT account,revision,data FROM room_profiles').iterate()) {
-    protect(registered.get(row.account), '资产缺少账号')
+    // Temporary sessions have no online_users row. Keep their entire
+    // ledger, item, escrow and uniqueness checks in the same audit.
+    if (/^preview-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(row.account))
+      stats.previewProfiles = (stats.previewProfiles ?? 0) + 1
+    else protect(registered.get(row.account), '资产缺少账号')
     const version = read?.(row.account).format ?? 0
     if (version < assetVersion) stats.legacy++
     const profile = migrateProfile(JSON.parse(row.data), version)

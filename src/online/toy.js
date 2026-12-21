@@ -10,7 +10,10 @@ export const authHeaders = () => (bearer ? { Authorization: 'Bearer ' + bearer }
 export const toyProtocols = () => (bearer ? ['spillway', 'toy.' + bearer] : undefined)
 const sdk = () => globalThis.toy
 const sdkUrl = 'https://s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js'
-let sdkLoader
+let sdkLoader, cloudGuard, cloudConflict = false
+const profileKey = (p) => typeof p?.toyOpenId === 'string' ? p.toyOpenId.trim() : ''
+const pidPattern = /^pid-[a-f0-9-]{16,64}$/
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 const head = 'ssdc_head'
 export function encodeCloud(stamp, blob) {
   const pieces = blob.match(/.{1,1000}/g)
@@ -87,11 +90,11 @@ function serviceFailure(error) {
 }
 const limited = (e) => Number(e?.code) === 307044
 export const cloudStatus = () => status
-async function readSdk(method, timeout) {
+async function readSdk(method, timeout, ...args) {
   let timer
   try {
     return await Promise.race([
-      sdk()[method](),
+      sdk()[method](...args),
       new Promise((_, reject) => {
         timer = setTimeout(() => reject(Object.assign(Error('Toy 响应超时'), { type: 'timeout' })), timeout)
       }),
@@ -161,40 +164,43 @@ export function loginToy(request, progress = () => {}) {
       }
     }
     progress('正在核对云存档')
-    const rawCloud =
-      typeof bridge.getCloudStorage === 'function'
-        ? await readSdk('getCloudStorage', 5000).catch(() => null)
-        : null
-    let backup = {}
-    if (rawCloud) {
-      try { backup = readCloud(rawCloud) } catch {}
-    }
-    let payload
-    if (token) {
-      payload = { token, nickname: profile?.nickname, cloud: backup.cloud }
-    } else {
-      const pidPattern = /^pid-[a-f0-9-]{16,64}$/
-      let profileId =
-        typeof profile?.toyOpenId === 'string' && profile.toyOpenId.trim()
-          ? profile.toyOpenId.trim()
-          : ''
-      if (!profileId && typeof rawCloud?.ssdc_pid === 'string' && pidPattern.test(rawCloud.ssdc_pid)) {
-        profileId = rawCloud.ssdc_pid
-      }
-      if (!profileId) {
+    const openId = profileKey(profile)
+    let rawCloud, backup = {}
+    if (typeof bridge.getCloudStorage === 'function') {
+      for (let attempt = 0; attempt < 2; attempt++) {
         try {
-          const stored = localStorage.getItem('ssdc_pid')
-          if (typeof stored === 'string' && pidPattern.test(stored)) profileId = stored
-        } catch {}
-      }
-      if (!profileId) profileId = 'pid-' + crypto.randomUUID()
-      if (profileId.startsWith('pid-')) {
-        try { localStorage.setItem('ssdc_pid', profileId) } catch {}
-        if (!isPreviewHost && rawCloud && rawCloud.ssdc_pid !== profileId && typeof bridge.setCloudStorage === 'function') {
-          await Promise.resolve().then(() => bridge.setCloudStorage({ ssdc_pid: profileId })).catch(() => {})
+          rawCloud = await readSdk('getCloudStorage', 4500)
+          backup = readCloud(rawCloud)
+          break
+        } catch (err) {
+          // A rejected, incomplete or throttled read must never mean "empty".
+          if (limited(err) || attempt || err?.type === 'timeout' && (token || openId)) break
+          await wait(350)
         }
       }
-      payload = { profileId, nickname: profile?.nickname, cloud: backup.cloud }
+    }
+    let pid = rawCloud?.ssdc_pid
+    if (pid != null && (typeof pid !== 'string' || !pidPattern.test(pid)))
+      throw Error('云端账号标识异常，已保留原档案')
+    // Only a platform-scoped identifier can resume a profile. Never consume
+    // the old browser-wide ssdc_pid, even on the same device.
+    if (!token && !openId && !pid) {
+      if (owner || rawCloud?.ssdc_owner) throw Error('账号标识发生变化，请重新进入')
+      if (backup.cloud !== null || !profile?.nickname || !bridge.setCloudStorage)
+        throw Error('未读到 B站账号标识，请重试云存档连接')
+      const candidate = 'pid-' + crypto.randomUUID()
+      await readSdk('setCloudStorage', 5000, { ssdc_pid: candidate })
+      const confirmed = await readSdk('getCloudStorage', 5000)
+      if (confirmed?.ssdc_pid !== candidate || readCloud(confirmed).cloud !== null)
+        throw Error('云端账号发生变化，请重新进入')
+      pid = candidate
+      rawCloud = confirmed
+    }
+    if (owner && (cloudGuard.openId !== openId || cloudGuard.pid !== pid))
+      throw Error('登录账号已变化，请重新进入')
+    const payload = {
+      ...(token ? { token } : { profileId: openId || pid }),
+      nickname: profile?.nickname, cloud: backup.cloud,
     }
     progress('正在连接行动服务器')
     let result
@@ -205,13 +211,18 @@ export function loginToy(request, progress = () => {}) {
     }
     if (!result?.user?.id || result.user.preview || !result.bearer) throw Error('游戏服务器返回的登录信息不完整')
     if (owner && result.user.id !== owner) throw Error('登录账号已变化，请重新进入')
+    if (rawCloud?.ssdc_owner && rawCloud.ssdc_owner !== result.user.id)
+      throw Error('B站账号与当前云档不符，已停止同步')
+    cloudGuard = { openId, pid, nickname: profile?.nickname }
+    cloudConflict = !!result.cloudConflict
     send = request
     owner = result.user.id
     bearer = result.bearer
     loginIssue = ''
-    cloudReadable = Object.hasOwn(backup, 'cloud')
+    cloudReadable = !cloudConflict && !result.cloudPending && Object.hasOwn(backup, 'cloud')
     saved = backup.stamp || ''
-    if (!cloudReadable) report('未读到云档，已保留服务器档案')
+    if (cloudConflict) report('发现两份档案，已保留两份并暂停云写入')
+    else if (!cloudReadable) report('云档未核对，当前进度保存于服务器')
     else if (saved) report('云端已同步')
     try {
       submitted = Number(sessionStorage.getItem('xp:' + owner) || 0)
@@ -295,17 +306,31 @@ async function submit() {
     if (limited(e)) scheduleBackoff()
   }
 }
+// Recheck ownership after fetching the export. A background tab may still
+// have the last user's session when the B站 app changes accounts.
+async function verifyDestination(stamp) {
+  const profile = await readSdk('getUserProfile', 5000)
+  const current = await readSdk('getCloudStorage', 5000)
+  const remote = readCloud(current)
+  const old = cloudGuard
+  if (profileKey(profile) !== old.openId || (!old.openId && profile?.nickname !== old.nickname) ||
+      current.ssdc_pid !== old.pid || (current.ssdc_owner && current.ssdc_owner !== owner))
+    throw Error('账号已变化')
+  if ((remote.stamp || '') !== saved && remote.stamp !== stamp) throw Error('云档已变化')
+  return remote.stamp === stamp
+}
 export async function syncToy(manual = false) {
   if (!signedSession() || writing) return
+  if (cloudConflict) return
   if (!cloudReadable) {
     if (!manual) return
     writing = true
     try {
-      const backup = readCloud(await readSdk('getCloudStorage', 5000))
-      saved = backup.stamp || ''
-      cloudReadable = true
+      const next = await loginToy(send)
+      if (!cloudReadable) return
+      checkpoint(next)
     } catch {
-      report('未读到云档，已保留服务器档案')
+      report('无法核对云档，请重新登录')
       return
     } finally { writing = false }
   }
@@ -322,19 +347,25 @@ export async function syncToy(manual = false) {
   report('同步中')
   try {
     const { blob, stamp } = await send('cloud')
-    await sdk().setCloudStorage(encodeCloud(stamp, blob))
+    if (!(await verifyDestination(stamp))) {
+      await readSdk('setCloudStorage', 6000, { ...encodeCloud(stamp, blob), ssdc_owner: owner })
+    }
     saved = stamp
     backoff = 0
     if (pending === requested) pending = stamp
     report('云端已同步')
   } catch (e) {
-    if (limited(e)) {
+    if (e?.message === '账号已变化' || e?.message === '云档已变化') {
+      cloudConflict = true
+      report('账号或云档已变化，请重新进入')
+      return
+    } else if (limited(e)) {
       scheduleBackoff()
       report('云端繁忙，服务器已保存')
     } else report('云端待重试，服务器已保存')
   } finally {
     writing = false
-    if (!blocked) void submit()
+    if (!blocked && !cloudConflict && requested === saved) void submit()
     if (!blocked && pending !== requested && pending !== saved) schedule()
   }
 }
@@ -346,7 +377,7 @@ export function checkpoint(data) {
   if (!signedSession() || !data.hub || data.user.id !== owner) return
   const stamp = data.revision + ':' + data.hub.rev
   // Heartbeats with unchanged state never call a platform write API.
-  if (stamp === pending) return
+  if (cloudConflict || stamp === pending) return
   pending = stamp
   score = data.hub.xp
   if (!cloudReadable) return
@@ -359,10 +390,15 @@ if (isToy && typeof document !== 'undefined')
   })
 // This page owns the match socket. Keep the save current even when a player
 // closes the result screen without navigating back to the lobby.
-export async function syncResult() {
+export async function syncResult(arena = false) {
   if (!isToy || previewSession || !owner) return
   try {
-    const state = await send('state')
+    let state = await send('state')
+    for (const ms of [250, 500, 1000, 2000]) {
+      if (!arena || state.profile) break
+      await wait(ms)
+      state = await send('state')
+    }
     checkpoint(state)
     await syncToy()
   } catch {

@@ -216,12 +216,8 @@ export async function openWeb({
             : await bridge.authenticate(data.token)
       if (closing) throw message(503, '服务正在关闭')
       const login = identity.enterToy(verified, data.nickname, source(req))
-      lobby.restore(login.user, () => {
-        if (data.cloud === null) return null
-        if (!data.cloud) throw message(503, '云存档读取失败，请重新进入')
-        return bridge.unpack(login.user, data.cloud)
-      })
-      return { ...lobby.action(login.user, 'state'), bearer: login.bearer }
+      const cloud = lobby.restoreToy(login.user, data.cloud, bridge.unpack)
+      return { ...lobby.action(login.user, 'state'), ...cloud, bearer: login.bearer }
     }
     if (op === 'preview') {
       const login = previewLogin(req, data.nickname)
@@ -270,6 +266,7 @@ export async function openWeb({
       throw message(409, '房间状态已变化，请刷新页面')
     if (op === 'cloud') {
       if (!user.toy || user.preview) throw message(403, '请使用 Toy 登录')
+      if (lobby.cloudPending(user.id)) throw message(409, '云档尚未核对，已暂停写入')
       const { profile, revision, hub } = lobby.describe(lobby.action(user, 'state'))
       if (!profile) throw message(409, '行动结束后同步')
       const contacts = lobby.backupContacts(user.id)

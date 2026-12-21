@@ -98,7 +98,7 @@ export async function startLobby({ canvas, info, sound, initial }) {
     index: 0,
     confirm: '',
     joinCode: invitation(),
-    playMode: 'raid',
+    playMode: location.hash === '#duel' ? 'duel' : 'raid',
     options: { capacity: 4, spread: true, patrols: true, entry: null, arenaZone: 'random' },
     unsecured: !window.isSecureContext,
     get queued() {
@@ -307,7 +307,7 @@ export async function startLobby({ canvas, info, sound, initial }) {
       }
       changeScreen('play', '#match=' + encodeURIComponent(id))
     }
-    if (fromQueue) announceMatch(rememberDesign(model), enter)
+    if (fromQueue) announceMatch(rememberDesign(model), enter, model.data.room?.mode === 'duel')
     else enter()
   }
   const showSupplies = () => ['kit', 'bench', 'workshop'].includes(model.view)
@@ -406,6 +406,7 @@ export async function startLobby({ canvas, info, sound, initial }) {
     }
     if (data.user?.id !== old.user?.id) crew.receive({})
     model.data = data
+    if (data.room?.mode === 'duel') model.playMode = 'duel'
     crew.receive(data)
     checkpoint(data)
     if (!self(data)?.ready || data.user?.id !== old.user?.id) armedRoom = ''

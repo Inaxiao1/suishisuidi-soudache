@@ -165,6 +165,7 @@ function frame(previous, current, edits, compact) {
     previous.finished ||
     current.finished ||
     tick <= previous.tick ||
+    !!previous.arena !== !!current.arena ||
     !!previous.squad !== !!current.squad
   )
     return { type: 'full', tick, state: current }
@@ -180,6 +181,12 @@ function frame(previous, current, edits, compact) {
       key === 'players' && compact,
     )
     if (edit) packet[key] = edit
+  }
+  // The client gates movement and fire on the authoritative arena phase.
+  // Send only changed fields so the clock does not resend the zone and roster.
+  if (current.arena) {
+    for (const key of Object.keys(current.arena))
+      if (!same(previous.arena[key], current.arena[key])) (packet.arena ??= {})[key] = current.arena[key]
   }
   for (const key of Object.keys(current.self)) {
     if (!same(previous.self[key], current.self[key])) (packet.self ??= {})[key] = current.self[key]
@@ -231,6 +238,7 @@ export function applyWireFrame(previous, packet) {
   )
     throw new Error('Frame baseline mismatch or out-of-order tick')
   const state = { ...previous, tick: packet.tick, self: { ...previous.self, ...packet.self } }
+  if (packet.arena) state.arena = { ...previous.arena, ...packet.arena }
   for (const key of ['ack', 'received', 'search']) if (Object.hasOwn(packet, key)) state[key] = packet[key]
   for (const key of lists) if (packet[key]) state[key] = update(previous[key], packet[key])
   if (packet.receipts) {

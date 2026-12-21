@@ -421,7 +421,7 @@ export class HUD {
         )
         const waiting = !arena.round || arena.round <= 0
         const rNum = Math.max(1, arena.round || 1)
-        setNode(an.round, `R${rNum} / ${arena.roundsToWin}胜`)
+        setNode(an.round, `R${rNum} · ${arena.roundsToWin}胜`)
         setNode(an.clock, waiting ? '候场' : clock(Math.ceil(arena.phaseTimer)))
         const pipsHtml = (score, total) =>
           Array.from({ length: total }, (_, i) => (i < score ? '<i class="on"></i>' : '<i></i>')).join('')

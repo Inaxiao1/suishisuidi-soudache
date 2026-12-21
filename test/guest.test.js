@@ -122,7 +122,7 @@ test('Toy 空凭证、未知异常和超时拒绝登录；无令牌权限时回�
     delete globalThis.toy
     globalThis.localStorage = oldLocal
   })
-  const api = await import('../src/online/toy.js?guest-test')
+  let api = await import('../src/online/toy.js?guest-test')
   const requests = []
   async function login(op, body) {
     requests.push({ op, body })
@@ -164,7 +164,8 @@ test('Toy 空凭证、未知异常和超时拒绝登录；无令牌权限时回�
   assert.match(requests.at(-1).body.profileId, /^pid-[a-f0-9-]{16,64}$/)
   const firstPid = requests.at(-1).body.profileId
   assert.equal(cloud.ssdc_pid, firstPid)
-  assert.equal(globalThis.localStorage.getItem('ssdc_pid'), firstPid)
+  assert.equal(globalThis.localStorage.getItem('ssdc_pid'), null)
+  globalThis.localStorage.setItem('ssdc_pid', 'pid-' + crypto.randomUUID())
 
   // Subsequent no_permission reuses the persisted ssdc_pid
   globalThis.toy.getIdentityToken = () => { throw { type: 'no_permission', code: 307059 } }
@@ -173,6 +174,8 @@ test('Toy 空凭证、未知异常和超时拒绝登录；无令牌权限时回�
 
   // toyOpenId takes precedence when supplied by getUserProfile
   globalThis.toy.getUserProfile = async () => ({ nickname: 'fixture', toyOpenId: 'toy-open-123' })
+  await assert.rejects(api.loginToy(login), /账号已变化/)
+  api = await import('../src/online/toy.js?fresh-platform-login')
   await api.loginToy(login)
   assert.equal(requests.at(-1).body.profileId, 'toy-open-123')
 

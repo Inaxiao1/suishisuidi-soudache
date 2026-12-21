@@ -59,7 +59,7 @@ export function connectRoom(
       },
     }
     socket.onopen = () =>
-      send({ type: 'join', version: PROTOCOL_VERSION, contentVersion, ticket, actorMask: ACTOR_MASK })
+      send({ type: 'join', version: PROTOCOL_VERSION, contentVersion, ticket, actorMask: ACTOR_MASK, arenaDelta: 1 })
     socket.onclose = (event) => {
       if (!current) reject(Error('room handshake failed ' + event.code))
       onClose(event.code)

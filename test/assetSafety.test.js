@@ -250,3 +250,28 @@ test('备份不将进行中的行动当作可离线结算的存档', async (t) =
   assert.equal(q.pending.runId, 'mission1')
   assert.deepEqual(q.stash, before.stash)
 })
+
+test('备份包含临时联机档案，普通孤档及不完整的预览编号仍须拒绝', async t => {
+  const { data, store, root } = setup(t)
+  store.visit('preview-' + crypto.randomUUID())
+  const copy = join(root, 'preview-backup')
+  await backupAssets(data, copy)
+  const { audit } = await verifyBackup(copy)
+  assert.equal(audit.profiles, 1)
+  assert.equal(audit.previewProfiles, 1)
+  store.visit('preview-fake')
+  assert.throws(() => auditAssets(data), /缺少账号/)
+})
+
+test('1v1 结算回执与积分同一事务，重复投递只生效一次，失败可重试', t => {
+  const { store, id } = setup(t)
+  const before = store.visit(id)
+  const add = q => { q.credits += 8000 }
+  assert.throws(() => store.arenaReward(id, 'match1', q => { add(q); throw Error('取消事务') }))
+  assert.equal(store.visit(id).revision, before.revision)
+  store.arenaReward(id, 'match1', add)
+  store.arenaReward(id, 'match1', add)
+  const after = store.visit(id)
+  assert.equal(after.profile.credits, before.profile.credits + 8000)
+  assert.equal(after.revision, before.revision + 1)
+})

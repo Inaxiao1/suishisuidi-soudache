@@ -107,7 +107,7 @@ function welcome(mode, info) {
     paused = mode === 'pause'
   const title = { waiting: '等待其他干员', disconnected: '连接中断', pause: '行动菜单' }[mode]
   return (
-    bar(info.count === 1 ? '单人行动' : '多人行动') +
+    bar(info.arena ? (info.ranked ? '1v1 排位' : '1v1 竞技场') : info.count === 1 ? '单人行动' : '多人行动') +
     `<div class="rp-intro">
     <div class="rp-intro-text">
       <div class="rp-overline">随时随地搜打撤　　<span data-rp="area"></span></div>
@@ -126,7 +126,7 @@ function welcome(mode, info) {
     ${
       paused
         ? `<div class="rp-actions" data-rp="confirm" hidden>
-      <p>${info.practice ? '结束训练后保留原装备，本局物资不带出。' : '放弃后仅保留安全箱物资。'}</p>
+      <p>${info.arena ? (info.ranked ? '退出排位将按弃赛扣分，仓库装备不受影响。' : '退出本次对决不计排位积分，原装备保留。') : info.practice ? '结束训练后保留原装备，本局物资不带出。' : '放弃后仅保留安全箱物资。'}</p>
       ${action('confirm', '确认放弃', 'rp-warning')}${action('cancel', '取消')}
     </div>`
         : ''
@@ -148,7 +148,7 @@ function results(snapshot, again) {
   const { result: r } = snapshot
   if (r.arena) {
     const a = r.arena
-    const title = r.reason === 'abandoned' ? '已退出对决' : r.win ? '对决胜利' : '对决失利'
+    const title = r.reason === 'draw' ? '对决平局' : r.reason === 'abandoned' ? '已退出对决' : r.win ? '对决胜利' : '对决失利'
     const st = a.stats || { shots: 0, hits: 0, headshots: 0, accuracyPct: 0, headshotPct: 0, avgDamage: 0 }
     const rk = a.ranked && a.rank ? a.rank : null
     const afterRank = rk ? rankOf(rk.afterRp) : null
@@ -202,7 +202,7 @@ function results(snapshot, again) {
         ${metric('场均输出', `${st.avgDamage}`)}
         ${metric('行动用时', time(r.seconds))}
       </div>
-      <p>${a.ranked ? '综合胜负、段位差距、命中率、爆头率与局势表现计算排位积分；原装备与仓库物资保持不变。' : '本场为非排位对决，不计入排位积分；仓库物资与装备耐久保持不变。'}</p>
+      <p>${r.reason === 'draw' ? '五回合总比分相同，积分不变，原装备保留。' : a.ranked ? '综合胜负、段位差距、命中率、爆头率与局势表现计算排位积分；原装备与仓库物资保持不变。' : '本场为非排位对决，不计入排位积分；仓库物资与装备耐久保持不变。'}</p>
       <div class="rp-result-foot">${action('lobby', '返回大厅', 'rp-go')}</div>
     </section>`
     )
@@ -662,11 +662,11 @@ export function createPanels(root, { send, play, show: navigate, reconnect, aban
     if (mode === 'result'||mode==='settings') return
     text('area', self ? zone(self.x, self.z, self.y) : '峡谷水电站')
     const defaults = {
-      waiting: context.code
+      waiting: context.arena ? '等待双方载入热区。开战前任一方退出将取消对局，不结算积分。' : context.code
         ? '正在等待其他干员载入地图，到齐或等待超时后将自动进入战场；退出仅影响本人，其余干员不受影响。'
         : '请使用各自的席位链接加入。全员到齐后将自动进入战场。',
       disconnected: '连接已断开，请尽快重新连接。',
-      pause: '对局仍在继续，注意剩余时间。',
+      pause: context.ranked ? '排位仍在进行，离开对局将按弃赛扣分。' : '对局仍在继续，注意剩余时间。',
     }
     if (mode === 'disconnected') button('reconnect').hidden = !context.canReconnect
     text('message', context.message || defaults[mode])

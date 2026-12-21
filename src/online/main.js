@@ -73,6 +73,11 @@ async function boot() {
       }, { once: true })
   }
   if (!matchId) return startLobby({ canvas, info, sound, initial })
+  if (isToy && (initial.room?.matchId !== matchId || initial.room.settled)) {
+    clearDestination()
+    info('对局已结束或已取消，已返回大厅')
+    return startLobby({ canvas, info, sound, initial })
+  }
   const seat = await request('seat', { matchId })
   return startOnline({ canvas, sound, info, seat })
 }

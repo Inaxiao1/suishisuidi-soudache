@@ -35,7 +35,7 @@ export function communityRail(h, user) {
   return `<nav class="crew-rail" aria-label="干员档案"><b>Lv. ${h.level}</b>${Object.entries(tabs)
     .map(
       ([key, name]) =>
-        `<button data-lobby="hub" data-tab="${key}" class="${badge(h, key) ? 'crew-dot' : ''}">${key === 'social' && h.invitation ? '组队邀请' : name}</button>`,
+        `<button data-lobby="hub" data-tab="${key}" class="${badge(h, key) ? 'crew-dot' : ''}">${key === 'social' && h.invitation ? (h.invitation.duel ? '约战邀请' : '组队邀请') : name}</button>`,
     )
     .join('')}</nav>`
 }
@@ -58,9 +58,9 @@ function contacts(h, results, query, room, removing) {
             ? button('remove', '撤回申请', id)
             : button('add', '加好友', id)
     const joined = room?.members.some((m) => m.id === id)
-    return `<article><div><h3>${html(name)} <small>Lv. ${levelOf(xp)}</small></h3><small class="${online ? 'crew-lit' : ''}">${online ? '在线' : '离线'}${state === 'in' ? '　申请成为好友' : state === 'out' ? '　等待确认' : ''}</small></div><aside>${controls}${button('invite', joined ? '同队' : '邀请组队', id, !online || joined, true)}</aside></article>`
+    return `<article><div><h3>${html(name)} <small>Lv. ${levelOf(xp)}</small></h3><small class="${online ? 'crew-lit' : ''}">${online ? '在线' : '离线'}${state === 'in' ? '　申请成为好友' : state === 'out' ? '　等待确认' : ''}</small></div><aside>${controls}${button('invite', joined ? '已加入' : room?.mode === 'duel' ? '邀请约战' : '邀请组队', id, !online || joined || !!(room && (room.phase !== 'lobby' || room.members.length >= room.capacity)), true)}</aside></article>`
   }
-  return `${inv ? `<article class="crew-invite"><h3>${html(inv.name)} 邀请你加入小队</h3><aside>${button('decline', '拒绝', inv.id)}${button('join', '接受邀请', inv.id, false, true)}</aside></article>` : ''}
+  return `${inv ? `<article class="crew-invite"><h3>${html(inv.name)} 邀请你${inv.duel ? '参加 1v1 约战' : '加入小队'}</h3><aside>${button('decline', '拒绝', inv.id)}${button('join', '接受邀请', inv.id, false, true)}</aside></article>` : ''}
   <form><input type="search" placeholder="输入干员名称" aria-label="搜索干员" value="${html(query)}" maxlength="48" required><button>搜索</button>${results ? button('clear', '清空') : ''}</form>
   ${results ? `<h4>搜索结果</h4>${results.map(render).join('') || empty('没有找到该干员')}` : ''}
   <h4>我的好友　${h.contacts.filter((p) => p.state === 'friend').length}</h4>

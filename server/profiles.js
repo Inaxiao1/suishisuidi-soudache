@@ -72,7 +72,15 @@ export function openProfiles(path, { trading = false, now = Date.now } = {}) {
     `)
     transaction(db, () => {
       installAssets(db)
-      if (trading) upgradeMarket(db)
+      if (trading) {
+        upgradeMarket(db)
+        db.exec(`
+          CREATE TABLE IF NOT EXISTS arena_receipts(
+            account TEXT NOT NULL, match TEXT NOT NULL, PRIMARY KEY(account,match)
+          ) STRICT;
+          CREATE TABLE IF NOT EXISTS cloud_pending(account TEXT PRIMARY KEY) STRICT;
+        `)
+      }
     })
     if (trading) {
       market = openMarket(db, now)
@@ -97,6 +105,36 @@ export function openProfiles(path, { trading = false, now = Date.now } = {}) {
       social.note(user, profile)
       social.restore(user.id, record.contacts)
     })
+  }
+  // An outage on first contact is not evidence of an empty cloud. Keep
+  // the server playable but withhold exports until a successful empty read.
+  function cloudPending(id) {
+    return !!db.prepare('SELECT 1 FROM cloud_pending WHERE account=?').get(id)
+  }
+  function restoreToy(user, cloud, unpack) {
+    const existing = assets.read(user.id)
+    if (cloud === undefined) {
+      if (!existing) db.prepare('INSERT OR IGNORE INTO cloud_pending VALUES(?)').run(user.id)
+      return { cloudPending: cloudPending(user.id) }
+    }
+    if (cloud === null) {
+      if (cloudPending(user.id)) db.prepare('DELETE FROM cloud_pending WHERE account=?').run(user.id)
+      return {}
+    }
+    // Check the owner even if the authoritative profile already exists.
+    const snapshot = unpack(user, cloud)
+    if (!existing) {
+      restore(user, () => snapshot)
+      db.prepare('DELETE FROM cloud_pending WHERE account=?').run(user.id)
+    }
+    return cloudPending(user.id) ? { cloudConflict: true } : {}
+  }
+  function arenaReward(account, match, change) {
+    return checkout(account, (profile) => {
+      // The receipt and the actual credit / RP mutation commit together.
+      if (db.prepare('INSERT OR IGNORE INTO arena_receipts VALUES(?,?)').run(account, match).changes)
+        change(profile)
+    }, { reason: 'arena.reward' })
   }
   let closed = false
   // A short-lived lobby edit and a long-running raid take the same lease.
@@ -298,6 +336,9 @@ export function openProfiles(path, { trading = false, now = Date.now } = {}) {
     ...(market && {
       social,
       restore,
+      restoreToy,
+      cloudPending,
+      arenaReward,
       contact: (...args) => transaction(db, () => social.update(...args)),
       trade,
       quotes,

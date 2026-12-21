@@ -239,7 +239,7 @@ test('SDK 调用按版本合批，限流后等待手动重试，跳转和校验�
   globalThis.toy = {
     getIdentityToken: async () => ({ token: 'fixture' }),
     getUserProfile: async () => ({ nickname: '北辰' }),
-    getCloudStorage: async () => ({}),
+    getCloudStorage: async () => stored ?? {},
     setCloudStorage: async (items) => {
       calls++
       if (limited) throw { code: 307044 }
@@ -356,4 +356,97 @@ test('profileAuth 关闭时拒绝无令牌登录，开启后支持持久联机�
   const recovered = await restored.call(null, 'toy', { profileId: 'toy-open-1', nickname: '风筝', cloud: backup.blob })
   assert.equal(recovered.user.id, first.user.id)
   assert.equal(recovered.hub.tickets, 1)
+})
+
+test('云读取中断仍能进服，恢复后不覆盖已存在的老云档或新服务器档案', async t => {
+  const live = await service(t, {}, { profileAuth: true })
+  const newUser = { profileId: 'fresh-user-1', nickname: '未读云' }
+  const fresh = await live.call(null, 'toy', newUser)
+  assert.ok(fresh.profile && fresh.cloudPending)
+  await live.call(fresh, 'cloud', {}, 409)
+  const claim = await live.call(fresh, 'reward', { kind: 'claim', id: 'opening', revision: fresh.revision })
+  const recovered = await live.call(null, 'toy', { ...newUser, cloud: null })
+  assert.equal(recovered.user.id, fresh.user.id)
+  assert.equal(recovered.hub.tickets, claim.hub.tickets)
+  const old = await live.call(recovered, 'cloud')
+  const retry = await live.call(null, 'toy', newUser)
+  assert.equal(retry.revision, claim.revision)
+  assert.equal(retry.hub.tickets, 1)
+  const clean = await service(t, {}, { profileAuth: true })
+  const offline = await clean.call(null, 'toy', newUser)
+  assert.equal(offline.hub.tickets, 0)
+  const conflict = await clean.call(null, 'toy', { ...newUser, cloud: old.blob })
+  assert.ok(conflict.cloudConflict)
+  await clean.call(conflict, 'cloud', {}, 409)
+  assert.equal((await clean.call(conflict, 'state')).revision, offline.revision)
+  await live.call(null, 'toy', { ...newUser, cloud: 'broken' }, 400)
+  assert.equal((await live.call(retry, 'state')).hub.tickets, 1)
+})
+
+test('切换 B站账号、清空本机、跨设备及切号时后台写入均以当前平台账号隔离', async t => {
+  const web = await service(t, {}, { profileAuth: true })
+  const cloud = { A: {}, B: {} }
+  let active = 'A', openId = '', failed = false
+  const oldLocal = globalThis.localStorage
+  globalThis.spillwayServer = web.url
+  globalThis.localStorage = { getItem: () => 'pid-00000000-0000-0000-0000-000000000000' }
+  globalThis.toy = {
+    getUserProfile: async () => ({ nickname: '同名玩家', toyOpenId: openId }),
+    getIdentityToken() { throw { type: 'no_permission' } },
+    getCloudStorage() {
+      if (failed) throw { code: 307044 }
+      return { ...cloud[active] }
+    },
+    setCloudStorage(items) { Object.assign(cloud[active], items) },
+  }
+  t.after(() => {
+    delete globalThis.toy
+    delete globalThis.spillwayServer
+    globalThis.localStorage = oldLocal
+  })
+  async function device() {
+    const sdk = await import('../src/online/toy.js?device=' + randomUUID())
+    let actor
+    const send = async (op, body) => {
+      const r = await web.call(op === 'toy' ? null : actor, op, body)
+      if (op === 'toy') actor = r
+      return r
+    }
+    const initial = await sdk.loginToy(send)
+    return { sdk, send, initial }
+  }
+  const a = await device()
+  const won = await a.send('reward', { kind: 'claim', id: 'opening', revision: a.initial.revision })
+  a.sdk.checkpoint(won)
+  await a.sdk.syncToy()
+  const aCopy = structuredClone(cloud.A)
+  assert.equal(aCopy.ssdc_owner, won.user.id)
+  active = 'B'
+  const b = await device()
+  assert.notEqual(a.initial.user.id, b.initial.user.id)
+  assert.equal(b.initial.hub.tickets, 0)
+  const bCopy = structuredClone(cloud.B)
+  a.sdk.checkpoint({ ...won, revision: won.revision + 1 })
+  await a.sdk.syncToy()
+  assert.deepEqual(cloud.B, bCopy)
+  assert.match(a.sdk.cloudStatus(), /变化/)
+  active = 'A'
+  delete globalThis.localStorage
+  const another = await device()
+  assert.equal(another.initial.user.id, won.user.id)
+  assert.equal(another.initial.hub.tickets, 1)
+  assert.deepEqual(cloud.A, aCopy)
+  failed = true
+  await assert.rejects(device(), /标识/)
+  openId = 'stable-account'
+  const newcomer = await device()
+  assert.ok(newcomer.initial.cloudPending)
+  newcomer.sdk.checkpoint(newcomer.initial)
+  await newcomer.sdk.syncToy()
+  assert.deepEqual(cloud.A, aCopy)
+  failed = false
+  active = 'C'
+  cloud.C = {}
+  await newcomer.sdk.syncToy(true)
+  assert.equal(cloud.C.ssdc_owner, newcomer.initial.user.id)
 })

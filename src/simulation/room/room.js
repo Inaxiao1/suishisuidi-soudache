@@ -279,7 +279,7 @@ export function createRoom({
     seat.focus = null
     seat.queue.length = 0
     seat.received = seat.ack
-    if (!seat.driver && (summary.rewardCredits > 0 || summary.ranked)) {
+    if (!seat.driver && (summary.rewardCredits > 0 || summary.rank)) {
       onArenaReward?.(seat, summary.rewardCredits, win, summary)
     }
   }
@@ -376,6 +376,7 @@ export function createRoom({
   }
   function update(seat) {
     const { p } = seat
+    if (arenaCtrl?.decided) return
     if (!seat.connected && state.tick >= seat.expires) {
       end(seat, 'disconnected')
       return
@@ -390,9 +391,10 @@ export function createRoom({
       seat.ack = msg.seq
       seat.receipts.push(Object.freeze({ seq: msg.seq, code }))
       if (seat.receipts.length > MAX_QUEUE) seat.receipts.shift()
-      if (msg.type === 'abandon') end(seat, 'abandoned')
+      if (msg.type === 'abandon' && code === 'ok') end(seat, 'abandoned')
     }
     if (seat.report || seat.saving) return
+    if (arenaCtrl?.phase === 'roundEnd') return
     if (advanceActions(p)) seat.inventory++
     const input = state.tick < seat.inputUntil ? seat.input : idle
     const frozen = !!arenaCtrl?.isFrozen()
@@ -452,7 +454,7 @@ export function createRoom({
     for (const seat of roster) {
       if (seat.report) continue
       const win = !!winnerSquad && arenaCtrl.squadOf(seat) === winnerSquad
-      endArena(seat, win, win ? 'victory' : reason === 'abandoned' ? 'abandoned' : 'eliminated')
+      endArena(seat, win, win ? 'victory' : !winnerSquad ? reason : 'eliminated')
     }
   }
   function step() {
@@ -482,6 +484,10 @@ export function createRoom({
     state.power = readyAt < 0 ? -1 : Math.max(0, (readyAt - state.tick) / TICK_HZ)
     // Resolve all contacts on the same world state before extraction. A
     // same-tick exchange can eliminate both players without reviving either.
+    if (arenaCtrl?.isFrozen()) {
+      arenaCtrl.advance(finalizeArenaMatch)
+      return
+    }
     const contacts = []
     if (patrol) patrol.advance(new Set(active.map((s) => s.p)))
     for (const { p } of active) advanceContact(p, state, solids)

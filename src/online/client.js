@@ -32,6 +32,7 @@ export async function startOnline({ canvas, sound, info, seat, guest = null }) {
   const context = {
     seat: seat.seat,
     practice: seat.practice,
+    arena: !!seat.arena,
     count: seat.count,
     persistent: true,
     code: seat.code,
@@ -94,7 +95,7 @@ export async function startOnline({ canvas, sound, info, seat, guest = null }) {
         }
       }
       leave()
-      changeScreen('lobby', destination === 'stash' || destination === 'kit' ? '#' + destination : '')
+      changeScreen('lobby', destination === 'stash' || destination === 'kit' ? '#' + destination : seat.arena ? '#duel' : '')
     },
   })
   let field = (state.field = createField(raid, send, info))
@@ -135,6 +136,7 @@ export async function startOnline({ canvas, sound, info, seat, guest = null }) {
     drawMenu(state)
   }
   function show(page, message = '') {
+    if (seat.arena && page === 'bag') return
     const previous = state.page
     if (previous === 'play' && page !== 'play') field.stop()
     if (previous === 'bag' && page !== 'bag' && !snapshot?.finished && (snapshot?.search || panels.opening())) send('close')
@@ -181,6 +183,7 @@ export async function startOnline({ canvas, sound, info, seat, guest = null }) {
     input.lock()
   }
   function search(auto) {
+    if (seat.arena) return
     if (state.page === 'bag' && snapshot?.search) return auto ? panels.takeAll() : play()
     if (raid.panel && raid.power < 0) {
       if (send('relay')) info('正在接通升降台电源')
@@ -247,6 +250,7 @@ export async function startOnline({ canvas, sound, info, seat, guest = null }) {
       field = state.field = createField(raid, send, info)
     }
     if (s.self?.foundTicket && !snapshot?.self?.foundTicket) info('发现抽奖券　·　成功撤离后入账')
+    if (s.arena) context.ranked = s.arena.ranked
     snapshot = s
     context.seat = s.actor
     if (s.finished) {
@@ -255,7 +259,7 @@ export async function startOnline({ canvas, sound, info, seat, guest = null }) {
         field.clear()
         show('result')
         if (guest) void guest.flush?.()
-        else if (!s.result.practice) void syncResult()
+        else if (!s.result.practice || s.result.arena) void syncResult(!!s.result.arena)
         sound.location(null, false)
         sound.effect(s.result.win ? 'win' : 'lose')
       }
@@ -287,8 +291,8 @@ export async function startOnline({ canvas, sound, info, seat, guest = null }) {
       } else {
         const grouped = s.squad?.length > 1
         const label = raid.practice ? '自定义训练　·　物资不带出' : grouped ? '小队行动　·　蓝色编号为队友' : '撤离行动'
-        const prompt = mobile() || raid.practice || grouped || opponents ? '' : '点击画面控制视角　'
-        info(label + opponents + '　' + prompt + playHints())
+        const prompt = mobile() || raid.practice || grouped ? '' : '点击画面控制视角　'
+        info(label + '　' + prompt + playHints())
       }
     }
     resolveSearch(s)
@@ -436,7 +440,7 @@ export async function startOnline({ canvas, sound, info, seat, guest = null }) {
     }
     requestAnimationFrame(frame)
   }
-  loading.querySelector('small').textContent = '正在准备行动场景' + opponents
+  loading.querySelector('small').textContent = seat.arena ? '正在准备竞技场' : '正在准备行动场景'
   await render.warmLandscape()
   await step('正在绘制战场')
   raid.camera(0.05)

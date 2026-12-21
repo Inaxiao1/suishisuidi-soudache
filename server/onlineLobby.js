@@ -67,7 +67,7 @@ export function openLobby({
         ...offerings(profile, user, programs(), now()),
         rev,
         contacts: profiles.social.contacts(user.id),
-        invitation: item ? { id: item.id, name: item.name, until: item.until } : null,
+        invitation: item ? { id: item.id, name: item.name, until: item.until, ...(item.r.mode === 'duel' && { duel: true }) } : null,
       },
     }
   }
@@ -162,6 +162,11 @@ export function openLobby({
       if (entry) removed.push([userId, entry])
     }
     if (!removed.length) return
+    // Unlike a raid, a duel must never auto-start with a missing opponent.
+    if (match.arena && match.seats.size > 1) {
+      finish(match, notice || '对手退出候场，对局已取消，不计积分')
+      return
+    }
     if (removed.length === match.seats.size) {
       finish(match, notice)
       return
@@ -197,9 +202,11 @@ export function openLobby({
     // dropping triggers an immediate auto-start (step + start).
     match.gateway.drop(seats)
   }
+  const pendingRewards = new Map()
   let lastExpiryWarning = -Infinity
   function sweep() {
     const time = now()
+    for (const reward of [...pendingRewards.values()]) grantArenaReward(...reward)
     profiles.social.sweep()
     for (const id of invites.keys()) invitation(id)
     try {
@@ -282,6 +289,8 @@ export function openLobby({
     if (op === 'queue') {
       if (r.mode === 'duel') {
         if (r.capacity !== 1 || r.members.size !== 1) fail('好友约战请直接开始')
+        r.members.get(id).ready = true
+        r.arenaZone = 'random'
         r.ranked = true
         r.rating = normalizeArenaStats(profiles.visit(id).profile?.arena).rp
       } else {
@@ -294,7 +303,10 @@ export function openLobby({
       r.notice = ''
       queue.enqueue(r)
     } else {
-      if (r.mode === 'duel') r.ranked = false
+      if (r.mode === 'duel') {
+        if (r.capacity === 2 && r.members.size !== 2) fail('请等待好友加入后开战')
+        r.ranked = false
+      }
       deploy([r], r.mode === 'duel' && r.members.size === 1 ? 1 : 0)
     }
   }
@@ -308,15 +320,15 @@ export function openLobby({
     }
   }
   function grantArenaReward(match, account, rewardCredits, win, summary = null) {
+    if (!match.arena || !match.seats.has(account)) return
     const credits = Math.max(0, Math.floor(rewardCredits || 0))
     const hasRankUpdate = !!(summary?.ranked && summary?.rank && Number.isFinite(summary.rank.afterRp))
     if (!credits && !hasRankUpdate) return
     match.rewarded ??= new Set()
     if (match.rewarded.has(account)) return
-    match.rewarded.add(account)
     try {
-      const record = profiles.visit(
-        account,
+      const record = profiles.arenaReward(
+        account, match.id,
         (q) => {
           if (credits > 0) {
             q.credits = (q.credits || 0) + credits
@@ -341,8 +353,9 @@ export function openLobby({
             q.arena = a
           }
         },
-        { reason: 'arena.reward' },
       )
+      pendingRewards.delete(account)
+      match.rewarded.add(account)
       if (hasRankUpdate && record?.profile) {
         let memberName = null
         for (const party of match.parties || []) {
@@ -355,7 +368,10 @@ export function openLobby({
         if (memberName) profiles.social.note({ id: account, name: memberName }, record.profile)
       }
     } catch (error) {
-      match.rewarded.delete(account)
+      if (match.rewarded.has(account)) return // Ranking cache refresh is independent.
+      if (match.remote) throw error // Worker retries the same receipt before completion.
+      if (pendingRewards.has(account)) return
+      pendingRewards.set(account, [match, account, credits, win, summary])
       console.warn('1v1 奖励发放暂时失败', error?.code || error?.message || 'storage')
     }
   }
@@ -674,6 +690,8 @@ export function openLobby({
     if (!data || typeof data !== 'object' || Array.isArray(data)) fail('操作无效', 400)
     const id = user.id
     let r = byUser.get(id)
+    if (pendingRewards.has(id) && !['state', 'leave', 'seat'].includes(op))
+      fail('上一场积分正在保存，请稍后重试', 503)
     const member = r?.members.get(id)
     if (member) {
       member.last = now()
@@ -722,6 +740,10 @@ export function openLobby({
     if (op === 'dequeue') {
       if (!r || !queue.pending(r)) fail('当前未在匹配')
       cancel(r, '已取消匹配')
+      if (r.mode === 'duel') {
+        remove(r, id)
+        return view(user, null)
+      }
       return view(user, r)
     }
     if (op === 'rank') {
@@ -758,7 +780,9 @@ export function openLobby({
       return { ...view(user, r, record), notice }
     }
     if (op === 'invite') {
-      if (r && (r.match || r.mode !== 'squad' || r.capacity <= r.members.size)) fail('请先加入有空位的小队')
+      const duel = r?.mode === 'duel' && r.capacity === 2
+      if (r && (r.match || (!duel && r.mode !== 'squad') || r.capacity <= r.members.size))
+        fail('当前房间没有可邀请的空位')
       if (byUser.has(data.target)) fail('对方已有队伍')
       if (invitation(data.target)) fail('对方有待处理的邀请')
       profiles.social.allowInvite(id, data.target)
@@ -767,7 +791,7 @@ export function openLobby({
         r = byUser.get(id)
       }
       invites.set(data.target, { id: randomUUID(), r, from: id, name: user.name, until: now() + 60000 })
-      return { ...view(user, r), notice: '已发出组队邀请' }
+      return { ...view(user, r), notice: duel ? '已发出 1v1 约战邀请' : '已发出组队邀请' }
     }
     if (op === 'respond') {
       const item = invitation(id)
@@ -885,6 +909,7 @@ export function openLobby({
       if (r.match) fail('行动中无法切换热区')
       if (data.arenaZone !== 'random' && !arenaZoneById(data.arenaZone)) fail('竞技场热区无效', 400)
       if (data.arenaZone !== r.arenaZone) {
+        for (const m of r.members.values()) m.ready = false
         r.arenaZone = data.arenaZone
         r.stamp = randomUUID()
       }
@@ -1004,7 +1029,7 @@ export function openLobby({
       return { ok: true }
     }
     if (event.type === 'arenaReward') {
-      if (typeof event.account === 'string' && Number.isFinite(event.rewardCredits)) {
+      if (match.arena && match.seats.has(event.account) && Number.isFinite(event.rewardCredits)) {
         grantArenaReward(
           match,
           event.account,
@@ -1027,6 +1052,8 @@ export function openLobby({
     handleWorkerEvent,
     describe,
     restore: profiles.restore,
+    restoreToy: profiles.restoreToy,
+    cloudPending: profiles.cloudPending,
     backupContacts: profiles.social.backup,
     sweep,
     drain() {

@@ -118,6 +118,15 @@ function bindRoom(
     }
     const current = peer.read(batch)
     if (!current) return
+    // Published v131310 cannot decode arena deltas. Keep its HUD and controls
+    // live during rollout, without charging new clients for periodic full frames.
+    if (current.arena && !client.arenaDelta) {
+      const prior = client.previous?.arena
+      reset ||= current.arena.round !== prior?.round || current.arena.phase !== prior?.phase ||
+        Math.ceil(current.arena.phaseTimer) !== Math.ceil(prior?.phaseTimer) ||
+        current.arena.point.active !== prior?.point.active ||
+        Math.floor(current.arena.point.progress * 20) !== Math.floor(prior?.point.progress * 20)
+    }
     const packet = serializeFrame(reset ? null : client.previous, current, batch?.edits, client.compact)
     socket.send(packet.data)
     client.previous = current
@@ -252,6 +261,7 @@ function bindRoom(
           peer,
           actor,
           phase: phases.get(actor),
+          arenaDelta: msg.arenaDelta === 1,
           compact: msg.actorMask === ACTOR_MASK,
           previous: null,
           alive: true,
@@ -261,7 +271,7 @@ function bindRoom(
         clients.set(actor, client)
         old?.socket.close(4001, 'replaced')
         introduce(client)
-        if (!started) onConnected?.(actor)
+        onConnected?.(actor)
         if (old?.again) votes()
         if (auto && connected() === tickets.size) start()
         return

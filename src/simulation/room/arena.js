@@ -14,11 +14,17 @@ import { idle } from '../protocol.js'
 import { STEP, TICK_HZ } from '../timing.js'
 
 const PREP_ALLOWED = new Set(['move', 'abandon', 'switch', 'module'])
-const ARENA_BLOCKED = new Set(['open', 'take', 'drop', 'relay', 'calibrate', 'repack', 'secure', 'restore', 'equip', 'use'])
+const FIGHT_ALLOWED = new Set([...PREP_ALLOWED, 'jump', 'slide', 'fire', 'reload', 'heal'])
 
 export function applyArenaLoadout(p, preset) {
   const gear = buildArenaGear(preset)
   p.gear = gear
+  p.gearUids = {}
+  p.gearFound = {}
+  p.carrierLayout = null
+  p.fallStart = undefined
+  p.precise = false
+  p.slideDir = { x: 0, z: 0 }
   p.condition = { helmet: 100, vest: 100 }
   p.armorBase = 0
   const prot = armorBonus(gear, p.condition)
@@ -85,6 +91,7 @@ export function createArenaController({ config = {}, seed, roster, squads, state
   let fightStartTick = 0
   let lastRound = null
   let matchWinner = null
+  let decided = false
   let finished = false
   const roundHistory = []
   const scores = new Map()
@@ -127,6 +134,9 @@ export function createArenaController({ config = {}, seed, roster, squads, state
       applyArenaLoadout(p, preset)
       seat.input = idle
       seat.inputUntil = 0
+      // Discard buffered actions from the previous life without leaving a
+      // permanent gap between received and ack on the next round.
+      seat.ack = seat.received
       seat.queue.length = 0
       seat.focus = null
       seat.inventory++
@@ -150,14 +160,23 @@ export function createArenaController({ config = {}, seed, roster, squads, state
     if (winnerSquad && scores.get(winnerSquad) >= roundsToWin) {
       matchWinner = winnerSquad
     }
+    if (!matchWinner && round >= maxRounds) {
+      const leaders = squadIds().filter(id => scores.get(id) === Math.max(...scores.values()))
+      matchWinner = leaders.length === 1 ? leaders[0] : null
+    }
+    decided = !!matchWinner || round >= maxRounds
+    state.traces.length = 0
+    for (const seat of roster) {
+      seat.p.request = null
+      seat.p.fireBuffer = 0
+    }
     phase = 'roundEnd'
     phaseEndTick = state.tick + Math.round(intermissionSeconds * TICK_HZ)
   }
 
   function canAct(type) {
-    if (ARENA_BLOCKED.has(type)) return false
-    if (phase !== 'fight') return PREP_ALLOWED.has(type)
-    return true
+    if (decided) return false
+    return (phase === 'fight' ? FIGHT_ALLOWED : PREP_ALLOWED).has(type)
   }
 
   function isFrozen() {
@@ -172,6 +191,14 @@ export function createArenaController({ config = {}, seed, roster, squads, state
       return
     }
     const ids = squadIds()
+    // Once a decisive round ends, a late quit or grace timeout cannot flip the result.
+    if (decided) {
+      if (state.tick >= phaseEndTick) {
+        finished = true
+        finalizeMatch(matchWinner, matchWinner ? 'victory' : 'draw')
+      }
+      return
+    }
     // Check permanent forfeit (a squad abandoned or timed out reconnect grace).
     if (ids.length >= 2) {
       const remaining = ids.filter((id) => roster.some((s) => squadOf(s) === id && !s.forfeited))
@@ -282,12 +309,7 @@ export function createArenaController({ config = {}, seed, roster, squads, state
     }
 
     if (phase === 'roundEnd' && state.tick >= phaseEndTick) {
-      if (matchWinner) {
-        finished = true
-        finalizeMatch(matchWinner, lastRound?.reason || 'victory')
-      } else {
-        startRound(round + 1)
-      }
+      startRound(round + 1)
     }
   }
 
@@ -356,7 +378,7 @@ export function createArenaController({ config = {}, seed, roster, squads, state
 
   function summaryFor(seat, win, reason) {
     const { mySquad, enemySquad, myRp, enemyRp, enemyName } = enemyInfo(seat)
-    const rewardCredits = reason === 'abandoned' || reason === 'disconnected' ? 0 : rewardFor(win)
+    const rewardCredits = reason === 'draw' || reason === 'abandoned' || reason === 'disconnected' ? 0 : rewardFor(win)
     const myScore = scores.get(mySquad) ?? 0
     const enemyScore = enemySquad ? (scores.get(enemySquad) ?? 0) : 0
     const rounds = Math.max(1, roundHistory.length)
@@ -375,7 +397,7 @@ export function createArenaController({ config = {}, seed, roster, squads, state
       avgDamage: Math.round(damageDealt / rounds),
     }
     const enemyRank = rankOf(enemyRp)
-    const rank = ranked
+    const rank = ranked && reason !== 'draw'
       ? calculateArenaRankDelta({
           myRp,
           opponentRp: enemyRp,
@@ -415,6 +437,7 @@ export function createArenaController({ config = {}, seed, roster, squads, state
     get phase() {
       return phase
     },
+    get decided() { return decided },
     get finished() {
       return finished
     },

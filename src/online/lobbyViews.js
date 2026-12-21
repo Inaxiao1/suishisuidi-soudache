@@ -163,8 +163,8 @@ function arenaZoneButton(model) {
 function arenaZoneDialog({ data, arenaZoneDraft }) {
   const { room } = data
   const hint = room
-    ? '房主可为好友约战指定固定热区，或选择随机轮换。'
-    : '排位匹配固定随机轮换热区；练习赛与好友约战按此处热区开局。'
+    ? '更换热区后，双方需要重新准备。'
+    : '排位赛随机分配热区。此处选择用于练习赛和好友约战。'
   const rows = arenaZoneList
     .map(
       (z, i) => `<button data-lobby="arenaZonePick" data-zone="${z.id}" aria-pressed="${z.id === arenaZoneDraft}">
@@ -409,13 +409,18 @@ function duelTeam(model) {
       <div class="sw-controls">${settled ? leave : action('return', '重返对局')}</div>
     </article>`
   const roomCode = `<span class="sw-room-code">房间码 <b data-room-code>${text(code)}</b></span>`
-  const copy = capacity === 2 && members.length < capacity ? smallButton('copyInvite', '复制邀请链接') : ''
+  const copy = capacity === 2 && members.length < capacity
+    ? '<button data-lobby="hub" data-tab="social" class="sw-btn">邀请好友</button>'
+    : ''
   const complete = ready === members.length
   const controls = `<div class="sw-controls">${leave}${me?.ready ? smallButton('ready', '取消准备') : action('ready', '准备')}</div>${
-    owner && complete
-      ? action('start', members.length < 2 ? '单人热身开局' : '开始 1v1 对决')
+    owner && complete && members.length === 2
+      ? action('start', '开始 1v1 对决')
       : ''
   }`
+  if (capacity === 1)
+    return `<article class="sw-team sw-deploy">${arenaMapPreview(model)}${notice}
+      <div class="sw-controls">${leave}${action('queue', '重新匹配')}</div></article>`
   return `<article class="sw-pane sw-team">
     <div class="sw-line">${roomCode}${copy}</div>
     <div class="sw-rule">1v1 竞技场 · BO5 抢 3 胜 · 零战损，回合随机公平发枪</div>

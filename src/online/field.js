@@ -152,7 +152,12 @@ export function createField(raid, send, info) {
     visiblePlayers = snapshot.players
     if (hardReset) {
       visuals.length = 0
-      if (reset) peers.reset()
+      peers.reset()
+      if (arena) {
+        p.hit = p.pain = p.swing = p.inspectWeight = p.inspecting = 0
+        p.inspectRelease = p.inspectAge = p.swayX = p.swayY = 0
+        raid.queued = false
+      }
       sounds.clear()
       pendingAction = lastEscape = nextMove = 0
       lastInput = ''
@@ -187,7 +192,7 @@ export function createField(raid, send, info) {
       if (self.hitTick > last.hitTick) {
         p.hit = 0.19
         sound.effect(self.eliminated ? 'kill' : 'hit')
-        if (self.eliminated) info('已击败干员，可搜索遗留背包')
+        if (self.eliminated && !arena) info('已击败干员，可搜索遗留背包')
       }
       if (self.inventory !== last.inventory && self.bag.length > last.bag.length) sound.effect('pickup')
       if (self.power === 0 && last.power > 0) info('地下升降台已就绪')
@@ -223,7 +228,7 @@ export function createField(raid, send, info) {
     sounds.sample(snapshot)
     last = self
     raid.updateNearby(true)
-    raid.panel = nearbyRelay(p, relays)
+    raid.panel = !raid.arena && nearbyRelay(p, relays)
   }
   function transmit(input, force = false) {
     const fields = {
@@ -339,7 +344,7 @@ export function createField(raid, send, info) {
     advanceReload(p, dt, raid.contact)
     const rawIntent = raid.movementIntent()
     const input = raid.arena && raid.arena.phase !== 'fight'
-      ? { ...rawIntent, dx: 0, dz: 0, run: false, crouch: false }
+      ? { ...rawIntent, dx: 0, dz: 0, run: false, crouch: false, canAim: false, hold: false, lean: 0 }
       : rawIntent
     transmit(input)
     if (prediction.ahead < 12) {
@@ -368,7 +373,7 @@ export function createField(raid, send, info) {
       raid.simClock.advance(dt, step)
       raid.updateStops()
       raid.updateNearby()
-      raid.panel = nearbyRelay(p, relays)
+      raid.panel = !raid.arena && nearbyRelay(p, relays)
       sound.location(p, raid.cover)
     }
     raid.camera(dt, prediction.camera(dt))

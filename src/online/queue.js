@@ -11,7 +11,7 @@ export function queueCount({ teams, players, fallbackIn, mode, elapsed = 0, expa
       ? '正在扩大段位范围，匹配实力相近对手…'
       : '正在匹配同段位对手…'
   }
-  if (fallbackIn == null) return `排队中　${teams}/6 队（共 ${players} 人）`
+  if (fallbackIn == null) return `排队中　${teams} 队，最多 6 队（共 ${players} 人）`
   return fallbackIn > 0
     ? `正在匹配战场小队　·　预计 ${fallbackIn} 秒内开局`
     : '正在分配战场席位，即将开局…'
@@ -57,11 +57,11 @@ export function queueClock() {
   }
 }
 
-export function announceMatch(saved, enter) {
+export function announceMatch(saved, enter, duel = false) {
   if (document.hidden) return enter()
   const dialog = document.createElement('dialog')
   dialog.className = 'sw-match-found'
-  dialog.innerHTML = `<strong>匹配成功</strong><p>将以已确认的配装进入战场</p>${saved ? '<small>已暂存改装草稿，返回改枪台可继续</small>' : ''}`
+  dialog.innerHTML = `<strong>匹配成功</strong><p>${duel ? '1v1 排位 · 每回合双方使用相同装备，仓库零战损' : '将以已确认的配装进入战场'}</p>${saved ? '<small>已暂存改装草稿，返回改枪台可继续</small>' : ''}`
   document.body.append(dialog)
   dialog.addEventListener('cancel', (e) => e.preventDefault())
   dialog.showModal()

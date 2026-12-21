@@ -19,8 +19,8 @@ async function until(condition) {
   }
 }
 
-async function setup(t, { auto = true, count = 2, durationTicks = 600, closeOnComplete = false } = {}) {
-  const room = createRoom({ id: 'attached', seed: 40, world, durationTicks, graceTicks: 8 })
+async function setup(t, { auto = true, count = 2, durationTicks = 600, closeOnComplete = false, arena = null } = {}) {
+  const room = createRoom({ id: 'attached', seed: 40, world, durationTicks, graceTicks: 8, arena })
   const tickets = new Map()
   const profiles = Array.from({ length: count }, (_, i) => {
     const { profile } = loadProfile()
@@ -188,4 +188,26 @@ test('候场期间剔除未就绪或已连接席位：满员立即开局，未�
   assert.equal(await closedTwo.promise, 1001)
   assert.equal(three.room.tick, 0)
   assert.equal(three.host.connected(), 1)
+})
+
+test('旧版竞技场客户端只读完整帧也能看到准备、战斗和换边，新版同时接收增量', async t => {
+  const { url, room, host, join } = await setup(t, {
+    auto: false, arena: { zoneId: 'b1', prepSeconds: 1, roundSeconds: 2, intermissionSeconds: 1 },
+  })
+  const old = new WebSocket(url + '/one')
+  const phases = [], modern = []
+  old.on('message', raw => {
+    const msg = JSON.parse(raw)
+    if (msg.type === 'full') phases.push([msg.state.arena.round, msg.state.arena.phase])
+  })
+  await once(old, 'open')
+  old.send(JSON.stringify({ ...room.hello, type: 'join', ticket: 'ticket-1' }))
+  const other = await join('/two', 'ticket-2', { onState: (s, type) => modern.push(type) })
+  await until(() => host.connected() === 2)
+  for (let i = 0; i < 244; i++) host.step()
+  await until(() => other.read().arena.round === 2 && phases.at(-1)?.[0] === 2)
+  assert.deepEqual([...new Set(phases.map(p => p.join('-')))], ['0-prep', '1-prep', '1-fight', '1-roundEnd', '2-prep'])
+  assert.ok(modern.includes('delta'))
+  old.close()
+  other.close()
 })

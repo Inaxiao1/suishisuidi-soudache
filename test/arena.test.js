@@ -395,7 +395,13 @@ test('在线大厅 1v1 公开匹配、好友约战换图、零战损与奖励幂
     assert.equal(seat1.arena, true)
     assert.equal(seat1.practice, true)
     lobby.action(u1, 'leave', { matchId: s1.room.matchId })
-    lobby.action(u2, 'leave', { matchId: s2.room.matchId })
+    const canceled = lobby.action(u2, 'state')
+    assert.equal(canceled.room.phase, 'lobby')
+    assert.equal(canceled.room.matchId, null)
+    assert.equal(canceled.room.members[0].ready, false)
+    assert.equal(lobby.active(), 0)
+    assert.throws(() => lobby.action(u2, 'seat', { matchId: s2.room.matchId }))
+    lobby.action(u2, 'leave', { stamp: canceled.room.stamp })
 
     // 2. Private 6-char friend duel room + zone selection + credit check (stash untouched).
     const room1 = lobby.action(u1, 'create', { mode: 'duel', capacity: 2, arenaZone: 'twin' })
@@ -484,4 +490,179 @@ test('在线大厅 1v1 公开匹配、好友约战换图、零战损与奖励幂
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('1v1 实时增量帧持续同步开战、倒计时、占点、换边与新回合装备', async () => {
+  const { serializeFrame, applyWireFrame } = await import('../src/simulation/replication.js')
+  const room = provisionRoom(world, {
+    roomId: 'arena-sync',
+    seed: 20261220,
+    arena: { zoneId: 'twin', prepSeconds: 1, roundSeconds: 3, captureActivateAt: 1, intermissionSeconds: 1 },
+    squads: ['s1', 's2'].map(id => ({ id, entry: 0, members: [{ name: id }] })),
+  })
+  const peers = [room.connect('player-1'), room.connect('player-2')]
+  const previous = [], clients = [], phases = new Set()
+  let active = false
+  for (let tick = 0; tick <= 6 * TICK_HZ; tick += 4) {
+    if (tick) for (let i = 0; i < 4; i++) room.step()
+    for (const [i, peer] of peers.entries()) {
+      const state = peer.read()
+      const packet = JSON.parse(serializeFrame(previous[i], state, new Map(), !!i).data)
+      if (tick) assert.equal(packet.type, 'delta')
+      clients[i] = applyWireFrame(clients[i], packet)
+      assert.deepEqual(clients[i].arena, JSON.parse(JSON.stringify(state.arena)), '同步帧 ' + tick)
+      if (tick === 8) assert.deepEqual(Object.keys(packet.arena), ['phaseTimer'])
+      phases.add(clients[i].arena.phase)
+      active ||= clients[i].arena.point.active
+      previous[i] = state
+    }
+  }
+  assert.deepEqual([...phases], ['prep', 'fight', 'roundEnd'])
+  assert.ok(active)
+  assert.equal(clients[0].arena.round, 2)
+  for (const peer of peers) peer.close()
+})
+
+function duelFixture(arena, onArenaReward, graceTicks = 60) {
+  const room = provisionRoom(world, {
+    roomId: 'duel-test', seed: 7, graceTicks, onArenaReward,
+    arena: { zoneId: 'b1', prepSeconds: 0.3, intermissionSeconds: 0.3, ranked: true, ...arena },
+    squads: ['s1', 's2'].map(id => ({ id, entry: 0, members: [{ name: id }] })),
+  })
+  const peers = [room.connect('player-1'), room.connect('player-2')]
+  const seq = [0, 0]
+  const send = (i, type, fields) =>
+    assert.equal(peers[i].send(command('duel-test', ++seq[i], type, fields)), 'queued')
+  const step = (n = 1) => { for (let i = 0; i < n; i++) room.step() }
+  return { room, peers, send, step }
+}
+
+test('B1 实战五回合，双方换边、掩体绕行、开火击杀与复活，决胜后退出不改变比分', () => {
+  const receipts = []
+  const { peers, step, send, room } = duelFixture({}, (...args) => receipts.push(args))
+  const loadouts = new Set()
+  for (let round = 1; round <= 5; round++) {
+    step(18)
+    const winner = (round - 1) % 2
+    const start = peers.map(p => p.read())
+    assert.equal(start[0].arena.round, round)
+    assert.equal(start[0].arena.phase, 'fight')
+    assert.equal(start[winner].self.x, -28)
+    assert.equal(start[1 - winner].self.x, 28)
+    assert.deepEqual(start[0].self.gear, start[1].self.gear)
+    for (const { self } of start) {
+      assert.equal(self.hp, self.maxHp)
+      assert.equal(self.armor, self.maxArmor)
+      assert.equal(self.ammo, self.magSize)
+      assert.equal(self.heal + self.reload + self.slide, 0)
+      assert.deepEqual(self.bag, [])
+    }
+    loadouts.add(start[0].arena.loadoutId)
+    const route = [0, 0]
+    for (let n = 0; n < 320; n++) {
+      const states = peers.map(p => p.read())
+      if (states[0].arena.phase === 'roundEnd') break
+      if (n === 35 && round === 2) {
+        peers[1].close()
+        peers[1] = room.connect('player-2')
+        assert.equal(peers[1].read().arena.round, 2)
+      }
+      for (const i of [0, 1]) {
+        const { x, z, ammo } = states[i].self
+        const side = i === winner ? -1 : 1
+        const [tx, tz] = [[14 * side, -119], [14 * side, -110], [2 * side, -110]][route[i]] ?? [x, z]
+        const d = Math.hypot(x - tx, z - tz)
+        if (d < 0.65 && route[i] < 3) route[i]++
+        if (route[i] < 3) {
+          send(i, 'move', { dx: 0, dz: 1, run: true, crouch: false, yaw: Math.atan2(x - tx, z - tz) })
+        } else {
+          const target = states[1 - i].self
+          const pose = { yaw: Math.atan2(x - target.x, z - target.z), pitch: -0.08 }
+          if (i === winner && route[1 - i] === 3 && n % 3 === 0) send(i, ammo ? 'fire' : 'reload', ammo ? pose : {})
+          else send(i, 'move', { dx: 0, dz: 0, run: false, crouch: false, aim: true, ...pose })
+        }
+      }
+      step(6)
+    }
+    const end = peers.map(p => p.read())
+    assert.equal(end[winner].arena.lastReason, 'eliminated', JSON.stringify(end.map(s => [s.self.x, s.self.y, s.self.z, s.self.hp, s.arena.phase])))
+    assert.equal(end[1 - winner].self.hp, 0)
+    assert.equal(end[winner].arena.myScore, Math.ceil(round / 2))
+    if (round === 5) send(winner, 'abandon')
+    step(Math.round(end[winner].arena.phaseTimer * TICK_HZ))
+  }
+  assert.equal(loadouts.size, 5)
+  assert.equal(room.active, 0)
+  const [a, b] = peers.map(p => p.read().result)
+  assert.deepEqual([a.win, b.win, a.arena.myScore, b.arena.myScore], [true, false, 3, 2])
+  assert.equal(a.arena.rounds, 5)
+  assert.ok(a.arena.stats.hits > 0 && b.arena.stats.hits > 0)
+  step(120)
+  assert.equal(receipts.length, 2)
+})
+
+test('五轮平局按时结束，不刷积分或奖励，断线超时单独判负', () => {
+  const { peers, step, room } = duelFixture({ roundSeconds: 0.3 }, () => assert.fail('平局不发奖'))
+  step(400)
+  assert.equal(room.active, 0)
+  for (const peer of peers) {
+    const { result } = peer.read()
+    assert.equal(result.reason, 'draw')
+    assert.equal(result.arena.rounds, 5)
+    assert.equal(result.arena.rank, null)
+    assert.equal(result.arena.rewardCredits, 0)
+  }
+  const other = duelFixture({})
+  other.step(30)
+  other.peers[0].close()
+  other.step(59)
+  assert.equal(other.room.active, 2)
+  other.step()
+  assert.equal(other.peers[1].read().result.win, true)
+  assert.equal(other.room.connect('player-1').read().result.reason, 'disconnected')
+})
+
+test('竞技场禁用装备移动、交换和丢弃，回合配装不进入地面容器', () => {
+  const { peers, step, send } = duelFixture({})
+  step(20)
+  const { inventory, gear } = peers[0].read().self
+  send(0, 'swap', { src: { key: 'equipped', slot: 'weapon' }, dst: { key: 'ground' }, inventory })
+  send(0, 'gear', { from: 'equipped', slot: 'weapon', inventory, to: 'pack', x: 0, y: 0, rot: false })
+  step(2)
+  const next = peers[0].read()
+  assert.deepEqual(next.receipts.map(r => r.code), ['denied', 'denied'])
+  assert.deepEqual(next.self.gear, gear)
+  assert.deepEqual(next.containers, [])
+})
+
+test('约战换图取消双方准备，排位等待可取消，独自排队满 16 秒补位且不影响仓库', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'duel-match-'))
+  let now = 1000
+  const lobby = openLobby({ world, profileFile: join(dir, 'players.sqlite'), now: () => now })
+  t.after(async () => { await lobby.close(); rmSync(dir, { force: true, recursive: true }) })
+  const a = { id: 'u1', name: '春山' }, b = { id: 'u2', name: '夏雨' }
+  const { room, profile } = lobby.action(a, 'create', { mode: 'duel', capacity: 2 })
+  lobby.action(a, 'ready', { ready: true })
+  assert.throws(() => lobby.action(a, 'start'), /等待好友/)
+  lobby.action(b, 'join', { code: room.code })
+  lobby.action(b, 'ready', { ready: true })
+  const next = lobby.action(a, 'arenaZone', { arenaZone: 'b1' })
+  assert.ok(next.room.members.every(m => !m.ready))
+  assert.throws(() => lobby.action(a, 'start'), /准备/)
+  for (const user of [a, b]) lobby.action(user, 'leave')
+  const duel = { mode: 'duel', capacity: 1, launch: 'queue', arenaZone: 'b1' }
+  const first = lobby.action(a, 'create', duel)
+  assert.equal(first.room.arenaZone, 'random')
+  assert.equal(lobby.action(a, 'dequeue').room, null)
+  lobby.action(a, 'create', duel)
+  now += 15999
+  lobby.sweep()
+  assert.equal(lobby.action(a, 'state').room.phase, 'queued')
+  now++
+  lobby.sweep()
+  const found = lobby.action(a, 'state').room
+  assert.equal(found.phase, 'loading')
+  assert.equal(found.matchPlayers, 2)
+  assert.equal(lobby.action(a, 'seat', { matchId: found.matchId }).count, 1)
+  assert.deepEqual(lobby.action(a, 'leave', { matchId: found.matchId }).profile, profile)
 })

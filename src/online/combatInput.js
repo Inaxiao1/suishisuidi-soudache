@@ -31,8 +31,9 @@ export function combatInput({ raid, canvas, active, command, lock, canLook, stop
     show('ShiftLeft', scoped)
     show('KeyL', !document.getElementById('kitModule').hidden)
     show('KeyX', (p.slot === 0 && p.gear.optic === 4) || (p.slot === 3 && p.gear['secondary.optic'] === 4))
-    show('KeyF', raid.near || (raid.panel && raid.power < 0))
-    show('KeyG', trial || raid.near)
+    show('Tab', !trial && !raid.arena)
+    show('KeyF', !raid.arena && (raid.near || (raid.panel && raid.power < 0)))
+    show('KeyG', !raid.arena && (trial || raid.near))
     show('Aim', p.slot !== 1)
     show('KeyR', p.slot !== 1)
     for (let i = 0; i < 4; i++) {
