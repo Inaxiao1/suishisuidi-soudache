@@ -313,6 +313,33 @@ test('1v1 AI 实战可正常启动并由 AI 驱动移动', () => {
   assert.ok(moved > 0.5, `arena AI should move during fight, moved=${moved}`)
 })
 
+test('三个热区的补位对手都能换边后继续交战或占点，正常结束整场', () => {
+  for (const zone of ARENA_ZONES) {
+    const room = provisionRoom(world, {
+      roomId: 'arena-ai-' + zone.id, seed: 17,
+      arena: { zoneId: zone.id, rewardTier: 'ai', prepSeconds: 0.2 },
+      squads: [{ id: 's1', entry: 0, members: [{ name: '守方' }] }],
+      botTeams: 1, accounts: ['u1'],
+    })
+    const peer = room.connect('player-1')
+    // Keep the human at spawn. Each bot must reach the objective or hunt down
+    // the defender on both sides without waiting out the round timer.
+    const wins = new Map()
+    for (let tick = 0; tick < 290 * TICK_HZ && room.active; tick++) {
+      room.step()
+      if (tick % 12) continue
+      const { arena } = peer.read()
+      if (arena.phase === 'roundEnd') wins.set(arena.round, arena.lastReason)
+    }
+    assert.equal(room.active, 0, zone.id)
+    const { result } = peer.read()
+    assert.deepEqual([result.arena.myScore, result.arena.enemyScore], [0, 3], zone.id)
+    assert.equal(wins.size, 3, zone.id)
+    for (const reason of wins.values()) assert.ok(['eliminated', 'captured'].includes(reason), zone.id)
+    peer.close()
+  }
+})
+
 test('匹配器 duel 池：同段位秒开、跨段位动态扩窗、隐形兜底且不暴露倒计时', () => {
   let clock = 0
   const mm = createMatchmaker({ now: () => clock, waitMs: 60000, botWaitMs: 60000, duelBotWaitMs: 16000, draw: () => 0 })
