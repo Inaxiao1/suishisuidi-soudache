@@ -272,7 +272,7 @@ export function createRoom({
       win,
       found: [],
       value: 0,
-      reason,
+      reason: reason === 'forfeit' && win ? 'victory' : reason,
       seconds: Math.floor(state.tick / TICK_HZ),
     }
     state.actors.remove(seat.p)
@@ -454,7 +454,7 @@ export function createRoom({
     for (const seat of roster) {
       if (seat.report) continue
       const win = !!winnerSquad && arenaCtrl.squadOf(seat) === winnerSquad
-      endArena(seat, win, win ? 'victory' : !winnerSquad ? reason : 'eliminated')
+      endArena(seat, win, win || !winnerSquad ? reason : 'eliminated')
     }
   }
   function step() {

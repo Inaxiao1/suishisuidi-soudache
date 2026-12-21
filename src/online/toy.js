@@ -66,6 +66,16 @@ const identityError = {
   http_error: 'B站身份服务请求失败',
   jsb_error: 'B站客户端身份接口调用失败',
   not_logged_in: '请先在哔哩哔哩登录，再回到这里重试',
+  not_login: '请先在哔哩哔哩登录，再回到这里重试',
+  unauthorized: '请先在哔哩哔哩登录，再回到这里重试',
+  consent_required: '请允许读取 B站用户资料后重试',
+  user_cancelled: '本次授权已取消，可以重新连接',
+  permission_denied: '请允许读取 B站用户资料后重试',
+  toy_context_unavailable: '请从哔哩哔哩游戏页面重新打开',
+  invalid_param: 'B站未识别本次登录参数，请重新打开游戏',
+  invalid_argument: 'B站未识别本次登录参数，请重新打开游戏',
+  unavailable: '当前环境暂时无法使用 B站登录',
+  rate_limited: '请求过于频繁，请稍后重试',
   user_denied: '需要授权读取当前干员身份才能进入游戏',
 }
 function identityFailure(error, stage) {

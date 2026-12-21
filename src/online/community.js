@@ -7,7 +7,7 @@ import { normalizeArenaStats, rankOf } from '../content/rank.js'
 import { rankBadgeSvg } from './rankBadges.js'
 import { escapeHtml as html } from './lobbyText.js'
 import { localAdapter } from './api.js'
-import { cloudStatus, onCloudStatus, evidence, isToy, syncToy, toyRank, visitToy } from './toy.js'
+import { cloudStatus, onCloudStatus, evidence, forgetPreview, isToy, syncToy, toyRank, visitToy } from './toy.js'
 
 const tabs = { social: '好友', events: '活动', draw: '抽奖', mail: '邮箱', rank: '排行榜' }
 const labels = {
@@ -217,6 +217,7 @@ export function createCommunity({ model, update, inbox }) {
     if (input) query = input.value
     dialog.innerHTML = `<header><b>Lv. ${h.level}</b><div><h3>${html(user.name)}</h3><small>${amount(h.xp)} XP　·　距下一级 ${amount(h.next - h.xp)} XP</small></div>
       <progress max="${h.next - h.base}" value="${h.xp - h.base}"></progress>
+      ${user.preview && !room ? button('retryOnline', '切回 B站登录') : ''}
       ${isToy && !user.preview && (!user.guest || user.campaign) ? button('sync', cloud) : ''}${button('close', '关闭')}</header>
       <nav>${Object.entries(tabs)
         .map(
@@ -334,6 +335,10 @@ export function createCommunity({ model, update, inbox }) {
       return inbox()
     }
     if (key === 'retryOnline') {
+      if (state().user.preview) {
+        if (state().room) return
+        forgetPreview()
+      }
       try { sessionStorage.removeItem('zhou.ai.mode') } catch {}
       location.reload()
       return

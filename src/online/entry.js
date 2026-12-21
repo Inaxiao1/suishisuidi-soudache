@@ -46,13 +46,13 @@ export function enterToy(loading, request, matchId) {
           button('preview', '预览联机 · 临时账号', () => connect(true))
       }
     }
-    async function connect(preview = false) {
+    async function connect(preview = false, resumeOnly = false) {
       if (busy) return
       busy = true
       actions.replaceChildren()
       progress(preview ? '正在连接预览服务器' : '正在连接 B站')
       try {
-        const state = preview ? await loginPreview(request, !!matchId) : await loginToy(request, progress)
+        const state = preview ? await loginPreview(request, resumeOnly || !!matchId) : await loginToy(request, progress)
         try { sessionStorage.removeItem('zhou.ai.mode') } catch {}
         finish(state)
       } catch (error) {
@@ -81,8 +81,8 @@ export function enterToy(loading, request, matchId) {
         })
       }
     }
-    // Only a player who already chose preview may resume that seat after a
-    // document navigation. An ordinary preview opening checks real login first.
-    connect(!!matchId && !!cachedPreview())
+    // Returning from a match also reloads the document, without a match ID.
+    // Only resume an explicitly chosen session. Never silently create a new one.
+    connect(!!cachedPreview(), true)
   })
 }

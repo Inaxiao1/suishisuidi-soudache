@@ -378,7 +378,11 @@ export function createArenaController({ config = {}, seed, roster, squads, state
 
   function summaryFor(seat, win, reason) {
     const { mySquad, enemySquad, myRp, enemyRp, enemyName } = enemyInfo(seat)
-    const rewardCredits = reason === 'draw' || reason === 'abandoned' || reason === 'disconnected' ? 0 : rewardFor(win)
+    // A private lobby can be reopened immediately. Do not mint credits for
+    // starting it and quitting before a single round has been decided.
+    const forfeit = reason === 'forfeit'
+    const emptyPrivate = forfeit && rewardTier === 'private' && !roundHistory.length
+    const rewardCredits = emptyPrivate || ['draw', 'abandoned', 'disconnected'].includes(reason) ? 0 : rewardFor(win)
     const myScore = scores.get(mySquad) ?? 0
     const enemyScore = enemySquad ? (scores.get(enemySquad) ?? 0) : 0
     const rounds = Math.max(1, roundHistory.length)
@@ -419,6 +423,7 @@ export function createArenaController({ config = {}, seed, roster, squads, state
       myScore,
       enemyScore,
       rounds: roundHistory.length,
+      forfeit,
       rewardCredits,
       opponentName: enemyName,
       opponentRp: enemyRp,

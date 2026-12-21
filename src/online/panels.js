@@ -148,7 +148,8 @@ function results(snapshot, again) {
   const { result: r } = snapshot
   if (r.arena) {
     const a = r.arena
-    const title = r.reason === 'draw' ? '对决平局' : r.reason === 'abandoned' ? '已退出对决' : r.win ? '对决胜利' : '对决失利'
+    const title = r.reason === 'draw' ? '对决平局' : r.reason === 'abandoned' ? '已退出对决'
+      : r.reason === 'disconnected' ? '断线判负' : a.forfeit && r.win ? '对手退出，获胜' : r.win ? '对决胜利' : '对决失利'
     const st = a.stats || { shots: 0, hits: 0, headshots: 0, accuracyPct: 0, headshotPct: 0, avgDamage: 0 }
     const rk = a.ranked && a.rank ? a.rank : null
     const afterRank = rk ? rankOf(rk.afterRp) : null
@@ -195,6 +196,7 @@ function results(snapshot, again) {
       <div class="rp-overline">${esc(a.zoneName)}　·　对手 ${esc(a.opponentName || '对手')}${oppSuffix}</div>
       <h1>${title}　${a.myScore} : ${a.enemyScore}</h1>
       ${rankBlock}
+      ${a.forfeit && !a.rounds && !a.rewardCredits ? '<div class="rp-fine">首回合未完成，本次约战不发放奖励</div>' : ''}
       ${a.rewardCredits ? `<div class="rp-fine rp-rewards">对决奖励 +${price(a.rewardCredits)}　·　零战损，原装备已保留</div>` : ''}
       <div class="rp-stats">
         ${metric('命中率', `${st.accuracyPct.toFixed(1)}%`)}

@@ -622,6 +622,26 @@ test('五轮平局按时结束，不刷积分或奖励，断线超时单独判�
   assert.equal(other.room.connect('player-1').read().result.reason, 'disconnected')
 })
 
+test('约战首回合前退出或断线只记胜负，不生成货币，排位弃赛规则仍生效', () => {
+  for (const mode of ['quit', 'timeout', 'ranked']) {
+    const ranked = mode === 'ranked'
+    const paid = []
+    const { peers, step, send } = duelFixture({ ranked, rewardTier: ranked ? 'pvp' : 'private' },
+      (_, amount) => paid.push(amount))
+    step(mode === 'quit' ? 2 : 30)
+    if (mode === 'timeout') peers[1].close()
+    else send(1, 'abandon')
+    step(75)
+    const { result } = peers[0].read()
+    assert.equal(result.win, true)
+    assert.equal(result.reason, 'victory')
+    assert.equal(result.arena.forfeit, true)
+    assert.equal(result.arena.rounds, 0)
+    assert.equal(result.arena.rewardCredits, ranked ? ARENA_REWARDS.pvp.win : 0)
+    assert.deepEqual(paid, ranked ? [0, ARENA_REWARDS.pvp.win] : [])
+  }
+})
+
 test('竞技场禁用装备移动、交换和丢弃，回合配装不进入地面容器', () => {
   const { peers, step, send } = duelFixture({})
   step(20)
