@@ -1,3 +1,6 @@
+import { changeScreen } from './navigation.js'
+import { server, toyProtocols, syncResult } from './toy.js'
+import { connectGuest } from '../adapters/guestRoom.js'
 import { connectRoom } from '../adapters/roomClient.js'
 import { loadProfile } from '../application/profile.js'
 import { loadAssets, engine } from '../render.js'
@@ -11,6 +14,7 @@ import { createPanels } from './panels.js'
 import { createStage } from '../stage.js'
 import { createField } from './field.js'
 import { createSquadHUD } from './squad.js'
+import { createArenaVisuals } from './arenaVisuals.js'
 import { bindOnlineInput } from './input.js'
 import { paintDial } from '../tumbler.js'
 import { dialPhase } from '../simulation/calibration.js'
@@ -21,10 +25,10 @@ import { bindSettings } from './controlSettings.js'
 import { mobile, playHints } from './controls.js'
 import { preferences, cameraPreferences } from './preferences.js'
 
-// Only the player's authenticated server seat can open a raid.
-export async function startOnline({ canvas, sound, info, seat }) {
+// A seat belongs to the server account selected during boot.
+export async function startOnline({ canvas, sound, info, seat, guest = null }) {
   const { ticket, matchId } = seat
-  const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/play/' + matchId
+  const url = seat.wsUrl || (server || location.origin).replace(/^http/, 'ws') + '/play/' + matchId
   const context = {
     seat: seat.seat,
     practice: seat.practice,
@@ -41,18 +45,27 @@ export async function startOnline({ canvas, sound, info, seat }) {
     sound.preload(),
     loadAssets((f) => {
       loading.querySelector('i').style.width = f * 92 + '%'
-      loading.querySelector('small').textContent = '正在装载水电站　' + Math.floor(f * 92) + '%'
+      loading.querySelector('small').textContent =
+        (seat.arena ? '正在装载竞技场　' : '正在装载水电站　') + Math.floor(f * 92) + '%'
     }),
   ])
   await new Promise((resolve) => setTimeout(resolve, 20))
   const render = engine(canvas, profile.settings.quality)
+  async function step(label) {
+    if (!mobile()) return
+    loading.querySelector('small').textContent = label
+    await new Promise(resolve => setTimeout(resolve, 40))
+  }
+  await step('正在构建地形与建筑')
   const world = createWorld(render.scene)
+  await step('正在准备装备与角色')
   const raid = new Raid(render, world, profile, sound, (type, msg) => {
     if (type === 'info') info(msg)
   })
   raid.practice = !!seat.practice
   const hud = new HUD(raid)
   const squad = createSquadHUD(raid, el('hud'))
+  const arenaVisuals = createArenaVisuals(render.scene)
   const state = { raid, hud, page: '', returnTo: 'play' }
   const controls = bindMap(state, mapAction, info)
   let inventoryStage
@@ -71,7 +84,9 @@ export async function startOnline({ canvas, sound, info, seat }) {
       if (!client?.again()) location.reload()
     },
     lobby: async (destination) => {
-      if (state.page === 'waiting' && !snapshot?.tick) {
+      if (guest) {
+        await guest.flush?.().catch(() => {})
+      } else if (state.page === 'waiting' && !snapshot?.tick) {
         try {
           await request('leave', { matchId: seat.matchId })
         } catch (error) {
@@ -79,9 +94,7 @@ export async function startOnline({ canvas, sound, info, seat }) {
         }
       }
       leave()
-      location.replace(
-        '/?lobby' + (destination === 'stash' || destination === 'kit' ? '#' + destination : ''),
-      )
+      changeScreen('lobby', destination === 'stash' || destination === 'kit' ? '#' + destination : '')
     },
   })
   let field = (state.field = createField(raid, send, info))
@@ -188,7 +201,7 @@ export async function startOnline({ canvas, sound, info, seat }) {
     if (dial) {
       if (press && s.ack >= press) {
         const code = s.receipts.find((r) => r.seq === press)?.code
-        if (code === 'ok') sound.play(690, 1000, 0.12, 0.08)
+        if (code === 'ok') sound.effect('calibrate')
         if (code === 'miss') info('错过中线　·　等待下一轮')
         press = 0
       }
@@ -233,6 +246,7 @@ export async function startOnline({ canvas, sound, info, seat }) {
       raid.reset()
       field = state.field = createField(raid, send, info)
     }
+    if (s.self?.foundTicket && !snapshot?.self?.foundTicket) info('发现抽奖券　·　成功撤离后入账')
     snapshot = s
     context.seat = s.actor
     if (s.finished) {
@@ -240,6 +254,8 @@ export async function startOnline({ canvas, sound, info, seat }) {
       if (state.page !== 'result') {
         field.clear()
         show('result')
+        if (guest) void guest.flush?.()
+        else if (!s.result.practice) void syncResult()
         sound.location(null, false)
         sound.effect(s.result.win ? 'win' : 'lose')
       }
@@ -266,8 +282,14 @@ export async function startOnline({ canvas, sound, info, seat }) {
       stamp = performance.now()
       show(document.hidden ? 'pause' : 'play')
       sound.effect('start')
-      const label=raid.practice?'自定义训练　·　物资不带出':s.squad?'小队行动　·　蓝色编号为队友':'撤离行动'
-      info(label+'　'+(mobile()||raid.practice||s.squad?'':'点击画面控制视角　')+playHints())
+      if (s.arena) {
+        info(`1v1 竞技场　·　${s.arena.zoneName}　·　抢 ${s.arena.roundsToWin} 胜`)
+      } else {
+        const grouped = s.squad?.length > 1
+        const label = raid.practice ? '自定义训练　·　物资不带出' : grouped ? '小队行动　·　蓝色编号为队友' : '撤离行动'
+        const prompt = mobile() || raid.practice || grouped || opponents ? '' : '点击画面控制视角　'
+        info(label + opponents + '　' + prompt + playHints())
+      }
     }
     resolveSearch(s)
     panels.update(s, context)
@@ -285,7 +307,7 @@ export async function startOnline({ canvas, sound, info, seat }) {
     }
     ready = false
     if (code === 1001 && snapshot && !snapshot.tick) {
-      location.replace('/?cancelled')
+      changeScreen('cancelled')
       return
     }
     const replaced = code === 4001
@@ -324,24 +346,27 @@ export async function startOnline({ canvas, sound, info, seat }) {
       first = false
     }
     try {
-      const next = await connectRoom(url, ticket, {
-        onState,
-        onVotes: ({ ready, count }) => {
-          if (generation !== seq) return
-          const b = el('online-panel').querySelector('[data-room-action=again]')
-          if (b) {
-            b.textContent = '等候 ' + (count - ready) + ' 名干员'
-            b.disabled = true
-          }
-        },
-        onClose: (code) => {
-          closed = true
-          disconnected(code, seq)
-        },
-        onReject: () => {
-          if (seq === generation) info('正在重新同步房间状态')
-        },
-      })
+      const next = guest
+        ? connectGuest(guest, seat, world.solids, onState)
+        : await connectRoom(url, ticket, {
+            protocols: seat.wsToken ? ['spillway', 'seat.' + seat.wsToken] : toyProtocols(),
+            onState,
+            onVotes: ({ ready, count }) => {
+              if (generation !== seq) return
+              const b = el('online-panel').querySelector('[data-room-action=again]')
+              if (b) {
+                b.textContent = '等候 ' + (count - ready) + ' 名干员'
+                b.disabled = true
+              }
+            },
+            onClose: (code) => {
+              closed = true
+              disconnected(code, seq)
+            },
+            onReject: () => {
+              if (seq === generation) info('正在重新同步房间状态')
+            },
+          })
       if (generation !== seq || closed) {
         next.close()
         return
@@ -362,6 +387,7 @@ export async function startOnline({ canvas, sound, info, seat }) {
     clearTimeout(timeout)
     client?.close()
     client = null
+    arenaVisuals.dispose()
     field.clear()
   }
   window.addEventListener('pagehide', leave)
@@ -375,7 +401,7 @@ export async function startOnline({ canvas, sound, info, seat }) {
     stamp = performance.now()
   })
   function frame(now) {
-    if (ready && client && !snapshot.finished && now - latest > 4800) {
+    if (!guest && ready && client && !snapshot.finished && now - latest > 4800) {
       join(true)
     }
     const live = ready && snapshot && !snapshot.finished
@@ -391,6 +417,7 @@ export async function startOnline({ canvas, sound, info, seat }) {
       stamp = now
       if (live && interactive) render.trackFrame((now - lastDraw) / 1000)
       const peers = field.frame(dt, now, live)
+      arenaVisuals.update(raid.arena, raid.p, raid.time)
       if (interactive) {
         hud.paint()
         input.frame()
@@ -398,7 +425,7 @@ export async function startOnline({ canvas, sound, info, seat }) {
       }
       if (state.page === 'map' && now - lastMap > 130) {
         hud.drawMap(true)
-        el('mapClock').textContent = clock(raid.p.clock)
+        el('mapClock').textContent = clock(Math.ceil(raid.p.clock))
         lastMap = now
       }
       // Continue to process the live room, but only render one scene per frame.
@@ -409,11 +436,13 @@ export async function startOnline({ canvas, sound, info, seat }) {
     }
     requestAnimationFrame(frame)
   }
-  loading.querySelector('small').textContent = '正在准备行动场景'
+  loading.querySelector('small').textContent = '正在准备行动场景' + opponents
   await render.warmLandscape()
+  await step('正在绘制战场')
   raid.camera(0.05)
   render.draw()
-  join(false)
+  await step('正在进入行动')
+  await join(false)
   loading.hidden = true
   window.ready = true
   stamp = performance.now()

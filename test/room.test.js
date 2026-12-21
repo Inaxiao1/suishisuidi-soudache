@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { gzipSync } from 'node:zlib'
 import { createHash } from 'node:crypto'
+import { rollTicket, settleCareer } from '../server/career.js'
 import { createRoom } from '../server/room.js'
 import { readCollision, spillwayWorld } from '../server/map.js'
 import { loadProfile } from '../src/application/profile.js'
@@ -399,4 +400,29 @@ test('验收点搜索只登记一次，重连后可查，成功撤离才签发�
     assert.equal(q.stamps[site] || 0, Number(win))
     assert.equal(same.read().result.verified || 0, Number(win))
   }
+})
+
+test('局内搜到券后仅自己可见，撤离读秒完成后与经验同时入账', () => {
+  const exits = []
+  const profile = fresh()
+  const room = create({
+    world: { ...world, map: { ...world.map, exits } },
+    onSearch: (seat, cache) => rollTicket(seat, cache, 100),
+    onResult: settleCareer,
+  })
+  const a = room.admit('A', profile)
+  const b = room.admit('B', fresh())
+  openYard(room, a)
+  assert.equal(a.read().self.foundTicket, undefined)
+  advance(room, 100)
+  const { x, z, foundTicket } = a.read().self
+  assert.equal(foundTicket, true)
+  assert.equal(JSON.stringify(b.read()).includes('foundTicket'), false)
+  assert.equal(profile.career, undefined)
+  exits.push({ ...world.map.exits.find(e => !e.mode), x, z })
+  advance(room, EXIT_SECONDS * TICK_HZ + 1)
+  assert.deepEqual(a.read().result.earned, { xp: 140, ticket: 1, level: 1 })
+  assert.equal(profile.career.tickets, 1)
+  advance(room, 10)
+  assert.equal(profile.career.xp, 140)
 })

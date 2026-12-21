@@ -7,6 +7,7 @@ import { group, V, PI, modelSource, canvasTex, randomSequence } from './render.j
 import { dress, wristBridge } from './wardrobe.js'
 import { characterCarry } from './characterCarry.js'
 import { clothDyes } from './couture.js'
+import { guardFabric, guardFit } from './guardOutfit.js'
 
 const Q = T.Quaternion
 const axisY = new V(0, 1, 0)
@@ -84,10 +85,11 @@ export function outfit(o, index, blink, dyes, badge = index === 0 ? insignia() :
     shader.uniforms.insignia = { value: badge }
     Object.assign(shader.uniforms, dyes)
     shader.vertexShader =
+      (index === 1 ? 'uniform vec4 capDye,coatDye;\n' : '') +
       'attribute vec3 _rest; varying vec3 vRest;\n' +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\n vRest=_rest+vec3(0.,.9,0.);',
+        '#include <begin_vertex>\n vRest=_rest+vec3(0.,.9,0.);' + (index === 1 ? guardFit : ''),
       )
     shader.fragmentShader =
       'uniform sampler2D insignia; uniform float lids; varying vec3 vRest; uniform vec4 capDye,coatDye,rigDye;\n' +
@@ -141,6 +143,7 @@ export function outfit(o, index, blink, dyes, badge = index === 0 ? insignia() :
     }
   }else{
     suit=mix(suit,albedo,smoothstep(1.46,1.53,at.y));
+    ${index === 1 ? guardFabric : ''}
     if(${index}==2)suit=mix(suit,gray*vec3(.18,.26,.34),.91);
   }
   diffuseColor.rgb=suit;`,
@@ -209,10 +212,37 @@ function solveArm(model, bones, side, m, prop) {
   const grip = wristPoint(side)
   const glove = operatorHand(hand, side, m.glove)
   const restArm = idleArm(upper, elbow, hand, side, glove)
-  function heldPose() {
+  const working = new V()
+  function heldPose(motion, work) {
     const target = (prop.userData.pistol && side > 0 ? supportWrist : grip).clone()
     target.applyQuaternion(prop.quaternion).add(prop.position)
     let origin = center(upper)
+    if (work) {
+      // The support hand leaves the weapon. Reach from the current shoulder
+      // so the action follows crouching and both operator skeletons.
+      const t = motion.handTime
+      if (motion.search > motion.healing) {
+        const reachOut = 0.5 - 0.5 * Math.cos(t * 5.7)
+        const edge = motion.surface
+        if (edge) {
+          // Clear the front wall first, then dip fingertips into the open
+          // tray. A vertical door or drawer is touched from the outside.
+          const extend = reachOut * T.MathUtils.smoothstep(work, 0.65, 0.97)
+          const lift = edge.open ? 0.156 - 0.092 * extend + 0.039 * T.MathUtils.smoothstep(edge.y, 0.6, 0.88) : 0.054
+          const depth = edge.depth + (edge.open ? 0.006 : -0.146)
+          working.set(0.102 + 0.032 * Math.sin(t * 4.1),
+            edge.y + lift, Math.max(0.14, depth - 0.175 * (1 - extend)))
+          working.sub(origin).clampLength(0, reach * 0.965)
+        } else {
+          working.set(-0.065 + 0.052 * Math.sin(t * 4.1),
+            motion.searchLift - 0.105 * (1 - reachOut), 0.345 + 0.16 * reachOut)
+        }
+      } else {
+        const press = 0.5 - 0.5 * Math.cos(t * 7.1)
+        working.set(-0.152 - 0.068 * press, -0.196 + 0.036 * Math.sin(t * 4.8), 0.247 - 0.056 * press)
+      }
+      target.lerp(working.add(origin), work)
+    }
     const l = target.distanceTo(origin)
     const collar = origin.clone()
     collar.z += 0.031 + Math.max(0, l - reach * 0.91) * 1.1
@@ -231,11 +261,16 @@ function solveArm(model, bones, side, m, prop) {
     clavicle.quaternion.copy(rest)
     upper.position.copy(base)
     const posed = prop.visible && (!relaxed || side < 0)
-    if (posed) heldPose()
+    const work = motion && side > 0 && !motion.melee
+      ? Math.max(motion.search, motion.healing) * (1 - (climb?.reach ?? 0)) : 0
+    if (posed) heldPose(motion, work)
     else restArm(time, climb, motion)
     const end = center(hand),
       from = center(elbow)
-    if (posed) glove.hold(prop, release)
+    if (posed) {
+      if (work > 0.16) glove.interact(motion, work)
+      else glove.hold(prop, release)
+    }
     from.sub(end).normalize()
     cuff.position.copy(end).addScaledVector(from, 0.004)
     cuff.quaternion.setFromUnitVectors(axisY, from)

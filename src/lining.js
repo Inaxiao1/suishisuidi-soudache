@@ -1,3 +1,4 @@
+import { compactGraphics } from './device.js'
 import * as T from 'three'
 import { canvasTex, mat, texture } from './render.js'
 import { administration, blocks as wings, level } from './content/maps/spillway.js'
@@ -11,7 +12,7 @@ const sx = 40,
   sz = 32,
   columns = 16,
   rows = Math.ceil((blocks.length * 4) / columns),
-  density = 6
+  density = compactGraphics ? 3 : 6
 const extentX = sx * columns,
   extentZ = sz * rows
 const centres = (slot) => [((slot % columns) + 0.5) * sx, (Math.floor(slot / columns) + 0.5) * sz]
@@ -87,9 +88,10 @@ export function lining(noise) {
         [8.2, 0.55],
       ]) {
         c.globalAlpha = opacity
-        c.filter = 'blur(' + radius + 'px)'
+        c.filter = 'blur(' + (radius * density / 6) + 'px)'
         c.drawImage(copy, 0, 0)
       }
+      copy.width = copy.height = 0
     })
     result.colorSpace = T.NoColorSpace
     result.anisotropy = 1

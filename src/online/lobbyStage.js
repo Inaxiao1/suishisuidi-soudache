@@ -17,7 +17,7 @@ function teammate(scene, materials, model, side) {
   pivot.position.set(side < 0 ? -0.79 : 0.84, 0.006, side < 0 ? -0.83 : -1.13)
   const settings = { levels: [0], hasAid: false, hasPlate: false, carry: null }
   let primary, pistol, secondary, visual, secondaryLook
-  function dress(gear) {
+  function dress(gear, member) {
     actor.dressGear(gear)
     const held = designOf('weapon', gear?.weapon)
     if ((primary?.style ?? null) !== held || visual !== lookKey(gear)) {
@@ -27,6 +27,7 @@ function teammate(scene, materials, model, side) {
       primary = held ? displayProp(held, gear) : null
       if (primary) for (const child of primary.root.children) prop.add(child.clone())
     }
+    primary?.paint(member)
     prop.visible = !!held
     const sidearm = designOf('sidearm', gear?.sidearm)
     if ((pistol?.style ?? null) !== sidearm) {
@@ -41,6 +42,7 @@ function teammate(scene, materials, model, side) {
       secondaryLook = key
       secondary = carried ? centerModel(exhibition(carried, false, assembly)) : null
     }
+    secondary?.paint(member, 0, true, 'secondary')
     settings.carry = { sidearm: pistol?.root, secondary: secondary?.root }
   }
   function update(time, yaw) {
@@ -64,7 +66,7 @@ export function lobbyStage(scene, materials, state) {
       const key = i + '/' + model
       if (!cache.has(key)) cache.set(key, teammate(scene, materials, model, i ? 1 : -1))
       const actor = cache.get(key)
-      actor.dress(member.gear)
+      actor.dress(member.gear, member)
       return actor
     })
   }

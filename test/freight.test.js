@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { dispatch, freight, loadCases, stream, tallyPay, chance } from '../src/dispatch.js'
 import { sites } from '../src/valley.js'
 import { gateReadout } from '../src/gate.js'
+import { berthTime } from '../src/coast.js'
 import { outlets, exitStatus } from '../src/basin.js'
 import { points } from '../src/world.js'
 import { base, newPlayer, settle, deploy, recoverInterrupted } from '../src/rules.js'
@@ -140,10 +141,10 @@ test('实景撤离牌优先显示实时限制，按实际进入的出口开始�
     return gateReadout(exit, p, exitStatus(exit, p, power))
   }
   assert.equal(read('J'), '靠岸 4:00')
-  p.clock = 960.04
+  p.clock = berthTime + 0.04
   p.shipments = 3
   assert.equal(read('J'), '靠岸 0:01')
-  p.clock = 960
+  p.clock = berthTime
   assert.equal(read('J'), '交接 +7000')
   p.escape = 1.5
   p.atExit = 'J'

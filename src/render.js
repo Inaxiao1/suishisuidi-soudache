@@ -1,3 +1,4 @@
+import { compactGraphics, graphicsProfile, memoryPressure } from './device.js'
 import { roomLight, indoorShader } from './roomLight.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { installGallery } from './galleryArchive.js'
@@ -30,15 +31,16 @@ export async function loadAssets(progress, includeSurvey = true, { lobbyOnly = f
   const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder),
     textures = new T.TextureLoader(),
     jobs = []
-  const job = (p, cb) =>
+  const compact = compactGraphics
+  const job = (load, cb) =>
     jobs.push(
-      p.then((result) => {
+      () => load().then((result) => {
         cb(result)
         progress(++done / jobs.length)
       }),
     )
   if (!galleryReady)
-    job(new T.FileLoader().setResponseType('arraybuffer').loadAsync(url('gallery.bin')), (buffer) => {
+    job(() => new T.FileLoader().setResponseType('arraybuffer').loadAsync(url('gallery.bin')), (buffer) => {
       installGallery(buffer)
       galleryReady = true
     })
@@ -69,9 +71,9 @@ export async function loadAssets(progress, includeSurvey = true, { lobbyOnly = f
       ]) {
     for (const suffix of ['', '_n'])
       if (!maps[name + suffix])
-        job(textures.loadAsync(url(name + suffix + '.jpg')), (map) => {
+        job(() => textures.loadAsync(url(name + suffix + '.jpg')), (map) => {
           map.wrapS = map.wrapT = T.RepeatWrapping
-          map.anisotropy = 4
+          map.anisotropy = graphicsProfile.anisotropy
           if (!suffix) map.colorSpace = T.SRGBColorSpace
           maps[name + suffix] = map
         })
@@ -96,12 +98,14 @@ export async function loadAssets(progress, includeSurvey = true, { lobbyOnly = f
         'power_box_01',
       ]) {
     if (models[name]) continue
-    job(gltf.loadAsync(url(name + '.glb')), (g) => {
+    job(() => gltf.loadAsync(url(name + '.glb')), (g) => {
       models[name] = g.scene
+      const dropShadow = /^(?:grass|shrub)/.test(name)
       g.scene.traverse((o) => {
         if (o.isMesh) {
-          o.castShadow = o.receiveShadow = true
-          if (o.material.map) o.material.map.anisotropy = 4
+          o.castShadow = !dropShadow
+          o.receiveShadow = true
+          if (o.material.map) o.material.map.anisotropy = graphicsProfile.anisotropy
         }
       })
     })
@@ -109,25 +113,42 @@ export async function loadAssets(progress, includeSurvey = true, { lobbyOnly = f
   for (const name of lobbyOnly || interiorOnly
     ? []
     : ['fir_tree_01_twig_diff', 'fir_tree_01_twig_alpha', 'fir_tree_01_bark_diff']) {
-    job(textures.loadAsync(url(name + '.jpg')), (map) => {
+    job(() => textures.loadAsync(url(name + '.jpg')), (map) => {
       map.wrapS = map.wrapT = T.RepeatWrapping
-      map.anisotropy = 4
+      map.anisotropy = graphicsProfile.anisotropy
       if (!name.endsWith('alpha')) map.colorSpace = T.SRGBColorSpace
       maps[name] = map
     })
   }
   if (!maps.sky)
-    job(new HDRLoader().loadAsync(url('sky.hdr')), (sky) => {
+    job(() => new HDRLoader().loadAsync(url('sky.hdr')), (sky) => {
+      // Reduce the environment atlas before GPU upload.
+      if (compact && sky.image.width === 2048 && sky.image.height === 1024) {
+        const { data, width, height } = sky.image
+        const small = new data.constructor(data.length / 4)
+        for (let y = 0, i = 0; y < height; y += 2)
+          for (let x = 0; x < width; x += 2) {
+            const offset = (y * width + x) * 4
+            for (let c = 0; c < 4; c++) small[i++] = data[offset + c]
+          }
+        sky.image = { data: small, width: width / 2, height: height / 2 }
+        sky.needsUpdate = true
+      }
       sky.mapping = T.EquirectangularReflectionMapping
       maps.sky = sky
     })
   if (!lobbyOnly && !interiorOnly)
-    job(new T.FileLoader().setResponseType('arraybuffer').loadAsync(url('valley-lod.bin')), readLevels)
+    job(() => new T.FileLoader().setResponseType('arraybuffer').loadAsync(url('valley-lod.bin')), readLevels)
   if (includeSurvey && !lobbyOnly && !interiorOnly)
-    job(new T.ImageLoader().loadAsync(url('watershed.jpg')), (image) => {
+    job(() => new T.ImageLoader().loadAsync(url('watershed.jpg')), (image) => {
       maps.aerial = image
     })
-  await Promise.all(jobs)
+  // Limit simultaneous mesh and texture decodes in mobile WebViews.
+  let cursor = 0
+  async function worker() {
+    while (cursor < jobs.length) await jobs[cursor++]()
+  }
+  await Promise.all(Array.from({ length: Math.min(graphicsProfile.loadConcurrency, jobs.length) }, worker))
 }
 export const mat = (color, metalness = 0, roughness = 0.82, more = {}) =>
   new T.MeshStandardMaterial({ color, metalness, roughness, ...more })
@@ -154,7 +175,7 @@ export function canvasTex(w, h, draw) {
   draw(c.getContext('2d'), w, h)
   const t = new T.CanvasTexture(c)
   t.colorSpace = T.SRGBColorSpace
-  t.anisotropy = 4
+  t.anisotropy = graphicsProfile.anisotropy
   return t
 }
 export function group(parent, x = 0, y = 0, z = 0) {
@@ -205,7 +226,12 @@ export function project(geo, tile, ox = 0, oy = 0, oz = 0) {
   return geo
 }
 export function cyl(parent, x, y, z, r, h, m, axis = 'y', segments = 16, top = r) {
-  const g = new T.CylinderGeometry(top, r, h, segments)
+  const reducedSegments = graphicsProfile.tier === 'low'
+    ? Math.min(segments, 8)
+    : graphicsProfile.tier === 'medium'
+      ? Math.min(segments, 12)
+      : segments
+  const g = new T.CylinderGeometry(top, r, h, reducedSegments)
   if (m?.userData?.tile) {
     const uv = g.attributes.uv
     for (let i = 0; i < uv.count; i++)
@@ -306,7 +332,15 @@ export function batch(root, instance = false, cell = 0) {
     if (cell) {
       obj.computeBoundingSphere()
       const heavy = obj.geometry.index?.count > 10000
-      obj.userData.range = obj.boundingSphere.radius + (heavy ? 95 : 68)
+      // Fog hides distant props on the phone before their geometry can be
+      // noticed. Keep a smaller active ring there while retaining desktop
+      // silhouettes and shadows. Non-shadow small foliage uses a tighter ring.
+      const propRange = obj.castShadow
+        ? heavy
+          ? graphicsProfile.propDistance + 16
+          : graphicsProfile.propDistance
+        : Math.min(34, graphicsProfile.propDistance)
+      obj.userData.range = obj.boundingSphere.radius + propRange
       obj.layers.set(1)
     }
     root.add(obj)
@@ -315,7 +349,7 @@ export function batch(root, instance = false, cell = 0) {
 export function engine(canvas, initialQuality = HIGH_QUALITY) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
   const scene = new T.Scene(),
-    cam = new T.PerspectiveCamera(68, 1, 0.055, 830)
+    cam = new T.PerspectiveCamera(68, 1, 0.055, compactGraphics ? 520 : 830)
   const arms = new T.Scene(),
     eye = new T.PerspectiveCamera(57, 1, 0.009, 3)
   // Microdetail contributes to the full-resolution camera. The smaller
@@ -338,7 +372,7 @@ export function engine(canvas, initialQuality = HIGH_QUALITY) {
   // of the static sun atlas. It resolves the fingers and the narrow bevels.
   fill.position.set(-2, 2.9, 0.88)
   fill.castShadow = true
-  fill.shadow.mapSize.set(1024, 1024)
+  fill.shadow.mapSize.set(512, 512)
   Object.assign(fill.shadow.camera, {
     left: -0.84,
     right: 0.84,
@@ -446,14 +480,14 @@ export function engine(canvas, initialQuality = HIGH_QUALITY) {
         if(ao>.5){
           float bend=noise*3.14159;
           vec2 w=vec2(cos(bend),sin(bend));
-          for(int i=0;i<7;i++){
-            float r=(.65+float(i)*1.245)*clamp(.72/-d,.5,2.8);
+          for(int i=0;i<5;i++){
+            float r=(.65+float(i)*1.65)*clamp(.72/-d,.5,2.8);
             vec2 q=pixel*w*r;
             vec2 dz=vec2(z(t+q),z(t-q))-d;
             float bias=.00055-d*.0015;
             vec2 side=smoothstep(vec2(.00025),vec2(bias),dz)*(1.-smoothstep(vec2(.006),vec2(.043),abs(dz)));
-            shade+=clamp(side.x+side.y-smoothstep(.00025,bias,-min(dz.x,dz.y)),0.,1.)*.87143;
-            w=mat2(.362,.932,-.932,.362)*w;
+            shade+=clamp(side.x+side.y-smoothstep(.00025,bias,-min(dz.x,dz.y)),0.,1.)*1.22;
+            w=mat2(-.737,.676,-.676,-.737)*w;
           }
         }
         // Reproject only foreground pixels. A wrist may move against the
@@ -480,17 +514,17 @@ export function engine(canvas, initialQuality = HIGH_QUALITY) {
           }
           c=sum/total;
         }
-      } else if(d<65. && ao>.5){
+      } else if(d<48. && ao>.5){
         float angle=noise*3.14159;
         vec2 v=vec2(cos(angle),sin(angle));
-        for(int i=0;i<7;i++){
-          float s=1.147+min(58.,201./(d+.67))*(.075+.144*float(i));
+        for(int i=0;i<5;i++){
+          float s=1.147+min(58.,201./(d+.67))*(.075+.202*float(i));
           vec2 q=pixel*v*s;
           vec2 delta=d-vec2(z(t+q),z(t-q));
           float bias=.002*d+.004;
           vec2 w=smoothstep(vec2(bias),vec2(bias*4.),delta)*(1.-smoothstep(vec2(.05),vec2(.8),abs(delta)));
-          shade+=clamp(w.x+w.y-smoothstep(bias,4.*bias,-min(delta.x,delta.y)),0.,1.)*1.42857;
-          v=mat2(.362,.932,-.932,.362)*v;
+          shade+=clamp(w.x+w.y-smoothstep(bias,4.*bias,-min(delta.x,delta.y)),0.,1.)*2.;
+          v=mat2(-.737,.676,-.676,-.737)*v;
         }
       }
       #endif
@@ -502,8 +536,8 @@ export function engine(canvas, initialQuality = HIGH_QUALITY) {
           vec3 soft=c;
           vec2 w=vec2(cos(noise*6.28),sin(noise*6.28));
           float weight=1.;
-          for(int i=0;i<12;i++){
-            vec2 uv=t+pixel*w*sqrt(float(i)+.3)*coc*1.17;
+          for(int i=0;i<8;i++){
+            vec2 uv=t+pixel*w*sqrt(float(i)+.3)*coc*1.44;
             float includeSample=smoothstep(.5,1.,z(uv)-focus);
             soft+=texture2D(img,uv).rgb*includeSample;
             weight+=includeSample;
@@ -582,8 +616,7 @@ export function engine(canvas, initialQuality = HIGH_QUALITY) {
   let low, scale = 1
   const resolution = adaptiveResolution()
   function trackFrame(dt) {
-    if (low) return
-    const next = resolution.sample(dt)
+    const next = resolution.sample(dt, memoryPressure())
     if (next && next !== scale) resize(next)
   }
   function dynamicShadow(light, enabled) {
@@ -599,24 +632,35 @@ export function engine(canvas, initialQuality = HIGH_QUALITY) {
     const w = Math.max(1, innerWidth),
       h = Math.max(1, innerHeight)
     const { maxSamples, maxTextureSize } = renderer.capabilities
-    const budget = renderBudget(low ? LOW_QUALITY : HIGH_QUALITY, w, h, devicePixelRatio, maxSamples, maxTextureSize)
+    const budget = renderBudget(
+      low ? LOW_QUALITY : HIGH_QUALITY,
+      w,
+      h,
+      devicePixelRatio,
+      maxSamples,
+      maxTextureSize,
+      graphicsProfile,
+    )
     renderer.setDrawingBufferSize(w, h, Math.max(1 / Math.min(w, h), budget.ratio * scale))
     renderer.getDrawingBufferSize(size)
     // Sample count can change even at identical pixel dimensions, e.g. on
     // a small phone. Three only reallocates on setSize if dimensions differ.
-    if (rt.samples !== budget.samples) {
+    const targetSamples = low || level <= 0.76 ? 0 : level <= 0.82 ? Math.min(2, budget.samples) : budget.samples
+    if (rt.samples !== targetSamples) {
       rt.dispose()
-      rt.samples = budget.samples
+      rt.samples = targetSamples
     }
     rt.setSize(size.x, size.y)
-    lightSpill.resize(low ? 1 : size.x, low ? 1 : size.y)
+    const fxOff = low || level <= 0.82
+    lightSpill.resize(fxOff ? 1 : size.x, fxOff ? 1 : size.y)
     if (sun.shadow.mapSize.x !== budget.shadowSize) {
       sun.shadow.mapSize.setScalar(budget.shadowSize)
       sun.shadow.map?.setSize(budget.shadowSize, budget.shadowSize)
       sun.shadow.needsUpdate = true
     }
     uniforms.pixel.value.set(1 / size.x, 1 / size.y)
-    uniforms.ao.value = low || level < 0.75 ? 0 : 1
+    uniforms.ao.value = fxOff ? 0 : 1
+    dynamicShadow(fill, !low && level > 0.76)
     cam.aspect = eye.aspect = w / h
     cam.updateProjectionMatrix()
     eye.fov = w / h < 1.25 ? 70 : 57
@@ -627,8 +671,12 @@ export function engine(canvas, initialQuality = HIGH_QUALITY) {
     low = scene.userData.lowQuality = quality === LOW_QUALITY
     composite.defines = low ? { LOW_QUALITY: 1 } : {}
     composite.needsUpdate = true
-    // Preserve cached building and terrain shadows, drop per-frame rig passes.
+    // Preserve cached building and terrain shadows on capable devices. Low and
+    // medium tiers use baked contact shading and skip the expensive sun atlas.
     sun.shadow.radius = low ? 0.6 : 1.6
+    const constrainedLighting = graphicsProfile.tier === 'low' || graphicsProfile.tier === 'medium'
+    dynamicShadow(sun, !low && !constrainedLighting)
+    renderer.shadowMap.enabled = !low || !constrainedLighting
     sun.shadow.needsUpdate = true
     dynamicShadow(fill, !low)
     handMotion.reset()
@@ -638,6 +686,8 @@ export function engine(canvas, initialQuality = HIGH_QUALITY) {
   setQuality(initialQuality)
   window.addEventListener('resize', () => resize())
   async function warmLandscape() {
+    // Let the first visible draw upload its own textures on memory-limited devices.
+    if (compactGraphics) return
     // Compile for the linear target actually used in a raid.
     // The default spawn cannot see the waterfall, pier or valley vegetation.
     const previous = renderer.getRenderTarget()
@@ -670,6 +720,7 @@ export function engine(canvas, initialQuality = HIGH_QUALITY) {
     uniforms.studio.value = Number(!!stage?.scene?.userData?.studio)
     if (stage) {
       handMotion.reset()
+      stage.scene.userData.lowQuality = low
       if (!stageLights.has(stage.scene))
         stageLights.set(stage.scene, stage.scene.children.filter((o) => o.isLight && o.castShadow))
       for (const light of stageLights.get(stage.scene)) dynamicShadow(light, !low)

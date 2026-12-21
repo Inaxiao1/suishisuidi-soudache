@@ -47,7 +47,7 @@ export function services(model) {
       ) +
       title('下期需求') +
       card(requisition(q, 1).name, materials(requisition(q, 1).cost), link('stash', '查看库存'))
-  } else return settingsView()
+  } else return settingsView(false)
   return `<article class="sw-pane sv-pane">${locked && view !== 'settings' ? '<p>取消准备后可调整物资。</p>' : ''}${content}</article>`
 }
 export function serviceIntent(model, button) {

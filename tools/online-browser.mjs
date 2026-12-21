@@ -19,7 +19,7 @@ const inviteFile = join(workspace, 'registration')
 await writeFile(inviteFile, invitation, { mode: 0o600 })
 const host = spawn(
   process.execPath,
-  ['output/online/app.mjs', ...(process.argv.includes('--lan') ? ['--lan'] : [])],
+  ['output/online/app.mjs', '--fixture-accounts', ...(process.argv.includes('--lan') ? ['--lan'] : [])],
   {
     env: {
       ...process.env,

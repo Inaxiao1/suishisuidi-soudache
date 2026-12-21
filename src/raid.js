@@ -1,3 +1,6 @@
+import { compactGraphics } from './device.js'
+import { ammunition } from './content/ammunition.js'
+import { canReload, fillMagazine, openAmmo, refreshAmmo } from './simulation/ammo.js'
 import { poseSearchObject, updateSearchObject } from './searchObjects.js'
 import { sightFov, switchView, updateZoom } from './opticView.js'
 import { ledgeContact, traversalPose } from './simulation/traversal.js'
@@ -30,6 +33,7 @@ import { createTrialRange } from './trialRange.js'
 import { usingRifle, startSwitch, advanceSwitch, slotKeys } from './simulation/weaponSlots.js'
 import { gameStats, canRepeat } from './simulation/gameStats.js'
 import { aimOffset, sightOrigin, sightPitch, createTrace, advanceTrace, losses } from './simulation/fieldEffects.js'
+import { advanceCarry } from './sprintPose.js'
 import { reloadLength, advanceReload } from './reload.js'
 import { createGestureSampler, inspectionSound, mechanismSound } from './gesture.js'
 import { firstPerson } from './actors.js'
@@ -38,6 +42,7 @@ import { move, navigation, floorAt, clearLine, rayBlock, newPlayer, distance, ro
 
 import { patrols } from './content/maps/patrols.js'
 const up = new V(0, 1, 0)
+const invCamQ = new T.Quaternion()
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a))
 export class Raid {
   constructor(render, world, profile, sound, emit) {
@@ -110,7 +115,16 @@ export class Raid {
     this.aiming = false
     this.queued = false
     this.near = null
-    this.lastStep = 0
+    this.nearbyAt = -Infinity
+    this.nearbyX = this.nearbyY = this.nearbyZ = NaN
+    this.nearbyYaw = NaN
+    this.visualCrates = []
+    this.visualCratesAt = -Infinity
+    this.visualCratesX = NaN
+    this.visualCratesZ = NaN
+    this.visualDropsCount = -1
+    this.landingStep = 0
+    this.carry = this.carryRate = 0
     this.eyeHeight = 0
     this.flashDir = 0
     this.slideDir = new V()
@@ -139,6 +153,7 @@ export class Raid {
     for (const c of this.crates) {
       this.caseIndex.update(c)
       poseSearchObject(c, c.opened ? 1 : 0)
+      if (c.trunk) c.trunk.visible = false
       c.led.visible = !!c.contents.length
       c.frame.visible = false
       c.tag.visible = c.shipment
@@ -212,8 +227,10 @@ export class Raid {
   footstep(person, pan = 0, gain = 1, landing = false) {
     const surface = stepSurface(person, this.world.solids)
     if (surface === 'splash') this.world.terrain.splash?.(person, this.time, landing ? 1.34 : gain)
-    if (landing) this.sound.effect('land', pan, surface === 'splash' ? 0.48 : 0.81)
-    if (!landing || surface !== 'step') this.sound.effect(surface, pan, gain)
+    const opts = person === this.p ? { inside: this.inside } : null
+    const g = Math.min(1, gain)
+    if (landing) this.sound.effect('land', pan, (surface === 'splash' ? 0.36 : 0.62) * g, opts)
+    if (!landing || surface !== 'step') this.sound.effect(surface, pan, landing ? g * 0.44 : gain, opts)
   }
   command(k) {
     const p = this.p
@@ -236,7 +253,7 @@ export class Raid {
     if (p.traversal) return
     if (k === 'Space' && jump(p, this.world.solids)) {
       if (p.traversal) this.sound.effect('rustle')
-      else this.footstep(p, 0, 0.76)
+      else this.footstep(p, 0, 0.42)
     }
     if ((k === 'KeyC' || k === 'ControlLeft') && p.sprint > 0.63 && p.ground && p.stamina > 17) {
       p.slide = 0.71
@@ -248,8 +265,7 @@ export class Raid {
     if (
       k === 'KeyR' &&
       p.slot !== 1 &&
-      p.ammo < p.magSize &&
-      p.reserve > 0 &&
+      (p.rounds && !this.trial ? canReload(p) : p.ammo < p.magSize && p.reserve > 0) &&
       !p.reload &&
       !p.heal &&
       !p.switching
@@ -359,10 +375,12 @@ export class Raid {
     if (id === 'plate') {
       if (p.armor >= p.maxArmor) return false
       p.armor = Math.min(p.maxArmor, p.armor + 35)
-    } else if (id === 'ammo') p.reserve += 30
-    else if (id === 'aid' || id === 'kit') p.meds += id === 'kit' ? 3 : 1
+    } else if (ammunition[id]) {
+      if (!openAmmo(p, id)) return false
+    } else if (id === 'aid' || id === 'kit') p.meds += id === 'kit' ? 3 : 1
     else return false
     remove(personal(p)[key === 'bag' ? 0 : 3], i)
+    refreshAmmo(p)
     this.sound.effect('equip')
     return true
   }
@@ -400,22 +418,27 @@ export class Raid {
   movePlayer(dt, intent = this.movementIntent()) {
     const p = this.p,
       phase = p.phase,
+      striding = p.ground && !p.slide && !p.traversal,
       inspection = p.inspecting,
       { crouch, run } = intent
     const previous = p.traversal
-    if (advanceMovement(p, this.world.solids, dt, intent)) {
-      this.footstep(p, 0, 1.07, true)
-      this.lastStep = phase
-    }
+    const landed = advanceMovement(p, this.world.solids, dt, intent)
     if (previous && p.traversal && previous.step < previous.ticks * 0.22 && p.traversal.step >= previous.ticks * 0.22)
-      this.sound.effect('step', 0, 0.47)
-    if (previous && !p.traversal && p.ground) this.footstep(p, 0, 0.65)
-    this.strideRate = dt ? (p.phase - phase) / dt : 0
-    inspectionSound(inspection, p, this.contact)
-    if (p.phase - this.lastStep > PI && p.ground && !p.slide) {
-      this.lastStep = p.phase
-      this.footstep(p, 0.16 * Math.sin(p.phase * 0.5), crouch ? 0.26 : run ? 1.06 : 0.68)
+      this.sound.effect('step', 0, 0.3, { inside: this.inside })
+    if (landed || (previous && !p.traversal && p.ground)) {
+      // The landing already voices the closest footfall, even just before a crossing.
+      this.landingStep = Math.round(p.phase / PI)
+      this.footstep(p, 0, landed ? 0.72 : 0.42, landed)
     }
+    this.strideRate = dt ? (p.phase - phase) / dt : 0
+    const carry = this.carry ?? 0
+    this.carry = advanceCarry(carry, dt, p, intent)
+    this.carryRate = dt ? (this.carry - carry) / dt : 0
+    inspectionSound(inspection, p, this.contact)
+    // Use absolute half-strides so the fraction past each contact is never lost.
+    const step = Math.floor(p.phase / PI)
+    if (striding && p.ground && !p.slide && step > Math.floor(phase / PI) && step !== this.landingStep)
+      this.footstep(p, step % 2 ? 0.16 : -0.16, crouch ? 0.14 : run ? 0.56 : 0.36)
   }
   camera(dt, correction) {
     const p = this.p,
@@ -423,7 +446,9 @@ export class Raid {
     const s = this.profile.settings,
       m = s.motion * 0.01
     const pose = this.sampleGesture(p, this.time, this.simClock.remainder, this.strideRate, m)
-    const bob = pose.bob
+    const carry = clamp(this.carry + this.carryRate * this.simClock.remainder, 0, 1)
+    pose.carry = carry * carry * (3 - 2 * carry)
+    const bob = pose.bob * (1 - 0.42 * pose.carry)
     const r = pose.head
     const climb = p.traversal
     if (climb) {
@@ -440,7 +465,7 @@ export class Raid {
     const eye = sightOrigin(p, this.world.solids)
     cam.position.set(
       eye.x + (correction?.x ?? 0),
-      p.height + this.eyeHeight + Math.sin(p.phase * 2) * 0.028 * bob - 0.062 * p.land * m,
+      p.height + this.eyeHeight + Math.sin(pose.phase * 2) * 0.028 * bob - 0.062 * p.land * m,
       eye.z + (correction?.z ?? 0),
     )
     const aim = aimOffset(pose)
@@ -452,8 +477,9 @@ export class Raid {
       p.roll + r[2] + Math.cos(pose.phase) * bob * 0.008 + pose.shake * m,
     )
     updateZoom(p, dt)
+    const widening = p.slot === 1 ? p.sprint * 7 : pose.carry * 5.5
     const f = sightFov(
-      s.fov + p.sprint * 7 * m + p.glide * 4 * m + pose.kick * (0.79 - 0.56 * p.aim) * m * clarity + r[3],
+      s.fov + widening * m + p.glide * 4 * m + pose.kick * (0.79 - 0.56 * p.aim) * m * clarity + r[3],
       p.aim,
       p.zoomRatio,
     )
@@ -474,7 +500,7 @@ export class Raid {
     const underground = clamp((-p.y - 0.5) / 4.4, 0, 1)
     this.render.ambient.intensity = this.world.preview ? 0.42 : 1.086 - 0.806 * underground
     sun.intensity = this.world.preview ? 0 : 4.36 * (1 - underground)
-    if (Math.abs(sun.target.position.x - p.x) > 30 || Math.abs(sun.target.position.z - p.z) > 30) {
+    if (Math.abs(sun.target.position.x - p.x) > 36 || Math.abs(sun.target.position.z - p.z) > 36) {
       const x = Math.round(p.x / 32) * 32,
         z = Math.round(p.z / 32) * 32
       sun.target.position.set(x, Math.max(0, p.y), z)
@@ -487,7 +513,7 @@ export class Raid {
     fill.intensity = damp(fill.intensity, 3.17 - 2.32 * cover, 5, dt)
     fill.position
       .set(-2.1, 2.9, 0.97)
-      .applyQuaternion(cam.quaternion.clone().invert())
+      .applyQuaternion(invCamQ.copy(cam.quaternion).invert())
       .add(fill.target.position)
     this.render.arms.environmentRotation.set(-cam.rotation.x, 1.82 - p.yaw, 0, 'XYZ')
     uniforms.smear.value.set(
@@ -497,12 +523,13 @@ export class Raid {
     uniforms.exposure.value = this.world.preview ? 1.04 : damp(uniforms.exposure.value, 1 + 0.45 * cover, 4, dt)
     uniforms.outdoor.value = this.world.preview ? 0 : damp(uniforms.outdoor.value, 1 - cover, 5, dt)
     this.view.update(pose, pose.viewTime)
-    const active = pose.slot !== 1 && (pose.reload || pose.inspecting || pose.inspectWeight)
+    const handling = pose.reload || pose.inspecting || pose.inspectWeight
+    const shutter = handling ? pose.reloadBlend : 0.46 * pose.carry
     this.render.handMotion?.track(
       this.view.root,
       this.view.hand,
       pose.viewTime,
-      active ? m * (1 - pose.aim) * pose.reloadBlend : 0,
+      pose.slot === 1 ? 0 : m * (1 - pose.aim) * shutter,
     )
     this.view.effects.update(pose, pose.viewTime, cam)
   }
@@ -569,7 +596,7 @@ export class Raid {
     p.hit = 0.19
     p.precise = head
     if (target.trial) {
-      const { healthLoss, armorLoss } = losses(target.hp, target.armor, points, armorPoints)
+      const { healthLoss, armorLoss } = losses(target.hp, target.armor, points, armorPoints, event.ammoLevel)
       target.hp -= healthLoss
       target.armor -= armorLoss
       p.eliminated = target.hp === 0
@@ -679,7 +706,7 @@ export class Raid {
       g.phase += moved * 3.65
       if (g.phase - g.step > PI && range < 13) {
         g.step = g.phase
-        this.footstep(g, Math.sin(p.yaw - bearing), 0.44 / (1 + range * 0.17))
+        this.footstep(g, Math.sin(p.yaw - bearing), 0.56 / (1 + range * 0.16))
       }
       g.actor.animate(g)
     }
@@ -696,9 +723,8 @@ export class Raid {
     p.swing = Math.max(0, p.swing - dt / SWING_SECONDS)
     advanceSwitch(p, dt)
     if (advanceReload(p, dt, this.contact)) {
-      const count = Math.min(p.magSize - p.ammo, p.reserve)
-      p.ammo += count
-      if (!this.trial) p.reserve -= count
+      if (this.trial) p.ammo = p.magSize
+      else fillMagazine(p)
     }
     if (p.heal) {
       p.heal = Math.max(0, p.heal - dt / 2.25)
@@ -769,8 +795,19 @@ export class Raid {
       )
     }
   }
-  updateNearby() {
+  updateNearby(force = false) {
     const p = this.p
+    if (!force && this.online) {
+      const moved = !Number.isFinite(this.nearbyX) ||
+        (p.x - this.nearbyX) ** 2 + (p.y - this.nearbyY) ** 2 + (p.z - this.nearbyZ) ** 2 >= 0.0256
+      const turned = !Number.isFinite(this.nearbyYaw) || Math.abs(wrap(p.yaw - this.nearbyYaw)) >= 0.12
+      if (!moved && !turned && this.time - this.nearbyAt < 0.05) return
+    }
+    this.nearbyAt = this.time
+    this.nearbyX = p.x
+    this.nearbyY = p.y
+    this.nearbyZ = p.z
+    this.nearbyYaw = p.yaw
     this.near = null
     let best = Infinity
     for (const box of this.caseIndex.around(p, OBSERVATION_RADIUS).concat(this.drops)) {
@@ -808,16 +845,42 @@ export class Raid {
       lamp.emissive.setHex(locked ? 0xff9124 : 0x41ffaf)
       lamp.emissiveIntensity = locked ? 1 + 0.47 * Math.sin(this.time * 4) : 2.1
     }
-    for (const box of this.crates) {
+    // Search containers are individual animated objects. Restrict the per-frame
+    // pose and material work to the nearby ring instead of scanning the full map.
+    // Only refresh the ring on spawn/reset, >=4m displacement, drop changes, or 4 Hz.
+    const lowRange = compactGraphics || this.render.lowQuality
+    const crateVisible = lowRange ? 36 : 46
+    const crateQuery = lowRange ? 44 : 54
+    const crateMoved =
+      !Number.isFinite(this.visualCratesX) ||
+      (this.p.x - this.visualCratesX) ** 2 + (this.p.z - this.visualCratesZ) ** 2 >= 16
+    if (
+      this.visualCratesAt === -Infinity ||
+      crateMoved ||
+      this.drops.length !== this.visualDropsCount ||
+      this.time - this.visualCratesAt >= 0.25
+    ) {
+      for (const box of this.visualCrates) if (box.trunk) box.trunk.visible = false
+      this.visualCrates = this.caseIndex.around(this.p, crateQuery)
+      this.visualCrates.push(...this.drops)
+      this.visualCratesAt = this.time
+      this.visualCratesX = this.p.x
+      this.visualCratesZ = this.p.z
+      this.visualDropsCount = this.drops.length
+    }
+    for (const box of this.visualCrates) {
+      if (!box.trunk) continue
       box.trunk.visible =
-        distance(box, this.p) < 78 && Math.abs(this.p.y - box.base) < 40 && (this.p.y > -4 || box.base < 0)
+        distance(box, this.p) < crateVisible &&
+        Math.abs(this.p.y - box.base) < 40 &&
+        (this.p.y > -4 || box.base < 0)
       if (!box.trunk.visible) continue
       updateSearchObject(box, dt)
       box.frame.visible = box === this.near && hasLoot(box)
       if (box.reader) {
         const signed = this.p.inspections?.includes(box.desk)
         box.reader.emissive.setHex(signed ? 0x29fb9c : 0xffa232)
-        box.reader.color.setHex(signed ? 0x2faa88 : 0xff981a)
+        box.reader.color.setHex(signed ? 0x2faa88 : 0xff981e)
         box.reader.emissiveIntensity = signed ? 1 : 1.3 + 0.6 * Math.sin(this.time * 3)
       }
       box.led.visible = !this.trial && hasLoot(box)

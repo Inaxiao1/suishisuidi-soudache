@@ -1,3 +1,4 @@
+import { refreshAmmo } from './simulation/ammo.js'
 import { resizeMagazine } from './simulation/weaponSlots.js'
 import { stageCarry } from './carryPlan.js'
 import { selected, rackOf, defaultRack, library, isDesign } from './armory.js'
@@ -451,6 +452,7 @@ export function equipLoot(p, i, target) {
   p.layout.bag = layout.bag
   if ((isGun(k) || type === 'device') && (p.slot === 3) === (gun === 'secondary')) p.moduleOn = false
   p.gear = gear
+  refreshAmmo(p)
   p.gearUids = uids
   p.gearFound = found
   syncRack(p)

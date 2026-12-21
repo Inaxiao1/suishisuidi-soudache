@@ -19,7 +19,13 @@ const recipe = hash(Buffer.concat([
 async function encode(name, source) {
   let raw = source
   let file = name
-  if (name.endsWith('.glb')) raw = await model(source)
+  if (name.endsWith('.glb')) raw = await model(source, name.startsWith('touch-'), name.endsWith('-rig.glb') ? 1024 : 512)
+  else if (name.startsWith('touch-') && name.endsWith('.jpg')) {
+    const edge = name === 'touch-watershed.jpg' ? 1280 : 512
+    raw = await sharp(source).resize(edge, edge, { fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 86 }).toBuffer()
+    file = name.slice(0, -4) + '.webp'
+  }
   else if (name === 'gallery.bin') raw = packGallery(source)
   else if (/\.(jpg|png)$/.test(name)) {
     raw = await texture(source, name)
@@ -63,14 +69,16 @@ export async function packAssets(folder) {
   await mkdir(folder, { recursive: true })
   await mkdir(cache, { recursive: true })
   const names = (await readdir('assets')).sort().filter(n => isAsset.test(n) && !['hangar.png','falcon.png'].includes(n))
+  const variants = new Map(names.filter(n => /[.](glb|jpg)$/.test(n) && n !== 'station.jpg').map(n => ['touch-' + n, n]))
+  names.push(...variants.keys())
   const records = new Map()
   let original = 0
   const queue = [...names]
   async function worker() {
     while (queue.length) {
       const name = queue.shift()
-      const source = await readFile(join('assets', name))
-      original += source.length
+      const source = await readFile(join('assets', variants.get(name) ?? name))
+      if (!variants.has(name)) original += source.length
       const { meta, bytes } = await cached(name, source)
       if (!/^[a-zA-Z0-9_-]+\.(jpg|png|webp|glb|hdr|bin)$/.test(meta.file) ||
           (meta.disk !== meta.file && meta.disk !== meta.file + '.' + meta.digest.slice(0, 16) + '.' + meta.size + '.br'))

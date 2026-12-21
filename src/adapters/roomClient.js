@@ -13,10 +13,11 @@ export function connectRoom(
     onReject = () => {},
     onVotes = () => {},
     Socket = WebSocket,
+    protocols,
   } = {},
 ) {
   return new Promise((resolve, reject) => {
-    const socket = new Socket(url)
+    const socket = protocols ? new Socket(url, protocols) : new Socket(url)
     let hello = null,
       current = null,
       seq = 0,

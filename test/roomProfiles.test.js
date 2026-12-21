@@ -434,3 +434,31 @@ for (const win of [true, false]) {
     assert.equal(after.wins, Number(win))
   })
 }
+
+test('开局前可释放租约并撤回席位，开局后拒绝释放和撤回', (t) => {
+  const { open } = database(t)
+  const db = open()
+  const pa = db.acquire('a')
+  const pb = db.acquire('b')
+  const room = create(hook(db))
+  const peerA = room.admit('a', pa, 0, undefined, { squadId: 's1', name: '甲' })
+  const peerB = room.admit('b', pb, 0, undefined, { squadId: 's1', name: '乙' })
+  assert.ok(pa.pending)
+  assert.equal(room.withdraw('a'), true)
+  assert.equal(room.withdraw('a'), false)
+  assert.equal(pa.pending, undefined)
+  assert.equal(pa.runs, 0)
+  assert.equal(peerA.read(), null)
+  assert.equal(peerB.read().squad.length, 1)
+  assert.equal(db.release('a'), true)
+  assert.equal(db.release('a'), false)
+  // Released lease can be reacquired immediately in the same or another store.
+  const reacquired = open().acquire('a')
+  assert.equal(reacquired.runs, 0)
+  assert.equal(reacquired.pending, undefined)
+  // Remaining seat deploys and steps cleanly; post-start withdraw/release are refused.
+  go(room)
+  assert.equal(room.tick, 1)
+  assert.throws(() => room.withdraw('b'), /roster closed/)
+  assert.equal(db.release('b'), false)
+})

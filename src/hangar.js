@@ -1,3 +1,5 @@
+import { compactGraphics } from './device.js'
+import { freezeSubtree } from './staticScene.js'
 import * as T from 'three'
 import { Reflector } from 'three/addons/objects/Reflector.js'
 import {
@@ -216,10 +218,12 @@ function makeRoom(scene) {
     box(arch, j * 1.45, -0.001, 0, 0.009, 0.004, 9, edge)
   }
   batch(arch)
-  for (const part of [shell, fittings, arch])
+  for (const part of [shell, fittings, arch]) {
     part.traverse((o) => {
       o.castShadow = false
     })
+    freezeSubtree(part)
+  }
   const specks = []
   for (let i = 0; i < 285; i++) specks.push(rng() * 6 - 3, rng() * 3, rng() * 3.3 - 2.68)
   const dustGeometry = new T.BufferGeometry()
@@ -335,7 +339,9 @@ export function hangar(scene) {
   sun.position.set(-2.7, 4.6, 3.47)
   sun.target.position.set(0, 0.91, 0)
   sun.castShadow = true
-  sun.shadow.mapSize.set(2048, 2048)
+  sun.shadow.mapSize.set(1024, 1024)
+  sun.shadow.autoUpdate = false
+  sun.shadow.needsUpdate = true
   Object.assign(sun.shadow.camera, { left: -1.98, right: 1.98, bottom: -1.9, top: 1.9, near: 0.36, far: 10 })
   sun.shadow.bias = -0.00017
   sun.shadow.normalBias = 0.0024
@@ -367,6 +373,7 @@ export function hangar(scene) {
     pbr('concrete_floor_worn_02', 0x576879, 3, 0.5, 0.35, 0.39),
   )
   floor.castShadow = false
+  freezeSubtree(floor)
   const fade = { value: 0 }
   floor.material.onBeforeCompile = (shader) => {
     shader.uniforms.fade = fade
@@ -392,8 +399,8 @@ export function hangar(scene) {
   }
   const glass = new Reflector(new T.PlaneGeometry(12, 12), {
     color: 0x7899ab,
-    textureWidth: 640,
-    textureHeight: 360,
+    textureWidth: 384,
+    textureHeight: 216,
     multisample: 0,
     clipBias: 0.001,
   })
@@ -408,13 +415,27 @@ export function hangar(scene) {
    vec2 pos=vUv.xy/vUv.w;
    vec3 tint=vec3(0.);
    vec2 axis=vec2(.57,.72);
-   for(int i=0;i<16;i++){
-     tint+=texture2D(tDiffuse,pos+axis*vec2(.0038,.009)*sqrt(float(i)+.35)).rgb;
+   for(int i=0;i<8;i++){
+     tint+=texture2D(tDiffuse,pos+axis*vec2(.0046,.011)*sqrt(float(i)+.35)).rgb;
      axis=mat2(-.737,.676,-.676,-.737)*axis;
    }
-   vec4 base=vec4(tint/16.,1.);`,
+   vec4 base=vec4(tint/8.,1.);`,
     )
     .replace('blendOverlay( base.rgb, color ), 1.0', 'blendOverlay( base.rgb, color ), .19')
+  const drawGlass = glass.onBeforeRender
+  let glassFrame = 0
+  const lastCamQ = new T.Quaternion()
+  const lastCamP = new T.Vector3(1e5, 1e5, 1e5)
+  glass.onBeforeRender = function (renderer, targetScene, camera, ...rest) {
+    if (compactGraphics || targetScene.userData.lowQuality) return
+    const moved =
+      lastCamP.distanceToSquared(camera.position) > 0.0025 ||
+      lastCamQ.angleTo(camera.quaternion) > 0.015
+    if (!moved && glassFrame++ % 2 !== 0) return
+    lastCamP.copy(camera.position)
+    lastCamQ.copy(camera.quaternion)
+    drawGlass.call(this, renderer, targetScene, camera, ...rest)
+  }
   scene.add(glass)
   const contacts = []
   for (const [x, z, r] of [
@@ -441,7 +462,14 @@ export function hangar(scene) {
     contacts.push(contact)
   }
   const defaultEnvironment = scene.environmentIntensity
+  let shadowFrame = 0
+  let lastMode = ''
   return (t, zoom, yaw, { hall = false, fitting = false, inspecting = false, teammates = 0 }) => {
+    const mode = `${hall}|${fitting}|${inspecting}|${teammates}`
+    if (mode !== lastMode || !sun.shadow.map || shadowFrame++ % 2 === 0) {
+      sun.shadow.needsUpdate = true
+      lastMode = mode
+    }
     scene.environmentIntensity = inspecting ? 0.95 : defaultEnvironment
     fade.value = hall ? 0 : 1
     backdrop.visible = hall
@@ -483,7 +511,7 @@ export function hangar(scene) {
     contacts[2].rotation.y = -0.41
     contacts[1].visible = teammates >= 1
     contacts[2].visible = teammates >= 2
-    glass.visible = hall && zoom < 0.31
+    glass.visible = hall && zoom < 0.31 && !compactGraphics && !scene.userData.lowQuality
     dust.position.set(
       0.156 * Math.sin(0.42 * t),
       0.123 * Math.sin(0.65 * t),

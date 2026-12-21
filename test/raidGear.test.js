@@ -12,7 +12,8 @@ import { command, isCommand } from '../src/simulation/protocol.js'
 import { TICK_HZ } from '../src/simulation/timing.js'
 import { fallenPack, interact } from '../server/inventory.js'
 import { checkpointInteraction } from '../server/checkpoints.js'
-import { advanceActions, initActions, resolveLanding } from '../server/contest.js'
+import { advanceActions, initActions, resolveContact, resolveLanding } from '../server/contest.js'
+import { armorBonus } from '../src/kitCatalog.js'
 const spawn = { x: 0, z: 34.7, y: 0, yaw: 0 }
 function player(gear = {}, supplies = []) {
   const { profile } = loadProfile()
@@ -155,6 +156,26 @@ test('满血不消耗，治疗在计时结束后结算一次，医疗箱保留�
   }
 })
 
+test('受击后换枪不会二次扣甲，换上完整同级头盔只恢复该件的实际防护差', () => {
+  const a = player({ helmet: 1, vest: 1 })
+  const { p } = a
+  const box = a.focus = loot()
+  const max = p.maxArmor
+  resolveContact({ from: { x: 1, z: 0, hits: 0 }, to: p, points: 21, armorPoints: 16 }, 8)
+  const before = armorBonus(p.gear, p.condition)
+  assert.ok(before < max && p.condition.helmet < 100)
+  const damaged = p.armor
+  const gun = { from: 'contents', index: 0, box: box.id, revision: 0, target: 'weapon' }
+  assert.equal(run(a, gun), 'ok')
+  assert.equal(p.armor, damaged)
+  assert.equal(p.maxArmor, max)
+  const index = box.contents.indexOf('modhelmet1')
+  assert.equal(run(a, { ...gun, index, target: 'helmet', revision: 1 }), 'ok')
+  assert.equal(p.condition.helmet, 100)
+  assert.ok(p.armor > damaged && p.armor < max)
+  assert.equal(p.armor, damaged + armorBonus(p.gear, p.condition) - before)
+})
+
 test('满包直接交换搜刮物、枪和护甲，物品编号、耐久和已装配件跟随实物', () => {
   const a = player({ helmet: 2, mag: 2 }, ['aid'])
   const box = a.focus = loot()
@@ -201,7 +222,9 @@ test('在主副武器之间直接互换，保留两支枪的弹匣、装填数�
   assert.equal(run(a, { from: 'equipped', slot: 'weapon', target: 'secondary' }), 'ok')
   assert.deepEqual([a.p.gearUids.weapon, a.p.gearUids.secondary], [second, first])
   assert.deepEqual([a.p.gear.mag, a.p.gear['secondary.mag']], [1, 2])
-  assert.deepEqual([a.p.ammo, a.p.secondaryAmmo, a.p.reserve], [13, 7, reserve])
+  // The scavenged AK has no reserve. The M4 rounds remain available on the secondary.
+  assert.deepEqual([a.p.ammo, a.p.secondaryAmmo, a.p.reserve], [13, 7, 0])
+  assert.equal(a.p.rounds[a.p.magAmmo.secondary], reserve)
   assert.equal(a.p.bag.length, 0)
 })
 

@@ -29,15 +29,34 @@ const tls = env.SPILLWAY_CERT || env.SPILLWAY_KEY ? credentials() : undefined
 const registrationKey = env.SPILLWAY_INVITE_FILE ? readFileSync(env.SPILLWAY_INVITE_FILE, 'utf8').trim() : ''
 if (env.SPILLWAY_INVITE_FILE && registrationKey.length < 10) throw Error('请提供至少 10 位的内测注册邀请码')
 const game = await openWeb({
+  programFile: env.SPILLWAY_PROGRAMS,
+  toy:
+    env.SPILLWAY_TOY_ID || env.SPILLWAY_TOY_ORIGINS || env.SPILLWAY_TOY_KEY_FILE
+      ? {
+          id: env.SPILLWAY_TOY_ID,
+          origins: env.SPILLWAY_TOY_ORIGINS?.split(',').map((s) => s.trim()),
+          secret: env.SPILLWAY_TOY_KEY_FILE && readFileSync(env.SPILLWAY_TOY_KEY_FILE, 'utf8').trim(),
+        }
+      : null,
   host,
   port: Number(env.PORT || 5174),
   dataDir,
   publicDir,
+  fixtureAccounts: process.argv.includes('--fixture-accounts') && !env.SPILLWAY_ORIGIN,
   assetKiB: Number(env.SPILLWAY_ASSET_KIB || 0),
-  loadMs: env.SPILLWAY_ASSET_KIB ? 600000 : 180000,
+  loadMs: env.SPILLWAY_LOAD_MS ? Number(env.SPILLWAY_LOAD_MS) : env.SPILLWAY_ASSET_KIB ? 600000 : 180000,
+  readyWaitMs: Number(env.SPILLWAY_READY_WAIT_MS || 60000),
+  maxMatches: env.SPILLWAY_MAX_MATCHES ? Number(env.SPILLWAY_MAX_MATCHES) : undefined,
+  maxPlayers: env.SPILLWAY_MAX_PLAYERS ? Number(env.SPILLWAY_MAX_PLAYERS) : undefined,
+  queueMs: env.SPILLWAY_QUEUE_MS ? Number(env.SPILLWAY_QUEUE_MS) : undefined,
+  botWaitMs: env.SPILLWAY_BOT_WAIT_MS ? Number(env.SPILLWAY_BOT_WAIT_MS) : undefined,
+  nodeToken: env.SPILLWAY_NODE_TOKEN_FILE ? readFileSync(env.SPILLWAY_NODE_TOKEN_FILE, 'utf8').trim() : '',
+  workers: env.SPILLWAY_WORKERS ? JSON.parse(env.SPILLWAY_WORKERS) : [],
   tls,
   publicOrigin: env.SPILLWAY_ORIGIN,
   registrationKey,
+  previewAuth: env.SPILLWAY_PREVIEW_AUTH === '1',
+  profileAuth: env.SPILLWAY_TOY_PROFILE_AUTH === '1',
 })
 console.log('随时随地搜打撤 · 行动大厅', game.origin)
 if (process.argv.includes('--open') && process.platform === 'darwin' && host === '127.0.0.1') {
@@ -64,4 +83,8 @@ async function stop() {
 }
 process.once('SIGINT', stop)
 process.once('SIGTERM', stop)
+process.on('SIGUSR1', () => {
+  game.drain()
+  console.log('已进入排空模式，不再接收新对局；当前载入及行动房间数', game.active())
+})
 process.on('SIGUSR2', () => console.log('当前载入及行动房间数', game.active()))

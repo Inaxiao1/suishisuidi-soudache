@@ -1,5 +1,6 @@
 import { base } from '../rules.js'
 import { LOW_QUALITY, HIGH_QUALITY } from '../graphics.js'
+import { graphicsProfile } from '../device.js'
 import { mobile } from './controls.js'
 
 const key = () => 'spillway17.display.v1' + (mobile() ? '.touch' : '')
@@ -16,6 +17,7 @@ export function controlName(k) {
 // Device preferences contain no game state, currency or player identity.
 export function preferences() {
   const values = base().settings
+  if (mobile() || graphicsProfile.tier === 'low' || graphicsProfile.tier === 'medium') values.quality = LOW_QUALITY
   try {
     const saved = JSON.parse(localStorage.getItem(key()))
     if (saved?.quality === LOW_QUALITY || saved?.quality === HIGH_QUALITY) values.quality = saved.quality

@@ -1,6 +1,5 @@
 import { Vector3, Matrix4, MathUtils } from 'three'
 import { digits } from './handRig.js'
-import { gripStation } from './collectionArt.js'
 import { walls } from './reloadContact.js'
 
 // Cross-section landmarks at the support hand in gallery millimetres.
@@ -49,18 +48,17 @@ const customSeats = {
   82: [273, 40, 34],
 }
 export function forePose(frame, scale, rise, gear, assembly) {
-  const vertical = !!gear?.frontGrip
+  const vertical = frame.gripSeat
   const [z, depth, w] = vertical
-    ? [gripStation(frame.base, gear) + 18, gear.frontGrip === 3 ? 92 : 97, 22]
+    ? [vertical.z + 18, vertical.depth + (gear.frontGrip === 3 ? 58 : 63), 22]
     : (customSeats[frame.style.id] ?? seats[frame.rig.id])
   const forward = vertical ? -z * 0.001 : frame.x - (frame.base.tail + z) * frame.stretch * 0.001
   const center = new Vector3(0, rise - (depth * scale) / 1000, forward * scale)
   // Angle the wrist along the fore-end rather than straight across it.
   // Centre the palm on the wood and keep the index behind its front band.
-  const sideMount = gear?.leftRail || gear?.leftPanel
   const angled = [0, 1, 40].includes(frame.style.id)
-  const wrap = !vertical && !sideMount && angled && supportAngle[frame.rig.code]
-  const wideRail = !vertical && !wrap && (frame.rig.id === 0 || (sideMount && [2, 12].includes(frame.rig.id)))
+  const wrap = !vertical && angled && supportAngle[frame.rig.code]
+  const wideRail = !vertical && !wrap && frame.rig.id === 0
   const wood = wrap && frame.rig.id === 1
   if (wrap) center.z += wood ? 0.009 : -0.007
   // Pivot about the guard's cross section. Rotating at the wrist alone
@@ -90,7 +88,6 @@ export function forePose(frame, scale, rise, gear, assembly) {
   if (wrap) heel.x += wrap[2]
   // The short integrated AUG handle has no rail ahead of the first knuckle.
   if (!vertical && frame.rig.id === 3) fore[4] = [69, 57, 53, 13, 8]
-  if (sideMount && !vertical && [2, 12].includes(frame.rig.id)) fore[4][0] += 7
   return {
     center,
     heel,

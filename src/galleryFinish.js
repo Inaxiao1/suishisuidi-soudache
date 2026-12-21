@@ -1,3 +1,5 @@
+import { stormMask, stormCoat } from './stormFinish.js'
+import { tideMask, tideCoat } from './tideFinish.js'
 // A shared atlas for painted markings on the game cosmetics. The alpha
 // channel is ink coverage. Coordinates are projected in the object's frame.
 import * as T from 'three'
@@ -295,12 +297,17 @@ const surf = `
  }
 `
 
-export function coatGallery(shader, owner) {
+export function coatGallery(shader, owner, skin, fx) {
+  const storm = skin === 'm4-storm'
   const info = owner.userData
   const { surface, studioId: id, studioSmall: small, stamp } = info
   const kind = { alloy: 0, wood: 1, rubber: 2, glass: 3, resin: 4 }[surface]
+  if (skin) {
+    shader.uniforms.skinPlate = { value: storm ? stormMask() : tideMask() }
+    shader.uniforms.skinFx = fx
+  }
   shader.uniforms.artInfo = { value: new T.Vector3(id, small ? 0.47 : 1, kind) }
-  shader.uniforms.artStamp = { value: new T.Vector4(...stamp) }
+  shader.uniforms.artStamp = { value: new T.Vector4(...(skin ? [-1, -1, 1, 1] : stamp)) }
   shader.uniforms.artAtlas = { value: markings() }
   shader.uniforms.artGrain = { value: studioGrain() }
   shader.uniforms.artGrade = { value: info.artMatte ?? 0.46 }
@@ -327,6 +334,7 @@ export function coatGallery(shader, owner) {
   shader.fragmentShader =
     varyings +
     `
+    ${skin ? 'uniform sampler2D skinPlate; uniform vec4 skinFx;' : ''}
     uniform vec3 artInfo;
     uniform vec4 artStamp;
     uniform sampler2D artAtlas;
@@ -336,6 +344,6 @@ export function coatGallery(shader, owner) {
   ` +
     shader.fragmentShader.replace(
       '#include <lights_physical_fragment>',
-      surf + '\n#include <lights_physical_fragment>',
+      surf + (skin ? (storm ? stormCoat : tideCoat) : '') + '\n#include <lights_physical_fragment>',
     )
 }

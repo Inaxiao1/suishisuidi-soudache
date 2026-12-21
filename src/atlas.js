@@ -865,7 +865,35 @@ export function chart(raid, c, big, cache, arrow) {
   for (const g of enemies)
     if (g.alert && g.health > 0 && layerOf(g.y, g.x, g.z) === k && distance(g, p) < 35)
       ring(c, g.x * s, g.z * s, 7, '#ff7255', '#4c2021')
-  for (const e of outlets) {
+  if (raid.arena) {
+    const { bounds, point, mySquad } = raid.arena
+    const bw = (bounds.maxX - bounds.minX) * s
+    const bh = (bounds.maxZ - bounds.minZ) * s
+    const bx = bounds.minX * s
+    const bz = bounds.minZ * s
+    c.save()
+    c.strokeStyle = '#f49c81cc'
+    c.lineWidth = big ? 3.5 : 2.5
+    c.setLineDash([8, 6])
+    c.strokeRect(bx, bz, bw, bh)
+    c.setLineDash([])
+    const pColor = point.active
+      ? point.contested
+        ? amber
+        : point.owner
+          ? point.owner === mySquad
+            ? aqua
+            : '#f49c81'
+          : amber
+      : '#8eaabb'
+    ring(c, point.x * s, point.z * s, Math.max(10, point.radius * s), pColor + '33', pColor, 2.5)
+    c.save()
+    c.translate(point.x * s, point.z * s)
+    if (!big) c.rotate(-p.yaw)
+    label(c, '点', 0, 1, big ? 20 : 15, pColor, false)
+    c.restore()
+    c.restore()
+  } else for (const e of outlets) {
     if (layerOf(e.base) !== k) continue
     const color =
         e.mode === 'shift' && p.dispatch?.road !== e.id ? '#879394' : exitStatus(e, p, power) ? amber : aqua,

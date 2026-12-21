@@ -1,3 +1,5 @@
+import { ammoFor } from '../content/ammunition.js'
+import { ammoSlot, creditRounds, refreshAmmo } from './ammo.js'
 import { magSize, asWeapon } from '../kitCatalog.js'
 import { sidearmBases } from '../content/gameBalance.js'
 
@@ -37,6 +39,9 @@ export function swapLongGuns(p) {
   const rounds = p[first]
   p[first] = p[second]
   p[second] = rounds
+  const prior = p.magAmmo.weapon
+  p.magAmmo.weapon = p.magAmmo.secondary
+  p.magAmmo.secondary = prior
 }
 
 export function loadWeapons(gear) {
@@ -52,8 +57,13 @@ export function resizeMagazine(p, gear, pistol, secondary = false) {
   const size = capacity(gear, slot)
   if (key === 'ammo') p.magSize = size
   const rounds = p[key] ?? 0
-  p.reserve += Math.max(0, rounds - size)
-  p[key] = Math.min(rounds, size)
+  const name = ammoSlot(slot)
+  const ids = ammoFor(gear, name)
+  const loaded = p.magAmmo[name]
+  // Replacing a gun of another caliber unloads into the old reserve.
+  p[key] = ids?.includes(loaded) ? Math.min(rounds, size) : 0
+  creditRounds(p, loaded, rounds - p[key])
+  p.magAmmo[name] = p[key] ? loaded : ids?.[0]
 }
 
 export function startSwitch(p, slot) {
@@ -91,4 +101,5 @@ export function selectSlot(p, slot) {
     p.alternateView = false
   }
   p.slot = slot
+  refreshAmmo(p)
 }

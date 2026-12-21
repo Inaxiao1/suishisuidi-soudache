@@ -1,5 +1,7 @@
+import { slotSkin } from './content/weaponSkins.js'
+import { sprintPose } from './sprintPose.js'
 import { activeGear } from './simulation/weaponSlots.js'
-import { designOf } from './kitCatalog.js'
+import { designOf, gearId } from './kitCatalog.js'
 import { createInspection } from './inspectionPose.js'
 import { inspectClip } from './portraitPose.js'
 import { zoomAlpha } from './opticView.js'
@@ -31,7 +33,7 @@ export function createView(arms, eye) {
   const support = hands(rig, root, m, panel)
   const updateHands = fieldHands(display, m, panel)
   let model, design, dot, lens, pose, paint, line, cycle
-  let visual, inspectModel, framing
+  let visual, inspectModel, framing, muzzleDistance
   function useArt(next, gear) {
     visual = lookKey(gear)
     if (model) releaseModel(model)
@@ -39,7 +41,7 @@ export function createView(arms, eye) {
     framing = framingFor(next, gear?.optic)
     model = group(root)
     const created = createVX(model, m, next, gear, true)
-    effects.register(model, gear)
+    muzzleDistance = effects.register(model, gear)
     support.fit(created.portrait)
     dot = created.dot
     line = created.line
@@ -66,16 +68,16 @@ export function createView(arms, eye) {
         (pistol ? designOf('sidearm', p.gear?.sidearm) : designOf('weapon', gear?.weapon)) ??
         selected(p, pistol ? 'sidearm' : 'primary')
       if (style !== design || visual !== lookKey(gear)) useArt(style, gear)
-      prism.value = Number(p.finish === 'prism')
+      const skin = !pistol && slotSkin(p, gearId('weapon', gear?.weapon), p.slot === 3 ? 'secondary' : 'weapon')
+      prism.value = Number(!skin && p.finish === 'prism')
       setLivery(p.livery)
-      paint(p.livery)
+      paint(skin ? null : p.livery, skin, time, p)
       const tuck = p.climbTime ? hold(p.climbTime, 0, 0.14, 0.74, 1) : 0
       updateHands(p, time, tuck)
       rig.position.y = 0
       rig.visible = p.slot !== 1 && zoomAlpha(p) < 0.7 && tuck < 1
       if (p.slot === 1 || tuck >= 1) return foregroundLens(eye, 1, 0)
       const a = p.aim,
-        s = p.sprint * (1 - a) * (1 - a),
         b = p.bob,
         step = p.phase,
         rest = 1 - a
@@ -95,59 +97,50 @@ export function createView(arms, eye) {
       const motion = rest * (1 - Math.max(maneuver, inspect))
       const drift = p.drift || 0,
         breath = p.breath || 0
-      const run = Math.cos(step) * s * b
       const arc = 4 * a * rest
       // Interpolate a single rigid hold. Both animations already blend to
       // their own absolute camera-space tracks, including when interrupted.
       const [x, y, depth, pitch, yaw, ratio] = framing
-      const raised = (1 - s) * (1 - curve(tuck, 0, 0.24)) * (1 - Math.min(1, low))
+      const raised = (1 - curve(tuck, 0, 0.24)) * (1 - Math.min(1, low))
+      const run = (p.carry ?? p.sprint) * raised * rest * rest
       const held = rest * raised
       const lowered = rest - held
       const aimDepth = pistol ? 0.421 : line ? sightDepth(design) : 0.369
       const sight = line || EYE_LINE
-      foregroundLens(eye, ratio, raised * (1 - inspect) * (1 - maneuver))
+      foregroundLens(eye, ratio, (raised - run) * (1 - inspect) * (1 - maneuver))
       root.position.set(
         x * held +
           0.141 * lowered +
           0.01 * arc +
-          motion *
-            ((0.012 + 0.01 * s) * Math.cos(step) * b +
-              p.swayX -
-              0.047 * s -
-              0.013 * p.strafe +
-              0.0045 * drift) +
+          motion * (0.012 * Math.cos(step) * b + p.swayX - 0.013 * p.strafe + 0.0045 * drift) +
           twist * (0.004 - 0.003 * a),
         y * held -
           (pistol ? 0.141 : 0.158) * lowered -
           sight * a -
           0.012 * arc +
-          motion *
-            (0.005 * breath -
-              (0.009 + 0.007 * s) * b * Math.sin(step * 2 - 0.41) -
-              0.043 * s +
-              p.swayY +
-              p.land * 0.026) +
+          motion * (0.005 * breath - 0.009 * b * Math.sin(step * 2 - 0.41) + p.swayY + p.land * 0.026) +
           kick * (0.006 - 0.005 * a),
         -depth * held -
           (pistol ? 0.525 : 0.461) * lowered -
           aimDepth * a +
-          motion * (0.014 * b * Math.cos(step) + 0.047 * s) +
+          motion * 0.014 * b * Math.cos(step) +
           kick * (0.037 - 0.023 * a) +
           lift * 0.007,
       )
-      const tiltZ = 0.013 * drift * motion + 0.05 * run - 0.035 * p.strafe * motion
+      const tiltZ = 0.013 * drift * motion - 0.035 * p.strafe * motion
       root.rotation.set(
         pitch * held +
           0.068 * lowered +
-          motion * (p.swayY + 0.23 * s + (0.014 + 0.015 * s) * b * Math.cos(2 * step) - p.land * 0.045) +
+          motion * (p.swayY + 0.014 * b * Math.cos(2 * step) - p.land * 0.045) +
           0.055 * kick * (1 - 0.89 * a) +
           lift * (0.019 - 0.012 * a),
         yaw * held +
           0.125 * lowered +
-          motion * (0.93 * s + p.swayX + 0.033 * run - 0.019 * p.strafe) +
+          motion * (p.swayX - 0.019 * p.strafe) +
           twist * (0.012 - 0.008 * a),
-        -0.036 * rest + tiltZ - 0.49 * s - 0.071 * arc + twist * (0.046 - 0.029 * a),
+        -0.036 * rest + tiltZ - 0.071 * arc + twist * (0.046 - 0.029 * a),
       )
+      sprintPose(root, p, style.family, muzzleDistance, eye.aspect, run)
       if (inspect) inspectModel(root, p, inspect)
       pose(p, maneuver, inspect, low)
       cycle?.(p)

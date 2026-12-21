@@ -43,16 +43,19 @@ export async function openGateway(
 export function attachGateway(
   room,
   tickets,
-  { persistent = true, auto = true, onStarted, onComplete, nextRoom } = {},
+  { persistent = true, auto = true, onStarted, onComplete, onConnected, onDisconnected, nextRoom } = {},
 ) {
   const seats = roster(tickets)
   const actors = new Set(seats.values())
   const server = new WebSocketServer({ ...options, noServer: true })
   const { accept, controls } = bindRoom(server, room, seats, {
+    actors,
     auto,
     persistent,
     onStarted,
     onComplete,
+    onConnected,
+    onDisconnected,
     nextRoom,
   })
   return {
@@ -68,7 +71,12 @@ export function attachGateway(
   }
 }
 
-function bindRoom(server, room, tickets, { auto, nextRoom, persistent, onStarted, onComplete }) {
+function bindRoom(
+  server,
+  room,
+  tickets,
+  { actors = new Set(tickets.values()), auto, nextRoom, persistent, onStarted, onComplete, onConnected, onDisconnected },
+) {
   const clients = new Map()
   // Stable seat assignment, including reconnects, keeps the per-client
   // cadence at 15 Hz without queuing an entire large room on the same tick.
@@ -207,6 +215,7 @@ function bindRoom(server, room, tickets, { auto, nextRoom, persistent, onStarted
       if (client && clients.get(client.actor) === client) {
         clients.delete(client.actor)
         client.peer.close()
+        onDisconnected?.(client.actor)
         if (!closing && client.again) votes()
       }
     })
@@ -252,8 +261,9 @@ function bindRoom(server, room, tickets, { auto, nextRoom, persistent, onStarted
         clients.set(actor, client)
         old?.socket.close(4001, 'replaced')
         introduce(client)
+        if (!started) onConnected?.(actor)
         if (old?.again) votes()
-        if (auto && clients.size === tickets.size) start()
+        if (auto && connected() === tickets.size) start()
         return
       }
       if (clients.get(client.actor) !== client) return
@@ -285,6 +295,40 @@ function bindRoom(server, room, tickets, { auto, nextRoom, persistent, onStarted
       }
     })
   }
+  function drop(target) {
+    if (closing || complete || started) return false
+    const list = typeof target === 'string' ? [target] : [...target]
+    let changed = false
+    for (const actor of list) {
+      if (!actors.delete(actor)) continue
+      changed = true
+      phases.delete(actor)
+      for (const [ticket, owner] of tickets) {
+        if (owner === actor) {
+          tickets.delete(ticket)
+          break
+        }
+      }
+      const client = clients.get(actor)
+      if (client) {
+        clearTimeout(client.resync)
+        clients.delete(actor)
+        client.peer.close()
+        if (client.socket.readyState === WebSocket.OPEN || client.socket.readyState === WebSocket.CONNECTING) {
+          client.socket.close(1001, 'seat withdrawn')
+        }
+      }
+    }
+    if (!changed) return false
+    if (!tickets.size) return true
+    if (auto && connected() === tickets.size) {
+      step()
+      start()
+    } else {
+      for (const client of clients.values()) publish(client, true)
+    }
+    return true
+  }
   function close() {
     if (closing) return closing
     stopTimer()
@@ -295,5 +339,5 @@ function bindRoom(server, room, tickets, { auto, nextRoom, persistent, onStarted
     for (const socket of server.clients) socket.close(1001, 'room closed')
     return closing
   }
-  return { accept, controls: { step, start, close, connected, isConnected } }
+  return { accept, controls: { step, start, drop, close, connected, isConnected } }
 }

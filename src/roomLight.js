@@ -1,3 +1,4 @@
+import { compactGraphics } from './device.js'
 import * as T from 'three'
 import { administration, blocks, level } from './content/maps/spillway.js'
 
@@ -6,7 +7,7 @@ import { administration, blocks, level } from './content/maps/spillway.js'
 const buildings = [...blocks, administration]
 const width = 40,
   length = 32,
-  scale = 4,
+  scale = compactGraphics ? 2 : 4,
   columns = 10
 const span = 1100
 const rows = Math.ceil((buildings.length * 3) / columns)
@@ -125,8 +126,8 @@ vec4 floorReflection(vec3 ray,float grain) {
   vec3 origin=ray*eyeToWorld;
   vec3 dir=normalize(vec3(ray.x,-ray.y,ray.z))*eyeToWorld;
   float last=.02;
-  for(int i=0;i<12;i++){
-    float dist=.085*pow(1.47,float(i));
+  for(int i=0;i<8;i++){
+    float dist=.085*pow(1.68,float(i));
     vec3 hit=origin+dir*dist;
     if(hit.z>-.05)break;
     vec2 uv=.5-.5*hit.xy/(hit.z*projectionScale);
@@ -134,7 +135,7 @@ vec4 floorReflection(vec3 ray,float grain) {
     float sampleDepth=z(uv);
     float delta=-hit.z-sampleDepth;
     if(sampleDepth>0.&&delta>=0.&&delta<.18+.37*dist){
-      for(int j=0;j<3;j++) {
+      for(int j=0;j<2;j++) {
         float mid=(last+dist)*.5;
         hit=origin+dir*mid;
         uv=.5-.5*hit.xy/(hit.z*projectionScale);

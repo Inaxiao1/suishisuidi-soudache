@@ -1,3 +1,4 @@
+import { ammunition } from '../src/content/ammunition.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -97,7 +98,7 @@ test('地图坐标、地形、区域名称和扩展目录的整局掉落序列�
         c.base,
         c.bonus,
         c.chance,
-        c.contents,
+        c.contents.map(id => ammunition[id] ? 'ammo' : id),
         c.shipment,
         c.opened,
       ]),

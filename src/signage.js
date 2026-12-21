@@ -1,3 +1,4 @@
+import { compactGraphics } from './device.js'
 import * as T from 'three'
 import { canvasTex, V } from './render.js'
 
@@ -25,7 +26,9 @@ export function signs(){
       x+=slot.cw
     }
     const height=y+ch
-    const graphic=canvasTex(width,height,c=>{
+    const scale = compactGraphics ? 0.5 : 1
+    const graphic=canvasTex(width*scale,height*scale,c=>{
+      c.scale(scale,scale)
       c.textAlign='center'
       c.textBaseline='middle'
       c.font='bold 49px Arial, "PingFang SC", sans-serif'

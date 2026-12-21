@@ -423,7 +423,7 @@ test('卖家已入场时成交，房间持有档案，买家仍能结账，房�
   assert.equal(visit(a).profile.runs, 1)
 })
 
-test('准备和排队均不可交易，撤销准备后恢复，状态心跳不附带整本行情', async (t) => {
+test('准备后禁止交易，排队时拒绝匹配前的旧订单，状态心跳不附带整本行情', async (t) => {
   const { path, now, list } = fixture(t)
   const lobby = openLobby({ profileFile: path, now })
   t.after(() => lobby.close())
@@ -580,6 +580,123 @@ test('仓库内整件补购从同一市场提货，拆出仍为原编号绑定�
   assert.equal(after.profile.layout.stash.at(-1).uid, uid)
   assert.equal(after.profile.layout.stash.at(-1).bound, true)
   assert.equal(visit(a).profile.credits, 10000 + listed.net)
+})
+
+test('改枪台只买配件，寄售原件直接入仓，写入失败可重试且不重复扣款或发货', (t) => {
+  const { list, act, preview, visit, quote, sql } = supplyFixture(t)
+  const uid = token()
+  const listed = list(a, 1810, 'modoptic1', { uid }).receipt
+  const { q, revision } = preview()
+  const command = { loose: 'modoptic1', cost: 1810, orders: [listed.order], revision, requestId: token() }
+  const before = visit(b)
+  sql.exec(`CREATE TRIGGER stop_save BEFORE UPDATE ON room_profiles
+    BEGIN SELECT RAISE(ABORT,'rollback purchase'); END`)
+  assert.throws(() => act('workshop', command), /rollback purchase/)
+  sql.exec('DROP TRIGGER stop_save')
+  assert.deepEqual(visit(b), before)
+  assert.equal(quote(a).orders[0].order, listed.order)
+  assert.equal(quote(b).history.length, 0)
+  const result = act('workshop', command)
+  const { profile } = result
+  assert.deepEqual(profile.stash, [...q.stash, command.loose])
+  assert.equal(profile.layout.stash.at(-1).uid, uid)
+  assert.equal(profile.layout.stash.at(-1).bound, true)
+  assert.equal(profile.layout.stash.at(-1).source, 'market')
+  assert.deepEqual(profile.gear, q.gear)
+  assert.deepEqual(profile.gearUids, q.gearUids)
+  assert.equal(profile.credits, q.credits - command.cost)
+  assert.deepEqual(act('workshop', command).profile, profile)
+  assert.equal(quote(a).orders.length, 0)
+  assert.equal(visit(a).profile.credits, 10000 + listed.net)
+})
+
+test('改枪台单买拒绝换单、过期报价、混入枪械和指定实物，满仓和余额不足时保留原单', (t) => {
+  const { list, send, act, preview, visit, quote } = supplyFixture(t)
+  const old = list(a, 1810, 'modoptic1')
+  const { revision } = preview()
+  const command = { loose: 'modoptic1', cost: 1810, orders: [old.receipt.order], revision }
+  const before = visit(b)
+  send(a, request('cancel', old.revision, { order: old.receipt.order }))
+  const next = list(c, 1810, 'modoptic1').receipt
+  assert.throws(() => act('workshop', command), /挂单已变化/)
+  command.orders = [next.order]
+  for (const extra of [
+    { loose: 'modweapon1' }, { loose: 'modvest1' }, { loose: ['modoptic1'] },
+    { parent: token() }, { changes: {} }, { uid: token() },
+  ]) assert.throws(() => act('workshop', { ...command, ...extra }), /单件枪械配件/)
+  assert.throws(() => act('workshop', { ...command, cost: 1 }), /报价已变化/)
+  assert.deepEqual(visit(b), before)
+  const poor = visit(b, (p) => { p.credits = 1809 })
+  assert.throws(() => act('workshop', { ...command, revision: poor.revision }), /余额不足/)
+  assert.deepEqual(visit(b), poor)
+  const full = visit(b, (p) => {
+    p.credits = 10000
+    while (deposit(p, 'wire')) {}
+    p.inbox.pop()
+  })
+  assert.throws(() => act('workshop', { ...command, revision: full.revision }), /仓库没有足够空间/)
+  assert.deepEqual(visit(b), full)
+  assert.equal(quote(c).orders[0].order, next.order)
+})
+
+test('改枪台单买系统配件遇到满仓或售罄，库存与资金均不变', (t) => {
+  const { act, visit, preview } = supplyFixture(t)
+  const loose = 'modoptic1'
+  const { q } = preview()
+  const { cost, available } = gearOffer(q, loose)
+  const command = { loose, cost, orders: [] }
+  const full = visit(b, (p) => {
+    while (deposit(p, 'wire')) {}
+    p.inbox.pop()
+  })
+  assert.throws(() => act('workshop', { ...command, revision: full.revision }), /仓库没有足够空间/)
+  assert.deepEqual(visit(b), full)
+  const empty = visit(b, (p) => { p.exchange.purchased[loose] = available })
+  assert.throws(() => act('workshop', { ...command, revision: empty.revision }), /售罄/)
+  assert.deepEqual(visit(b), empty)
+})
+
+test('无枪单买系统配件只消耗一个库存，重新读取后保持原编号', (t) => {
+  const { act, visit } = supplyFixture(t)
+  const { profile: q, revision } = act('state')
+  const loose = 'modoptic1'
+  const { cost } = gearOffer(q, loose)
+  const command = { loose, cost, orders: [], revision }
+  const { profile } = act('workshop', command)
+  assert.deepEqual(profile.stash, [...q.stash, loose])
+  assert.deepEqual(profile.gear, q.gear)
+  assert.deepEqual(profile.gearUids, q.gearUids)
+  assert.equal(profile.credits, q.credits - cost)
+  assert.equal(profile.layout.stash.at(-1).bound, true)
+  assert.ok(profile.layout.stash.at(-1).uid)
+  assert.equal(profile.exchange.purchased[loose], 1)
+  assert.throws(() => act('workshop', command), /仓库已更新/)
+  assert.deepEqual(visit(b).profile, profile)
+})
+
+test('匹配中只允许用当前房间状态买配件入库，出战装备保持锁定', (t) => {
+  const { act, list, preview, visit } = supplyFixture(t)
+  const uid = token()
+  const loose = 'modoptic1'
+  const { order, price: cost } = list(a, 1810, loose, { uid }).receipt
+  const { q, revision, draft } = preview()
+  const command = { loose, cost, orders: [order], revision, requestId: token() }
+  act('create', { mode: 'squad', capacity: 1 })
+  act('ready', { ready: true, revision })
+  assert.throws(() => act('workshop', command), /取消准备/)
+  const { room: { stamp } } = act('queue')
+  assert.throws(() => act('workshop', command), /匹配状态已变化/)
+  draft.gear.optic = 1
+  assert.throws(() => act('kit', { ...command, code: encodeKit(draft), stamp }), /取消匹配/)
+  assert.equal(visit(b).revision, revision)
+  const paid = act('workshop', { ...command, stamp })
+  assert.equal(paid.room.phase, 'queued')
+  assert.equal(paid.profile.credits, q.credits - cost)
+  assert.deepEqual(paid.profile.stash, [...q.stash, loose])
+  assert.equal(paid.profile.layout.stash.at(-1).uid, uid)
+  for (const key of ['gear', 'gearUids', 'condition', 'prepared', 'secured'])
+    assert.deepEqual(paid.profile[key], q[key])
+  assert.deepEqual(act('workshop', { ...command, stamp }).profile, paid.profile)
 })
 
 test('系统更便宜、本人委托或所选耐久不足时，保留原挂单，拒绝降级', (t) => {

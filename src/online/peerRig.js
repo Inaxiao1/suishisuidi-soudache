@@ -65,10 +65,18 @@ export function createPeerRig(character, patrol = false, solids) {
     pivot.updateMatrixWorld(true)
     // The wardrobe is in bind pose on the very first call only. Build each
     // static piece relative to its animated socket, even after the first pose.
-    for (const mesh of source) {
+    eachMesh: for (const mesh of source) {
       if (!mesh.isMesh || mesh === skin || !mesh.visible) continue
       let anchor = mesh.parent
-      while (anchor !== rig.model && !anchor.isBone && !anchor.name.endsWith('Cuff')) anchor = anchor.parent
+      // Optional guard equipment needs a separate outline per attachment.
+      // Baking all of it into the spine would give every distant guard a pack.
+      while (anchor !== rig.model && !anchor.isBone && !anchor.userData.outfitSocket &&
+          !anchor.name.endsWith('Cuff')) {
+        // A hidden pouch must not be baked into the body. Dynamic sockets
+        // (including hands) keep their own visibility on the replica.
+        if (!anchor.visible) continue eachMesh
+        anchor = anchor.parent
+      }
       if (anchor === rig.model) continue
       if (!pieces.has(anchor)) pieces.set(anchor, [])
       pieces.get(anchor).push(mesh)
@@ -88,12 +96,13 @@ export function createPeerRig(character, patrol = false, solids) {
       coarse.set(anchor, { shape, poses })
     }
   }
-  function propModel(style, near, mods) {
+  function propModel(style, near, mods, skin) {
     if (!style) return null
-    const key = mods ? style.id + ':' + lookKey(mods) : style
+    const key = skin || mods ? style.id + ':' + (mods ? lookKey(mods) : '') + ':' + (skin || '') : style
     let entry = art.get(key)
     if (!entry) {
-      const { root } = style.slot !== 'primary' ? exhibition(style) : displayProp(style, mods)
+      const { root, setLivery } = style.slot !== 'primary' ? exhibition(style) : displayProp(style, mods)
+      if (skin) setLivery(null, skin)
       root.traverse(retainDisplay)
       entry = { root }
       art.set(key, entry)
@@ -187,7 +196,7 @@ export function createPeerRig(character, patrol = false, solids) {
     // depth test keeps it behind walls, like the rest of the avatar.
     let light
     const style = pistol ? designOf('sidearm', gear.sidearm) : designOf('weapon', gear.weapon)
-    const model = propModel(style, near, near && !pistol ? gear.mods : undefined)
+    const model = propModel(style, near, near && !pistol ? gear.mods : undefined, near && !pistol && gear.skin)
     const palm = replica.getObjectByName('RightPalm')
     let melee
     function carryMelee() {
@@ -204,22 +213,20 @@ export function createPeerRig(character, patrol = false, solids) {
       const child = model.clone()
       if (near) child.scale.setScalar(1)
       if (pistol) mountPistol(child, style)
-      if (patrol) {
-        flash = new T.Group()
-        flash.name = 'PatrolMuzzle'
-        flash.position.copy(muzzle(model))
-        flash.visible = false
-        for (let i = 0; i < 5; i++) {
-          const jet = new T.Mesh(spark, flame)
-          const angle = i * Math.PI / 2
-          jet.scale.setScalar(i ? 0.024 : 0.053)
-          jet.scale.z = i ? 0.062 : 0.12
-          jet.rotation.set(i ? Math.cos(angle) * 0.75 : 0, i ? Math.sin(angle) * 0.75 : 0, 0)
-          jet.translateZ(-jet.scale.z * 0.85)
-          flash.add(jet)
-        }
-        child.add(flash)
+      flash = new T.Group()
+      flash.name = patrol ? 'PatrolMuzzle' : 'OperatorMuzzle'
+      flash.position.copy(muzzle(model))
+      flash.visible = false
+      for (let i = 0; i < 5; i++) {
+        const jet = new T.Mesh(spark, flame)
+        const angle = i * Math.PI / 2
+        jet.scale.setScalar(i ? 0.024 : 0.053)
+        jet.scale.z = i ? 0.062 : 0.12
+        jet.rotation.set(i ? Math.cos(angle) * 0.75 : 0, i ? Math.sin(angle) * 0.75 : 0, 0)
+        jet.translateZ(-jet.scale.z * 0.85)
+        flash.add(jet)
       }
+      child.add(flash)
       held.add(child)
     }
     // The two source meshes have different eye heights above the bind sole.

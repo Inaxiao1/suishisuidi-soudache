@@ -49,7 +49,17 @@ function clip(poly, region, emit) {
     poly = inside
   }
 }
-export function actorSurface(geometry, region, style) {
+// A replacement stock is clipped at its own seam before either glove is
+// considered. Use the same interpolator for normals, AO and all UV charts.
+export function trimFurniture(geometry, seam, grip) {
+  const stock = seam === undefined ? null : [[-1, 2, seam]]
+  const front = grip && [
+    [1, 2, grip.start],
+    [1, 1, grip.height],
+  ]
+  return actorSurface(geometry, 0, 0, { stock, front, seam, grip })
+}
+export function actorSurface(geometry, region, style, cuts) {
   const attrs = Object.entries(geometry.attributes),
     p = geometry.attributes.position
   const outputs = attrs.map(() => [])
@@ -85,6 +95,18 @@ export function actorSurface(geometry, region, style) {
       max = Math.max(a, b, c)
     const lo = Math.min(p.getY(i), p.getY(i + 1), p.getY(i + 2))
     const hi = Math.max(p.getY(i), p.getY(i + 1), p.getY(i + 2))
+    if (cuts) {
+      const { stock, front, seam, grip } = cuts
+      const rearCut = stock && max > seam
+      const frontCut = front && min < grip.start && lo < grip.height
+      if (!rearCut && !frontCut) copy(i)
+      else {
+        const poly = [v(i, 0, 0), v(i + 1, 1, 0), v(i + 2, 0, 1)]
+        if (rearCut && frontCut) clip(poly, stock, (part) => clip(part, front, emit))
+        else clip(poly, rearCut ? stock : front, emit)
+      }
+      continue
+    }
     const left =
       min < (region === 3 ? -0.166 : -0.179) &&
       max > (region === 3 ? -0.32 : -0.31) &&
@@ -95,7 +117,7 @@ export function actorSurface(geometry, region, style) {
       copy(i)
       continue
     }
-    const emit = (poly) => {
+    function emit(poly) {
       for (let k = 1; k < poly.length - 1; k++) {
         write(i, poly[0])
         write(i, poly[k])

@@ -1,0 +1,68 @@
+{
+  "dropPercent": 8,
+  "pool": [
+    {
+      "id": "contour",
+      "name": "等高线 · 石墨",
+      "weight": 40,
+      "pattern": 1,
+      "accent": 0
+    },
+    {
+      "id": "fracture",
+      "name": "冰裂 · 冰川青",
+      "weight": 30,
+      "pattern": 2,
+      "accent": 2
+    },
+    {
+      "id": "slant",
+      "name": "斜切 · 琥珀橙",
+      "weight": 20,
+      "pattern": 3,
+      "accent": 1
+    },
+    {
+      "id": "gilt",
+      "name": "等高线 · 鎏金",
+      "weight": 10,
+      "pattern": 1,
+      "accent": 3
+    }
+  ],
+  "events": [
+    {
+      "id": "first-return",
+      "title": "首次撤离",
+      "conditions": [
+        {
+          "type": "wins",
+          "count": 1
+        }
+      ],
+      "rewards": [
+        {
+          "kind": "ticket",
+          "count": 1
+        },
+        {
+          "kind": "xp",
+          "count": 100
+        }
+      ]
+    }
+  ],
+  "mail": [
+    {
+      "id": "opening",
+      "title": "行动补给已送达",
+      "body": "欢迎加入行动。正式行动搜索物资有机会发现抽奖券，成功撤离后入账。训练对局不消耗装备，也不结算经验。",
+      "rewards": [
+        {
+          "kind": "ticket",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}

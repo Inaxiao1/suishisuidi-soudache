@@ -17,6 +17,7 @@ let browser, host, page
 const problems = []
 try {
   host = await openWeb({
+  fixtureAccounts: true,
     host: '127.0.0.1',
     port: 0,
     publicDir: resolve('output/online/public'),
@@ -204,12 +205,39 @@ try {
   await search(library[13].code)
   await tap('.bc-go')
   await el('.sw-ports').waitFor()
+  assert.match(await el('.sw-mod-tally').innerText(), /型号预览/)
+  const optic = gearId('optic', 1)
+  await tap('[data-part=optic]')
+  await tap('[data-uid="buy:' + optic + '"]')
+  const buy = el('[data-lobby=editCommit]')
+  assert.match(await buy.innerText(), /购买入库/)
+  const cost = Number((await buy.locator('.ws-price').innerText()).replaceAll(',', ''))
+  assert.ok(cost > 0)
+  assert.deepEqual(await profile(), before)
+  const [response] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/api/workshop')),
+    buy.click(),
+  ])
+  const result = await response.json()
+  assert.ok(response.ok(), result.error)
+  const bought = result.profile
+  assert.equal(bought.credits, before.profile.credits - cost)
+  assert.deepEqual(bought.stash, [...before.profile.stash, optic])
+  assert.deepEqual(bought.layout.stash.slice(0, -1), before.profile.layout.stash)
+  assert.deepEqual(bought.gear, before.profile.gear)
+  assert.deepEqual(bought.gearUids, before.profile.gearUids)
+  const uid = bought.layout.stash.at(-1).uid
+  await el('.ws-shelf [data-uid="' + uid + '"]').waitFor()
+  assert.equal(await page.locator('[role=dialog]:visible').count(), 0)
+  await shot('preview-bought')
+  await back()
+  await el('.ws-overview').waitFor()
   await nav('editSave')
   await el('.bf-check').waitFor()
   assert.ok((await el('.ft-slot [data-slot=weapon]').innerText()).includes(library[13].code))
-  assert.deepEqual(await profile(), before)
+  assert.deepEqual(await profile(), { profile: bought, revision: result.revision })
   assert.deepEqual(problems, [])
-  console.log('Catalog online passed. Profile and revision unchanged.')
+  console.log('Catalog online passed. Only the selected accessory was purchased and stored.')
 } catch (err) {
   await page?.screenshot({ path: join(output, 'error.png') })
   throw err

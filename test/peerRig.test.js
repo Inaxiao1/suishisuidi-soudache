@@ -6,6 +6,11 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
 import { loadAssets } from '../src/render.js'
 import { createPeers } from '../src/online/peers.js'
+import { createPeerRig } from '../src/online/peerRig.js'
+import { createGait } from '../src/online/peerMotion.js'
+import { characterOf } from '../src/content/characters.js'
+import { caseLift, furnishing, lipHeight } from '../src/content/maps/furnishing.js'
+import { spillwayWorld } from '../server/map.js'
 import { center } from '../src/pose.js'
 import { wristPoint } from '../src/grasp.js'
 import { operator } from '../src/operator.js'
@@ -279,6 +284,43 @@ test('两套实物骨架能独立移动、换装、切换远景，巡逻员退�
   assert.equal(scene.children.length, 0)
 })
 
+test('守卫换远近模型仍按实际装备显示帽子、护目镜、护肩和背包，不把隐藏腰包烘进骨架', async (t) => {
+  await rigs(t)
+  const rig = createPeerRig(characterOf(), true)
+  const outfits = [
+    [{ weapon: 1 }, ['peak']],
+    [{ weapon: 2, helmet: 1, vest: 2 }, ['helmet', 'vest']],
+    [{ weapon: 4, helmet: 3, vest: 4, rig: 2, pack: 2 }, ['helmet', 'vest', 'goggles', 'pads', 'pack']],
+  ]
+  const peers = []
+  t.after(() => {
+    for (const { peer } of peers) peer.dispose()
+    rig.dispose()
+  })
+  for (const lod of [2, 0, 1]) {
+    for (const [gear, visible] of outfits) {
+      const peer = rig.make(gear, lod === 0)
+      const p = { appearance: gear, bot: true, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, crouch: 0,
+        slot: 0, ground: true, sprint: 0, action: 'idle', tick: 60 }
+      peer.update(p, createGait()(p, 1000), 1, lod)
+      peers.push({ peer, visible, lod })
+    }
+  }
+  for (const { peer: { root }, visible, lod } of peers) {
+    for (const key of ['peak', 'helmet', 'goggles', 'vest', 'pads', 'pack']) {
+      const anchor = root.getObjectByName('Guard-' + key)
+      const meshes = []
+      anchor.traverseVisible(o => { if (o.isMesh) meshes.push(o) })
+      assert.equal(meshes.length > 0, visible.includes(key), key + ' at LOD ' + lod)
+    }
+    if (lod) {
+      for (const joint of ['Hips', 'Spine'])
+        assert.equal(root.getObjectByName(joint).children.some(o => o.isMesh), false)
+    }
+    hands(root, false, false)
+  }
+})
+
 test('两套骨架的支撑脚在匀速巡逻时贴地，腾空后接触阴影消失', async (t) => {
   await rigs(t)
   const scene = new T.Scene(), peers = createPeers(scene)
@@ -323,11 +365,11 @@ test('两套骨架的支撑脚在匀速巡逻时贴地，腾空后接触阴影�
   peers.clear()
 })
 
-test('巡逻兵举枪跟随目标，枪口火光和双腕随后坐同步回正', async t => {
+test('巡逻兵和补位干员举枪跟随目标，枪口火光和双腕随后坐同步回正', async t => {
   await rigs(t)
-  for (const range of [3, 22]) {
+  for (const [range, patrol] of [[3, true], [22, true], [3, false], [22, false]]) {
     const scene = new T.Scene(), peers = createPeers(scene)
-    const bot = { id: 'guard', bot: true, appearance: { weapon: 1 }, x: 0, y: 0, z: -range,
+    const bot = { id: 'guard', bot: patrol, raider: !patrol, appearance: { weapon: 1 }, x: 0, y: 0, z: -range,
       yaw: Math.PI, pitch: 0, ground: true, moving: false, crouch: 0, sprint: 0, slot: 0 }
     let tick = 0
     function draw(actionTick = 0, action = 'idle') {
@@ -336,7 +378,7 @@ test('巡逻兵举枪跟随目标，枪口火光和双腕随后坐同步回正',
       peers.push({tick, players:[{...bot, actionTick, action}], actor:'self', self:{x:0,y:0,z:0}}, now)
       peers.frame(now)
       scene.updateMatrixWorld(true)
-      return scene.getObjectByName('PatrolMuzzle')
+      return scene.getObjectByName(patrol ? 'PatrolMuzzle' : 'OperatorMuzzle')
     }
     for (let i = 0; i < 5; i++) draw()
     bot.attentive = true
@@ -363,4 +405,141 @@ test('巡逻兵举枪跟随目标，枪口火光和双腕随后坐同步回正',
     }
     peers.clear()
   }
+})
+
+test('按实际开口高度搜落地箱和台面工具箱，左手越过箱沿、枪口留在柜外', async t => {
+  await rigs(t)
+  const world = spillwayWorld()
+  const scene = new T.Scene(), peers = createPeers(scene, null, world.solids)
+  t.after(() => peers.clear())
+  // Two recorded approaches, including an oblique approach to the high desk.
+  for (const [id, x, z, yaw, pitch, weapon] of [
+    ['yard.south-supply', -3.022, 26.928, 0.04, -0.896, 7],
+    ['yard.east-tools', -9.389, 16.516, -0.309, -0.324, 1],
+  ]) {
+    const box = world.map.containers.find(c => c.id === id)
+    const spec = furnishing(box)
+    const lip = caseLift(box) + lipHeight(spec)
+    const edge = box.z + spec.footprint[1] / 2
+    const p = { id: 'looter', raider: true, x, y: 0, z, yaw, pitch, crouch: 1,
+      appearance: { weapon }, slot: 0, ground: true, sprint: 0, moving: false }
+    let reached = false
+    for (let tick = 0; tick < 96; tick += 3) {
+      const now = tick * 1000 / 60
+      const action = tick < 18 ? 'idle' : 'search'
+      peers.push({ tick, actor: 'self', self: { x: x + 2, y: 0, z }, players: [{ ...p, action }] }, now)
+      peers.frame(now + 100)
+      if (tick < 24) continue
+      scene.updateMatrixWorld(true)
+      const tip = center(scene.getObjectByName('LeftFreeIndex3'))
+      const wrist = center(scene.getObjectByName('LeftHand'))
+      if (tip.z < edge - 0.035) {
+        reached = true
+        assert.ok(wrist.y > lip, id + ' 手腕穿过前壁')
+      }
+      assert.ok(center(scene.getObjectByName('OperatorMuzzle')).z > edge, id + ' 枪口伸进柜面')
+    }
+    assert.ok(reached, id + ' 未探进箱口')
+    peers.clear()
+  }
+})
+
+test('两套骨架搜箱时探手、治疗时收回胸前，右腕留在枪上，结束后双手复位', async t => {
+  await rigs(t)
+  const overlap = { intersectsTriangles: (a, b) => a.intersectsTriangle(b) }
+  const identity = new T.Matrix4()
+  for (const bot of [false, true]) {
+    const scene = new T.Scene(), peers = createPeers(scene)
+    t.after(() => peers.clear())
+    const p = { id: 'a', bot, raider: !bot, appearance: { weapon: 1, vest: 2, rig: 1 },
+      x: 0, y: 0, z: -3, yaw: Math.PI, pitch: -0.24, slot: 0, ground: true,
+      moving: false, crouch: 1, sprint: 0 }
+    let tick = 0
+    const pose = action => {
+      for (let i = 0; i < 14; i++) {
+        tick += 4
+        const now = 1000 * tick / 60
+        peers.push({ tick, actor: 'self', self: { x: 0, y: 0, z: 0 }, players: [{ ...p, action }] }, now)
+        peers.frame(now)
+      }
+      scene.updateMatrixWorld(true)
+      const gun = scene.getObjectByName('PeerDisplay')
+      const wrist = side => gun.localToWorld(wristPoint(side).divideScalar(gun.scale.x))
+      const left = center(scene.getObjectByName('LeftHand'))
+      hands(scene, false, action !== 'idle')
+      assert.ok(center(scene.getObjectByName('RightHand')).distanceTo(wrist(-1)) < 0.006)
+      if (action === 'idle') assert.ok(left.distanceTo(wrist(1)) < 0.006)
+      else {
+        const free = shape(scene.getObjectByName('LeftFree'))
+        assert.ok(!free.bvhcast(shape(gun), identity, overlap), '左手与枪相交 ' + action)
+        assert.ok(!free.bvhcast(shape(scene.getObjectByName('RightGrip')), identity, overlap), '双手相交')
+      }
+      return left
+    }
+    pose('idle')
+    const search = pose('search')
+    const heal = pose('heal')
+    assert.ok(search.z > heal.z + 0.12)
+    pose('idle')
+  }
+})
+
+test('peers.reset 保留骨架驱动缓存，实墙五射线剔除遮挡远景且不误藏近点、玻璃后或开火目标', async (t) => {
+  await rigs(t)
+  const solids = [
+    { left: -4, right: 4, top: -12.5, bottom: -11.5, y: 0, h: 4 },
+    { left: 6, right: 14, top: -12.5, bottom: -11.5, y: 0, h: 4, pane: true },
+  ]
+  const camera = new T.PerspectiveCamera(70, 16 / 9, 0.1, 200)
+  camera.position.set(0, 1.6, 0)
+  camera.lookAt(0, 1.6, -20)
+  camera.updateMatrixWorld()
+  camera.updateProjectionMatrix()
+
+  const scene = new T.Scene()
+  const peers = createPeers(scene, camera, solids)
+  t.after(() => peers.clear())
+
+  const base = { y: 0, yaw: 0, pitch: 0, crouch: 0, sprint: 0, slot: 0, ground: true, moving: false, appearance: { weapon: 1 } }
+  const players = [
+    { ...base, id: 'npc:occluded', bot: true, x: 0, z: -20 },
+    { ...base, id: 'npc:firing', bot: true, x: 0.5, z: -20, action: 'fire' },
+    { ...base, id: 'npc:close', bot: true, x: 0, z: -11 },
+    { ...base, id: 'npc:pane', bot: true, x: 10, z: -20 },
+    { ...base, id: 'npc:clear', bot: true, x: -10, z: -20 },
+  ]
+  peers.push({ tick: 1, actor: 'self', self: { x: 0, y: 0, z: 0 }, players }, 1000)
+  const rows = peers.frame(1000)
+  const vis = Object.fromEntries(rows.map((r) => [r.id, r.visible]))
+  assert.deepEqual(vis, {
+    'npc:occluded': false,
+    'npc:firing': true,
+    'npc:close': true,
+    'npc:pane': true,
+    'npc:clear': true,
+  })
+  assert.equal(scene.getObjectByName('peer-npc:occluded'), undefined)
+  assert.ok(scene.getObjectByName('peer-npc:clear'))
+
+  // Reuse the same cached driver across peers.reset(), rebuild after peers.clear().
+  const proxyMat = (name) => {
+    let found
+    scene.getObjectByName(name)?.traverse((o) => {
+      if (!found && o.isMesh && !o.isSkinnedMesh && o.material?.vertexColors) found = o.material
+    })
+    return found
+  }
+  const matBefore = proxyMat('peer-npc:clear')
+  assert.ok(matBefore)
+  peers.reset()
+  assert.equal(scene.children.length, 0)
+  peers.push({ tick: 2, actor: 'self', self: { x: 0, y: 0, z: 0 }, players: [{ ...base, id: 'npc:clear', bot: true, x: -10, z: -20 }] }, 2000)
+  peers.frame(2000)
+  assert.equal(proxyMat('peer-npc:clear'), matBefore)
+
+  peers.clear()
+  assert.equal(scene.children.length, 0)
+  peers.push({ tick: 3, actor: 'self', self: { x: 0, y: 0, z: 0 }, players: [{ ...base, id: 'npc:clear', bot: true, x: -10, z: -20 }] }, 3000)
+  peers.frame(3000)
+  assert.notEqual(proxyMat('peer-npc:clear'), matBefore)
 })

@@ -1,0 +1,393 @@
+// The Toy build supplies an explicit API origin. Never infer a trusted bridge
+// from a query string, the embedding page or a user-provided nickname.
+export const server = globalThis.spillwayServer || ''
+export const isToy = !!server
+export const isPreviewHost = isToy && typeof location !== 'undefined' && /^\/toy\/preview\//.test(location.pathname)
+let bearer, renewal, owner, previewSession = false, cloudReadable = false
+export const sessionOwner = () => owner
+export const signedSession = () => !!owner && !previewSession && !!bearer
+export const authHeaders = () => (bearer ? { Authorization: 'Bearer ' + bearer } : {})
+export const toyProtocols = () => (bearer ? ['spillway', 'toy.' + bearer] : undefined)
+const sdk = () => globalThis.toy
+const sdkUrl = 'https://s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js'
+let sdkLoader
+const head = 'ssdc_head'
+export function encodeCloud(stamp, blob) {
+  const pieces = blob.match(/.{1,1000}/g)
+  if (!pieces || pieces.length > 120) throw Error('档案超出云端容量')
+  const items = { [head]: JSON.stringify({ stamp, count: pieces.length }) }
+  pieces.forEach((value, i) => (items['ssdc_' + i] = value))
+  return items
+}
+export function readCloud(items) {
+  if (!items || typeof items !== 'object' || Array.isArray(items)) throw Error('读取云档失败')
+  if (items[head] == null) {
+    if (Object.keys(items).some((k) => /^ssdc_\d+$/.test(k))) throw Error('云档索引缺失')
+    return { cloud: null }
+  }
+  const { stamp, count } = JSON.parse(items[head])
+  if (!Number.isInteger(count) || count < 1 || count > 120 || !/^\d+:\d+$/.test(stamp))
+    throw Error('云档索引受损')
+  let cloud = ''
+  for (let i = 0; i < count; i++) {
+    const piece = items['ssdc_' + i]
+    if (typeof piece !== 'string' || !piece) throw Error('云档数据不完整')
+    cloud += piece
+  }
+  return { stamp, cloud }
+}
+let saved = '',
+  pending = '',
+  writing = false,
+  timer,
+  score = 0,
+  submitted = -1,
+  send,
+  status = '等待同步',
+  blocked = false,
+  backoff = 0
+let listener
+export function onCloudStatus(fn) {
+  listener = fn
+}
+export function report(text) {
+  status = text
+  listener?.(text)
+}
+export let loginIssue = ''
+const identityError = {
+  unsupported: 'B站当前不支持为此游戏签发身份凭证',
+  no_permission: 'B站未允许本次身份请求',
+  timeout: '等待 B站身份凭证超时',
+  network_error: '请求 B站身份凭证时网络异常',
+  http_error: 'B站身份服务请求失败',
+  jsb_error: 'B站客户端身份接口调用失败',
+  not_logged_in: '请先在哔哩哔哩登录，再回到这里重试',
+  user_denied: '需要授权读取当前干员身份才能进入游戏',
+}
+function identityFailure(error, stage) {
+  const type = Object.hasOwn(identityError, error?.type) ? error.type : 'unknown'
+  const code = Number.isSafeInteger(error?.code) ? ' ' + error.code : ''
+  const reason = limited(error) ? '请求过于频繁，请稍后重试'
+    : type === 'unsupported' && stage === '用户授权' ? '当前页面无法取得 B站用户资料'
+    : identityError[type] || 'B站身份接口返回异常'
+  // Do not display arbitrary SDK messages, URLs or credentials on a shared screen.
+  return Object.assign(Error(reason + '（' + type + code + '）'), { type, stage })
+}
+function serviceFailure(error) {
+  const status = error?.status
+  if (!Number.isInteger(status)) return Object.assign(Error('已取得 B站凭证，未收到游戏服务器的有效响应'), { stage: '服务器连接' })
+  const reason = {
+    401: '游戏服务器未通过身份校验',
+    403: '游戏服务器拒绝了当前游戏来源',
+    429: '登录过于频繁，请稍后重试',
+    503: error.message === '云存档读取失败，请重新进入' ? '云存档读取失败，请重新进入' : '游戏服务暂不可用',
+  }[status]
+  return Object.assign(Error((reason || '游戏服务器登录失败') + '（HTTP ' + status + '）'), { status, stage: '服务器校验' })
+}
+const limited = (e) => Number(e?.code) === 307044
+export const cloudStatus = () => status
+async function readSdk(method, timeout) {
+  let timer
+  try {
+    return await Promise.race([
+      sdk()[method](),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Object.assign(Error('Toy 响应超时'), { type: 'timeout' })), timeout)
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+// The CDN script is asynchronous so a stalled CDN cannot block the game bundle.
+export function waitForSdk() {
+  if (sdk()?.getUserProfile || typeof document === 'undefined') return sdk()
+  if (sdkLoader) return sdkLoader
+  sdkLoader = new Promise(resolve => {
+    const old = document.getElementById('toy-sdk')
+    const script = old || document.createElement('script')
+    const timer = setTimeout(finish, 12000)
+    function finish() {
+      clearTimeout(timer)
+      script.removeEventListener('load', finish)
+      script.removeEventListener('error', finish)
+      // A later explicit retry must be able to download the script again.
+      if (!sdk()?.getUserProfile) script.remove()
+      resolve(sdk())
+    }
+    script.addEventListener('load', finish, { once: true })
+    script.addEventListener('error', finish, { once: true })
+    if (!old) {
+      script.id = 'toy-sdk'
+      script.src = sdkUrl
+      script.async = true
+      ;(document.head || document.documentElement).appendChild(script)
+    }
+    if (sdk()?.getUserProfile || script.dataset.failed) finish()
+  }).finally(() => { sdkLoader = null })
+  return sdkLoader
+}
+
+export function loginToy(request, progress = () => {}) {
+  if (!isToy) return
+  if (previewSession) return Promise.reject(Error('请重新进入以切换账号'))
+  renewal ??= (async () => {
+    // Keep getUserProfile in the click stack. The method result is authoritative,
+    // even when isSupport is missing, stale, synchronous or never resolves.
+    const bridge = sdk()?.getUserProfile ? sdk() : await waitForSdk()
+    if (typeof bridge?.getUserProfile !== 'function')
+      throw Object.assign(Error('B站登录组件未载入，请检查网络后重试'), { stage: '加载登录组件' })
+    progress('等待 B站授权')
+    const profile = await readSdk('getUserProfile', 45000).catch((e) => {
+      throw identityFailure(e, '用户授权')
+    })
+    progress('正在获取联机凭证')
+    let token = ''
+    if (typeof bridge.getIdentityToken === 'function') {
+      try {
+        const credentials = await readSdk('getIdentityToken', 6000)
+        if (typeof credentials?.token !== 'string' || !credentials.token.trim())
+          throw Error('B站返回的身份凭证为空')
+        token = credentials.token
+      } catch (e) {
+        if (e?.type === 'unsupported' || e?.type === 'no_permission') {
+          token = ''
+        } else if (e?.message === 'B站返回的身份凭证为空') {
+          throw e
+        } else {
+          throw identityFailure(e, '联机凭证')
+        }
+      }
+    }
+    progress('正在核对云存档')
+    const rawCloud =
+      typeof bridge.getCloudStorage === 'function'
+        ? await readSdk('getCloudStorage', 5000).catch(() => null)
+        : null
+    let backup = {}
+    if (rawCloud) {
+      try { backup = readCloud(rawCloud) } catch {}
+    }
+    let payload
+    if (token) {
+      payload = { token, nickname: profile?.nickname, cloud: backup.cloud }
+    } else {
+      const pidPattern = /^pid-[a-f0-9-]{16,64}$/
+      let profileId =
+        typeof profile?.toyOpenId === 'string' && profile.toyOpenId.trim()
+          ? profile.toyOpenId.trim()
+          : ''
+      if (!profileId && typeof rawCloud?.ssdc_pid === 'string' && pidPattern.test(rawCloud.ssdc_pid)) {
+        profileId = rawCloud.ssdc_pid
+      }
+      if (!profileId) {
+        try {
+          const stored = localStorage.getItem('ssdc_pid')
+          if (typeof stored === 'string' && pidPattern.test(stored)) profileId = stored
+        } catch {}
+      }
+      if (!profileId) profileId = 'pid-' + crypto.randomUUID()
+      if (profileId.startsWith('pid-')) {
+        try { localStorage.setItem('ssdc_pid', profileId) } catch {}
+        if (!isPreviewHost && rawCloud && rawCloud.ssdc_pid !== profileId && typeof bridge.setCloudStorage === 'function') {
+          await Promise.resolve().then(() => bridge.setCloudStorage({ ssdc_pid: profileId })).catch(() => {})
+        }
+      }
+      payload = { profileId, nickname: profile?.nickname, cloud: backup.cloud }
+    }
+    progress('正在连接行动服务器')
+    let result
+    try {
+      result = await request('toy', payload)
+    } catch (error) {
+      throw serviceFailure(error)
+    }
+    if (!result?.user?.id || result.user.preview || !result.bearer) throw Error('游戏服务器返回的登录信息不完整')
+    if (owner && result.user.id !== owner) throw Error('登录账号已变化，请重新进入')
+    send = request
+    owner = result.user.id
+    bearer = result.bearer
+    loginIssue = ''
+    cloudReadable = Object.hasOwn(backup, 'cloud')
+    saved = backup.stamp || ''
+    if (!cloudReadable) report('未读到云档，已保留服务器档案')
+    else if (saved) report('云端已同步')
+    try {
+      submitted = Number(sessionStorage.getItem('xp:' + owner) || 0)
+    } catch {}
+    const { bearer: session, ...state } = result
+    return state
+  })().catch(error => {
+    loginIssue = error.message
+    throw error
+  }).finally(() => {
+    renewal = null
+  })
+  return renewal
+}
+
+// Author previews require an explicit choice. Only the same preview path can
+// resume a temporary seat, and no preview session is upgraded to a Toy account.
+const previewKey = isPreviewHost && 'zhou.preview.session:' + location.pathname
+export function cachedPreview() {
+  if (!isPreviewHost) return null
+  try {
+    const value = JSON.parse(sessionStorage.getItem(previewKey))
+    if (value?.owner?.startsWith('preview-') && /^[A-Za-z0-9_-]{43}$/.test(value.bearer)) return value
+  } catch {}
+  return null
+}
+export function forgetPreview() {
+  if (isPreviewHost) try { sessionStorage.removeItem(previewKey) } catch {}
+}
+export async function loginPreview(request, resumeOnly = false) {
+  if (!isPreviewHost || owner) throw Error('仅作者预览页支持预览联机')
+  const cached = cachedPreview()
+  let state
+  if (cached) {
+    bearer = cached.bearer
+    try {
+      state = await request('state')
+      if (!state?.user?.preview || state.user.id !== cached.owner) throw Error('预览账号已变化，请重新进入')
+    } catch (error) {
+      bearer = undefined
+      if (error.status !== 401) throw error
+      forgetPreview()
+    }
+  }
+  if (!state) {
+    if (resumeOnly) throw Error('预览会话已过期，请返回大厅重新连接')
+    const result = await request('preview', { nickname: '预览干员' })
+    if (!result?.user?.preview || !result.user.id?.startsWith('preview-') || !result.bearer)
+      throw Error('预览联机会话创建失败')
+    bearer = result.bearer
+    const { bearer: session, ...rest } = result
+    state = rest
+  }
+  owner = state.user.id
+  previewSession = true
+  try { sessionStorage.setItem(previewKey, JSON.stringify({ bearer, owner })) } catch {}
+  loginIssue = ''
+  report('预览联机已连接')
+  return state
+}
+function scheduleBackoff() {
+  clearTimeout(timer)
+  backoff = Math.min(60000, backoff ? backoff * 2 : 10000)
+  blocked = true
+  timer = setTimeout(() => {
+    blocked = false
+    void syncToy()
+  }, backoff)
+}
+async function submit() {
+  if (score <= submitted || score <= 0) return
+  const value = score
+  try {
+    await sdk().submitScore({ board: 1, score: Math.min(value, 16777215) })
+    submitted = value
+    backoff = 0
+    try {
+      sessionStorage.setItem('xp:' + owner, String(value))
+    } catch {}
+  } catch (e) {
+    if (limited(e)) scheduleBackoff()
+  }
+}
+export async function syncToy(manual = false) {
+  if (!signedSession() || writing) return
+  if (!cloudReadable) {
+    if (!manual) return
+    writing = true
+    try {
+      const backup = readCloud(await readSdk('getCloudStorage', 5000))
+      saved = backup.stamp || ''
+      cloudReadable = true
+    } catch {
+      report('未读到云档，已保留服务器档案')
+      return
+    } finally { writing = false }
+  }
+  clearTimeout(timer)
+  timer = null
+  if (manual) {
+    blocked = false
+    backoff = 0
+  }
+  if (blocked) return
+  if (!pending || pending === saved) return submit()
+  writing = true
+  const requested = pending
+  report('同步中')
+  try {
+    const { blob, stamp } = await send('cloud')
+    await sdk().setCloudStorage(encodeCloud(stamp, blob))
+    saved = stamp
+    backoff = 0
+    if (pending === requested) pending = stamp
+    report('云端已同步')
+  } catch (e) {
+    if (limited(e)) {
+      scheduleBackoff()
+      report('云端繁忙，服务器已保存')
+    } else report('云端待重试，服务器已保存')
+  } finally {
+    writing = false
+    if (!blocked) void submit()
+    if (!blocked && pending !== requested && pending !== saved) schedule()
+  }
+}
+function schedule() {
+  clearTimeout(timer)
+  if (!blocked) timer = setTimeout(() => syncToy(), 1400)
+}
+export function checkpoint(data) {
+  if (!signedSession() || !data.hub || data.user.id !== owner) return
+  const stamp = data.revision + ':' + data.hub.rev
+  // Heartbeats with unchanged state never call a platform write API.
+  if (stamp === pending) return
+  pending = stamp
+  score = data.hub.xp
+  if (!cloudReadable) return
+  if (saved !== stamp && !blocked) report('等待同步')
+  if (pending !== saved || score > submitted) schedule()
+}
+if (isToy && typeof document !== 'undefined')
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && timer) void syncToy()
+  })
+// This page owns the match socket. Keep the save current even when a player
+// closes the result screen without navigating back to the lobby.
+export async function syncResult() {
+  if (!isToy || previewSession || !owner) return
+  try {
+    const state = await send('state')
+    checkpoint(state)
+    await syncToy()
+  } catch {
+    report('返回大厅后重试云同步')
+  }
+}
+export async function toyRank() {
+  const settings = { board: 1, period: 'all' }
+  const [list, mine] = await Promise.all([
+    sdk().getRankList({ ...settings, limit: 50 }),
+    sdk().getMyRank(settings).catch(() => ({ ranked: false, rank: 0, score: 0 })),
+  ])
+  return {
+    list: list.map(({ nickname, score, rank }) => ({ name: nickname, score, rank })),
+    mine,
+    platform: true,
+  }
+}
+export async function evidence(conditions) {
+  const proof = {}
+  const videos = conditions.filter((v) => v.type === 'triple').map(({ bvid }) => ({ bvid }))
+  if (conditions.some((v) => v.type === 'follow')) proof.follow = await sdk().getAuthorRelation()
+  if (videos.length) proof.video = await sdk().getVideoUserActions({ videos })
+  return proof
+}
+export function visitToy(id) {
+  return sdk().navigate({ type: id.startsWith('BV') ? 'video' : 'space', id })
+}

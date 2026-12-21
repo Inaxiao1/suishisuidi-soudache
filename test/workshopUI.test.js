@@ -1,14 +1,17 @@
+import { rememberDesign, interruptedDesign, clearDesign } from '../src/online/interruptedDesign.js'
 import { tryChoice } from '../src/fitting/data.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { inventoryChange } from '../server/inventoryChanges.js'
 import { loadProfile } from '../src/application/profile.js'
-import { designOf, gearId } from '../src/kitCatalog.js'
-import { decodeKit, outfit } from '../src/kit.js'
+import { edit } from '../src/application/editProfile.js'
+import { gearOffer } from '../src/application/procurement.js'
+import { designOf, gearId, socket } from '../src/kitCatalog.js'
+import { decodeKit, outfit, selectCopy } from '../src/kit.js'
 import { deposit } from '../src/cargo.js'
 import { ensureCopies } from '../src/equipmentCopies.js'
 import { benchSelection, benchRows } from '../src/online/benchCatalog.js'
-import { readEditor, workshopTarget } from '../src/online/editor.js'
+import { readEditor, resumeWorkshop, slotOffers, workshopTarget } from '../src/online/editor.js'
 import { workshopControls } from '../src/online/workshopControls.js'
 import { workshopView } from '../src/online/workshopView.js'
 import { cameraPreferences, saveCamera, savePreference } from '../src/online/preferences.js'
@@ -57,9 +60,8 @@ for (const stored of [false, true])
     ui.back()
     assert.equal(model.report.after.optic.uid, b)
     ui.openSlot('guard')
-    await action('Review')
-    assert.match(workshopView(model).identity, /核对改装/)
-    ui.back()
+    assert.match(workshopView(model).identity, /data-lobby="editCommit"/)
+    assert.doesNotMatch(workshopView(model).identity, /核对改装|确认支付/)
     assert.equal(model.editor.slot, 'guard')
     ui.back()
     assert.equal(model.report.after.guard, undefined)
@@ -72,16 +74,11 @@ for (const stored of [false, true])
     assert.deepEqual(profile, snapshot)
   })
 
-test('仓库付费先核对，返回后需要再次确认，提交带有报价和仓库物品编号', async () => {
+test('仓库总览一次保存组合，提交带有报价和仓库物品编号', async () => {
   const { model, ui, action, writes, parent } = session(true)
   ui.openSlot('guard')
   await action('Install')
   assert.ok(model.report.cost > 0)
-  await action('Save')
-  assert.equal(model.editor.panel, 'bill')
-  ui.back()
-  await action('Save')
-  assert.deepEqual(writes, [])
   await action('Save')
   assert.equal(writes.length, 1)
   const [op, data] = writes[0]
@@ -96,7 +93,7 @@ test('图鉴定位不改变草稿，预装后带回配装台不发起扣款', as
   ui.openSlot('guard', true)
   assert.equal(model.report.changed, false)
   await action('Copy', { uid: 'buy:' + gearId('guard', 1) })
-  await action('Review')
+  await action('Install')
   await action('Save')
   assert.equal(page(), 'kit')
   assert.equal(model.draft.gear.guard, 1)
@@ -155,10 +152,8 @@ test('顶部改枪台只结算已装备实物，忽略未确认的另一个型�
   ui.openSlot('guard')
   await action('Install')
   await action('Save')
-  assert.equal(writes.length, 0)
-  assert.equal(model.editor.panel, 'bill')
+  assert.equal(writes.length, 1)
   assert.ok(model.report.cost > 0)
-  await action('Save')
   const [[op, fields]] = writes
   assert.equal(op, 'kit')
   assert.equal(fields.cost, model.report.cost)
@@ -230,4 +225,179 @@ test('近战款式共用武器目录，预览和加入配装不修改当前装�
     assert.equal(row.i, undefined)
   }
   assert.deepEqual(q, before)
+})
+
+test('排队只允许改仓库实物，出战枪可预装和保存方案，进局暂存不记录库存编号', async (t) => {
+  const cache = new Map()
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage')
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    configurable: true,
+    value: {
+      setItem: (k, v) => cache.set(k, v),
+      getItem: (k) => cache.get(k) ?? null,
+      removeItem: (k) => cache.delete(k),
+    },
+  })
+  t.after(() => {
+    if (old) Object.defineProperty(globalThis, 'sessionStorage', old)
+    else delete globalThis.sessionStorage
+  })
+  for (const stored of [false, true]) {
+    const { model, profile, a, parent, ui, action, writes } = session(stored)
+    Object.assign(model, { view: 'workshop', locked: true, queued: true })
+    model.data.user = { id: 'a' }
+    model.data.room = { capacity: 1, queue: { elapsed: 7 } }
+    if (!stored) model.editor = workshopTarget(profile, 'current', model.draft)
+    ui.openSlot('optic')
+    await action('Copy', { uid: a })
+    assert.equal(rememberDesign(model), false)
+    await action('Install')
+    const markup = workshopView(model).identity
+    assert.match(markup, /00:07/)
+    if (!stored) assert.doesNotMatch(markup, /保存到当前装备/)
+    await action('Save')
+    assert.equal(writes.length, stored ? 1 : 0)
+    if (stored) assert.equal(writes[0][1].parent, parent)
+    ui.openSlot('guard')
+    assert.equal(rememberDesign(model), true)
+    assert.equal(cache.size, 1)
+    assert.ok(![...cache.values()][0].includes(a))
+    assert.equal(interruptedDesign('a').optic, 1)
+    assert.equal(interruptedDesign('a').guard, 0)
+    assert.ok(!interruptedDesign('b'))
+    clearDesign('a')
+    assert.equal(cache.size, 0)
+  }
+})
+
+// Run a captured UI request through the same profile edit as the guest and lobby.
+function applyWrite(model, [op, fields]) {
+  const { profile, revision } = model.data
+  const next = structuredClone(profile)
+  edit(next, revision, op, fields)
+  assert.ok(resumeWorkshop(model.editor, profile, next, fields))
+  model.data = { profile: next, revision: revision + 1 }
+  model.report = readEditor(model)
+  return next
+}
+
+for (const gun of ['weapon', 'secondary']) {
+  test(gun + ' 单件成交保留当前槽位，其他预装仅在总览主动保存时结算', async () => {
+    const { model, profile, ui, action, writes, page } = session()
+    if (gun === 'secondary') {
+      profile.gear.secondary = 1
+      ensureCopies(profile)
+    }
+    model.editor = workshopTarget(profile, 'current', outfit(profile), gun)
+    Object.assign(model.editor, { returnView: 'bench', expanded: true })
+    ui.openSlot('guard')
+    await action('Copy', { uid: 'buy:modguard1' })
+    await action('Install')
+    ui.openSlot('stock')
+    await action('Copy', { uid: 'buy:modstock1' })
+    assert.match(workshopView(model).identity, /购买安装/)
+    await action('Commit')
+    assert.equal(writes.length, 1)
+    const next = applyWrite(model, writes[0])
+    assert.equal(profile.credits - next.credits, gearOffer(profile, 'modstock1').cost)
+    assert.equal(next.gear[socket(gun, 'stock')], 1)
+    assert.equal(next.gear[socket(gun, 'guard')], 0)
+    if (gun === 'secondary') assert.equal(next.gear.stock, 0)
+    assert.equal(next.gearUids[gun], profile.gearUids[gun])
+    assert.equal(model.editor.slot, 'stock')
+    assert.equal(slotOffers(model).reason, '已安装')
+    await action('Commit')
+    assert.equal(writes.length, 1)
+    ui.back()
+    assert.ok(model.editor.expanded)
+    assert.equal(model.report.before.stock.uid, next.gearUids[socket(gun, 'stock')])
+    assert.equal(model.report.after.guard.id, 'modguard1')
+    await action('Save')
+    const saved = applyWrite(model, writes[1])
+    assert.equal(saved.gear[socket(gun, 'guard')], 1)
+    assert.equal(next.credits - saved.credits, gearOffer(next, 'modguard1').cost)
+    assert.equal(model.editor.slot, null)
+    assert.equal(model.report.changed, false)
+    assert.equal(page(), undefined)
+    ui.back()
+    assert.equal(page(), 'bench')
+  })
+}
+
+for (const draft of [false, true]) {
+  test((draft ? '配装指定仓库枪' : '仓库枪') + ' 只安装指定编号，取走前排散件后仍定位原枪，卸下原件归仓', async () => {
+    const { profile, model, parent, a, b, ui, action, writes } = session(true)
+    if (draft) {
+      selectCopy(profile, model.draft, 'weapon', 1, model.index)
+      model.editor = workshopTarget(profile, 'draft', model.draft)
+    }
+    ui.openSlot('guard')
+    await action('Install')
+    ui.openSlot('optic')
+    await action('Copy', { uid: b })
+    await action('Commit')
+    assert.equal(writes[0][1].parent, parent)
+    assert.deepEqual(writes[0][1].changes, { optic: b })
+    const next = applyWrite(model, writes[0])
+    assert.equal(next.credits, profile.credits)
+    assert.deepEqual(next.gearUids, profile.gearUids)
+    assert.ok(next.layout.stash.some((at) => at.uid === a))
+    const gun = next.layout.stash.find((at) => at.uid === parent)
+    assert.equal(gun.attached.optic.uid, b)
+    assert.equal(gun.attached.guard, undefined)
+    assert.equal(slotOffers(model).reason, '已安装')
+    ui.back()
+    assert.ok(model.report.after.guard)
+    ui.openSlot('mag')
+    await action('Copy', { uid: '' })
+    await action('Commit')
+    const removed = applyWrite(model, writes[1])
+    assert.ok(removed.layout.stash.some((at) => at.uid === gun.attached.mag.uid))
+    assert.equal(model.report.after.mag, undefined)
+    assert.equal(model.report.after.optic.uid, b)
+  })
+}
+
+test('未持有枪型单件购买只入库，不买枪，返回时保留原型号及实物，不能重复扣费', async () => {
+  const { model, profile, ui, action, writes, page } = session()
+  model.editor = workshopTarget(profile, 'modweapon2', model.draft)
+  model.editor.returnView = 'bench'
+  ui.openSlot('optic')
+  await action('Copy', { uid: 'buy:modoptic2' })
+  const { cost } = gearOffer(profile, 'modoptic2')
+  const html = workshopView(model).identity
+  assert.match(html, /购买入库/)
+  assert.doesNotMatch(html, /核对改装|确认支付/)
+  await action('Commit')
+  assert.deepEqual(writes, [['workshop', { loose: 'modoptic2', cost, revision: 2, orders: [] }]])
+  const next = applyWrite(model, writes[0])
+  assert.equal(next.credits, profile.credits - cost)
+  assert.deepEqual(next.gearUids, profile.gearUids)
+  assert.deepEqual(next.stash, [...profile.stash, 'modoptic2'])
+  assert.equal(model.report.id, 'modweapon2')
+  assert.equal(slotOffers(model).active.uid, next.layout.stash.at(-1).uid)
+  assert.equal(slotOffers(model).reason, '已入库')
+  await action('Commit')
+  assert.equal(writes.length, 1)
+  ui.back()
+  assert.equal(model.report.cost, 0)
+  assert.equal(model.report.after.optic.uid, next.layout.stash.at(-1).uid)
+  assert.equal(model.report.changed, false)
+  ui.back()
+  assert.equal(page(), 'bench')
+})
+
+test('单件余额不足或出战锁定时，点击不会下单，仍可免费试装', async () => {
+  const { model, profile, ui, action, writes } = session()
+  model.editor = workshopTarget(profile, 'current', model.draft)
+  profile.credits = 0
+  ui.openSlot('guard')
+  assert.equal(slotOffers(model).reason, '余额不足')
+  await action('Commit')
+  profile.credits = 50000
+  model.queued = model.locked = true
+  await action('Commit')
+  await action('Install')
+  assert.ok(model.report.after.guard)
+  assert.deepEqual(writes, [])
 })

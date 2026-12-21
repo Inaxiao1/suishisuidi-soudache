@@ -1,4 +1,5 @@
 import { box, cyl, bar, label, pbr, mat } from './render.js'
+import { lipHeight } from './content/maps/furnishing.js'
 
 // The two duffels share a rear flap and fabric construction.
 export function softContainer(body, lid, name, materials) {
@@ -73,14 +74,15 @@ export function caseFurniture(body, name, rise, { steel, black, cream, wood, tea
 
 // The cavities and lid liners remain visible after a search. Hardware and
 // partitions differ by use, while the common shell is built once per variant.
-export function hardCase(body, lid, m, { kind, footprint: [w, d, h] }) {
+export function hardCase(body, lid, m, spec) {
+  const { kind, footprint: [w, d, h] } = spec
   const med = kind === 'medicine',
     tool = kind === 'tool',
     travel = kind === 'travel',
     cargo = kind === 'cargo'
   const shell = med ? m.paper : tool ? m.medical : travel ? m.canvas : cargo ? m.sage : m.black
   const trim = travel ? m.tan : med ? m.medical : tool ? m.dark : m.silver
-  const cut = h * (travel ? 0.52 : tool ? 0.69 : 0.745)
+  const cut = lipHeight(spec)
   const top = h - cut,
     r = travel ? 0.035 : 0.012
   lid.position.set(0, cut, -d / 2)

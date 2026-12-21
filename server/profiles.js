@@ -1,3 +1,4 @@
+import { visibleSkins } from '../src/content/weaponSkins.js'
 // Online accounts and private room hosts use separate databases. The
 // temporary local inspector never needs to load node:sqlite.
 import { DatabaseSync } from 'node:sqlite'
@@ -5,9 +6,14 @@ import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { mkdirSync, realpathSync } from 'node:fs'
 import { resolve, dirname, join } from 'node:path'
-import { validGear } from '../src/kitCatalog.js'
+import { assetStore, installAssets } from './assets/store.js'
+import { assetVersion, migrateProfile } from './assets/contract.js'
+import { recoverInterrupted } from '../src/rules.js'
+import { wornStamp } from '../src/packingRoom.js'
+import { settleExchange } from '../src/exchange.js'
 import { loadProfile } from '../src/application/profile.js'
 import { upgradeMarket } from './market/schema.js'
+import { openSocial } from './social.js'
 import { openMarket } from './market/service.js'
 
 function transaction(db, fn, readOnly = false) {
@@ -64,8 +70,11 @@ export function openProfiles(path, { trading = false, now = Date.now } = {}) {
         data TEXT NOT NULL
       ) STRICT;
     `)
+    transaction(db, () => {
+      installAssets(db)
+      if (trading) upgradeMarket(db)
+    })
     if (trading) {
-      transaction(db, () => upgradeMarket(db))
       market = openMarket(db, now)
     }
     db.exec('PRAGMA busy_timeout = 0')
@@ -73,16 +82,27 @@ export function openProfiles(path, { trading = false, now = Date.now } = {}) {
     db.close()
     throw error
   }
-  const get = db.prepare('SELECT revision,data FROM room_profiles WHERE account=?')
-  const insert = db.prepare('INSERT INTO room_profiles(account,revision,data) VALUES(?,1,?)')
-  const update = db.prepare(
-    'UPDATE room_profiles SET data=?,revision=revision+1 WHERE account=? AND revision=?',
-  )
+  const assets = assetStore(db, now)
+  const social = trading ? openSocial(db, now) : null
+  // Cloud restore is insert-only. A signed but older file must never
+  // reverse a sale, a prize or a deployment on a live account.
+  function restore(user, fetchSnapshot) {
+    if (assets.read(user.id)) return
+    const record = fetchSnapshot()
+    if (!record) return
+    const profile = migrateProfile(record.profile, record.assetVersion ?? 0)
+    transaction(db, () => {
+      if (assets.read(user.id)) return
+      assets.create(user.id, record.revision, JSON.stringify(profile), 'cloud')
+      social.note(user, profile)
+      social.restore(user.id, record.contacts)
+    })
+  }
   let closed = false
   // A short-lived lobby edit and a long-running raid take the same lease.
   // Only a raid may retain it after returning. An edit and its related SQL
   // (order, delivery, events and idempotency receipt) commit together.
-  function checkout(account, change, { retain = false, notify = false } = {}) {
+  function checkout(account, change, { retain = false, notify = false, reason = 'inventory', preserveLoadout } = {}) {
     if (closed) throw Error('档案库已关闭')
     if (
       typeof account !== 'string' ||
@@ -95,30 +115,36 @@ export function openProfiles(path, { trading = false, now = Date.now } = {}) {
     const lock = leaseFile(dir, account)
     try {
       const record = transaction(db, () => {
-        const row = get.get(account)
-        const data = row ? JSON.parse(row.data) : null
-        if (row && data === null) throw Error('账号档案为空')
-        // A previous process died while deployed. Complete the existing
-        // interruption rule once in this same transaction, before re-entry.
-        const { profile } = loadProfile(data, { recover: true })
+        const row = assets.read(account)
+        const initial = row ? assets.load(account, row) : { profile: loadProfile().profile, revision: 1 }
+        const { profile } = initial
+        let { revision } = initial
+        const interrupted = !!profile.pending
+        // Only a locked checkout can settle an interrupted run. Migration
+        // and read-only validation must not produce gameplay effects.
+        if (interrupted) recoverInterrupted(profile)
+        settleExchange(profile, { strict: true })
         const settlement = market?.deliver(account, profile)
         let raw = JSON.stringify(profile)
-        let revision = row?.revision ?? 1
-        if (!row) insert.run(account, raw)
-        // A key-order change during normalisation is not a new inventory.
-        else if (raw !== row.data && !isDeepStrictEqual(profile, data)) {
+        if (!row) assets.create(account, revision, raw, 'create')
+        else if (raw !== initial.raw && !isDeepStrictEqual(profile, JSON.parse(initial.raw))) {
           loadProfile(profile)
-          if (update.run(raw, account, revision).changes !== 1) throw Error('账号档案已变化')
+          assets.save(account, revision, raw, interrupted ? 'interrupted' : 'settlement')
           revision++
         }
         if (change) {
           const runs = profile.runs
+          const worn = preserveLoadout && wornStamp(profile)
+          const character = profile.characterId
           change(profile, revision)
+          // Throw inside the same transaction as the order, debit and ledger writes.
+          if (preserveLoadout && (worn !== wornStamp(profile) || character !== profile.characterId))
+            throw Object.assign(Error('匹配中无法更改出战配装'), { status: 409 })
           if (profile.pending || profile.runs !== runs) throw Error('档案更新冲突')
           const next = JSON.stringify(profile)
           if (next !== raw) {
             loadProfile(profile)
-            if (update.run(next, account, revision).changes !== 1) throw Error('账号档案已变化')
+            assets.save(account, revision, next, reason)
             raw = next
             revision++
           }
@@ -133,6 +159,13 @@ export function openProfiles(path, { trading = false, now = Date.now } = {}) {
     }
   }
   const acquire = (account) => checkout(account, null, { retain: true }).profile
+  function release(account) {
+    const record = leases.get(account)
+    if (!record || record.runId) return false
+    leases.delete(account)
+    record.lock.close()
+    return true
+  }
 
   function commitAll(entries) {
     const seen = new Set(),
@@ -155,8 +188,13 @@ export function openProfiles(path, { trading = false, now = Date.now } = {}) {
     }
     if (!changes.length) return true
     transaction(db, () => {
-      for (const { account, record, raw } of changes) {
-        if (update.run(raw, account, record.revision).changes !== 1) throw Error('账号档案已变化')
+      for (const { account, record, raw, final, runId } of changes) {
+        assets.save(
+          account,
+          record.revision,
+          raw,
+          final ? 'result' : runId ? (record.runId ? 'checkpoint' : 'deploy') : 'inventory',
+        )
       }
     })
     for (const { account, record, raw, runId, final } of changes) {
@@ -174,34 +212,38 @@ export function openProfiles(path, { trading = false, now = Date.now } = {}) {
 
   // Read-only lobby polls avoid acquiring a deployment lease. A missing
   // record, an interrupted run or an edit requires the same lock as a raid.
-  function visit(account, change, { notify = false } = {}) {
+  function visit(account, change, { notify = false, reason, preserveLoadout } = {}) {
     if (closed) throw Error('档案库已关闭')
     if (!change) {
-      const row = get.get(account)
+      const row = assets.read(account)
       if (row) {
         const profile = JSON.parse(row.data)
-        if (!profile.pending && profile.copyVersion === 1 && validGear(profile.gear) && !market?.due(account))
+        if (row.format === assetVersion && !profile.pending && !market?.due(account))
           return { profile, revision: row.revision }
       }
     }
-    return checkout(account, change, { notify })
+    return checkout(account, change, { notify, reason, preserveLoadout })
   }
 
   // Looking at a squadmate must not claim their income, settle their
   // interrupted run or acquire their lease. The member fills any missing
   // preview on the next heartbeat.
   function preview(account) {
-    const row = get.get(account)
+    const row = assets.read(account)
     if (!row) return null
-    const { gear, characterId } = JSON.parse(row.data)
-    return { gear, characterId }
+    const q = JSON.parse(row.data)
+    return { gear: q.gear, characterId: q.characterId, ...visibleSkins(q) }
   }
 
-  function trade(account, data) {
+  function trade(account, data, { preserveLoadout } = {}) {
     let receipt
-    const record = checkout(account, (profile, revision) => {
-      receipt = market.execute(account, profile, revision, data)
-    })
+    const record = checkout(
+      account,
+      (profile, revision) => {
+        receipt = market.execute(account, profile, revision, data)
+      },
+      { reason: 'trade', preserveLoadout },
+    )
     return { ...record, receipt }
   }
   function quotes(account, query) {
@@ -213,11 +255,15 @@ export function openProfiles(path, { trading = false, now = Date.now } = {}) {
       return market.snapshot(account, data)
     })
   }
-  function procure(account, kind, data, apply) {
+  function procure(account, kind, data, apply, { preserveLoadout } = {}) {
     let receipt
-    const record = checkout(account, (profile, revision) => {
-      receipt = market.procure(account, profile, kind, data, (staged) => apply(staged, revision))
-    })
+    const record = checkout(
+      account,
+      (profile, revision) => {
+        receipt = market.procure(account, profile, kind, data, (staged) => apply(staged, revision))
+      },
+      { reason: kind, preserveLoadout },
+    )
     return receipt ? { ...record, receipt } : record
   }
 
@@ -241,6 +287,7 @@ export function openProfiles(path, { trading = false, now = Date.now } = {}) {
   }
   return Object.freeze({
     acquire,
+    release,
     // Training uses a detached profile without retaining a write lease.
     practiceCopy: (account) => checkout(account, null).profile,
     commit,
@@ -249,6 +296,9 @@ export function openProfiles(path, { trading = false, now = Date.now } = {}) {
     preview,
     close,
     ...(market && {
+      social,
+      restore,
+      contact: (...args) => transaction(db, () => social.update(...args)),
       trade,
       quotes,
       procure,

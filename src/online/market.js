@@ -1,3 +1,4 @@
+import { stockLocked } from './queue.js'
 import { canDeposit, maxSupply, prices } from '../cargo.js'
 import { preferPlayer, supplyQuote } from '../application/procurement.js'
 import { newRequestId } from './api.js'
@@ -116,7 +117,7 @@ export function acceptMarket(m, data, changed) {
 export function marketTicket(model, kind, order) {
   const m = model.market
   const { profile: q, revision } = model.data
-  if (model.locked || !m.snapshot) return null
+  if (stockLocked(model) || !m.snapshot) return null
   if (kind === 'buy' && m.tab === 'buy') {
     const { system, quote } = purchaseOptions(m)
     if (system) {

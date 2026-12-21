@@ -22,6 +22,7 @@ import { area, inside, perimeter, sites, channelAt, trails, elevation } from '..
 import { portals } from '../src/verge.js'
 import { dispatch, escortLoops, freight } from '../src/dispatch.js'
 import { inlet, landing, waterIntervals, ferryAt, berthTime, approachSeconds } from '../src/coast.js'
+import { RAID_SECONDS } from '../src/simulation/timing.js'
 import { distance, nearRect, move, clearLine, floorAt } from '../src/rules.js'
 import { indexTerrain, transit } from '../src/transit.js'
 import {
@@ -381,13 +382,14 @@ test('Every freight yard has an accessible centre and both additional patrols ar
   }
 })
 test('Shift, ferry and light-travel extraction rules are enforced at the gate', () => {
-  const p = { bag: [], secured: [], clock: 1200, dispatch: dispatch(991), y: 0 }
+  const p = { bag: [], secured: [], clock: RAID_SECONDS, dispatch: dispatch(991), y: 0 }
+  assert.equal(RAID_SECONDS - berthTime, 4 * 60)
   const gate = (id) => outlets.find((e) => e.id === id)
   const permitted = (id) => canExit(gate(id), { ...p, x: gate(id).x, z: gate(id).z }, -1)
   assert.notEqual(permitted('F'), permitted('G'))
   assert.ok(permitted(p.dispatch.road))
   assert.ok(!permitted('J'))
-  p.clock = 960
+  p.clock = berthTime
   assert.ok(permitted('J'))
   p.bag = ['power', 'power']
   assert.ok(permitted('H'))

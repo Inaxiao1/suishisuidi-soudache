@@ -9,11 +9,13 @@ import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 import assert from 'node:assert/strict'
 import { gameName } from '../src/branding.js'
+import { gearOffer } from '../src/application/procurement.js'
 import { seedFitting } from './fitting-fixture.mjs'
 const dir = await mkdtemp(join(tmpdir(), 'spillway-unified-'))
 const shots = resolve('output/online-test/unified')
 await mkdir(shots, { recursive: true })
 const host = await openWeb({
+  fixtureAccounts: true,
   host: '127.0.0.1',
   port: 0,
   dataDir: dir,
@@ -191,6 +193,12 @@ async function checkWarehouse(user) {
   const cell = (n) => el('.sw-grid [data-from=stash][data-index="' + n + '"]')
   const uid = (v) => '#' + v.slice(-6).toUpperCase()
   const serial = async (v) => assert.ok((await el('.sw-mod-tally').innerText()).includes(uid(v)))
+  const leaveSavedWorkshop = async (v) => {
+    await el('#ops:not([aria-busy=true]) .ws-overview .sw-mod-tally').waitFor()
+    await serial(v)
+    assert.equal(await page.locator('[data-lobby=editReset]').count(), 0)
+    await click('editBack')
+  }
   const target = (v) => el('.bc-list [data-target="' + v + '"]').click()
   await page.reload()
   await ready()
@@ -375,6 +383,7 @@ async function checkWarehouse(user) {
   await click('workshop')
   await click('editClear')
   const saved = await commit('kit', () => click('editSave'))
+  await leaveSavedWorkshop(q.gearUids.weapon)
   await at('stash')
   assert.equal(saved.profile.gearUids.weapon, q.gearUids.weapon)
   assert.equal(saved.profile.gear.mag, 0)
@@ -412,6 +421,7 @@ async function checkWarehouse(user) {
   await serial(none.profile.layout.stash[stored].uid)
   await click('editClear')
   await commit('workshop', () => click('editSave'))
+  await leaveSavedWorkshop(none.profile.layout.stash[stored].uid)
   await el('.ft-catalog-tools').waitFor()
   assert.equal(await row.getAttribute('aria-pressed'), 'true')
   await esc()
@@ -419,8 +429,59 @@ async function checkWarehouse(user) {
   await click('tasks')
   await click('back')
   await at('home')
-  assert.deepEqual(errors, [])
   console.log('workshop selection, equipped save, sales and persistence ok')
+
+  // A catalogue model must never be purchased as a side effect. Check that
+  // its new loose sight has a stable identity when fitted to a different gun.
+  const before = (await state()).profile
+  assert.equal(before.stash.includes('modweapon5'), false)
+  const { cost } = gearOffer(before, 'modoptic1')
+  await click('bench')
+  await target('modweapon5')
+  await el('[data-bc=edit][data-part=optic]').click()
+  await el('[data-uid="buy:modoptic1"]').click()
+  const { profile: loose } = await commit('workshop', () => click('editCommit'))
+  assert.deepEqual(loose.stash, [...before.stash, 'modoptic1'])
+  assert.deepEqual(loose.gearUids, before.gearUids)
+  assert.equal(loose.credits, before.credits - cost)
+  const sight = loose.layout.stash.at(-1).uid
+  assert.ok(sight)
+  await el(`.ws-shelf [data-uid="${sight}"][aria-pressed=true]`).waitFor()
+  assert.equal(await page.locator('[role=dialog]:visible').count(), 0)
+  await shot('loose-received')
+  await esc()
+  await el('.ws-overview').waitFor()
+  await esc()
+  await el('.bc-list [data-target=modweapon5][aria-pressed=true]').waitFor()
+  await esc()
+  await at('home')
+  await click('stash')
+  const { profile: secondGun } = await commit('inventory', () => cell(stored).dragTo(wear('secondary')))
+  await wear('secondary').click()
+  await click('workshop')
+  await el('[data-part=guard]').click()
+  await el('[data-uid="buy:modguard1"]').click()
+  await click('editInstall')
+  await el('[data-part=optic]').click()
+  await el(`[data-uid="${sight}"]`).click()
+  const { profile: fitted } = await commit('kit', () => click('editCommit'))
+  assert.equal(fitted.credits, secondGun.credits)
+  assert.equal(fitted.gearUids['secondary.optic'], sight)
+  assert.equal(fitted.gearUids.secondary, secondGun.gearUids.secondary)
+  assert.equal(fitted.gearUids['secondary.guard'], undefined)
+  assert.equal(fitted.layout.stash.some((pos) => pos.uid === sight), false)
+  await el('.ws-shelf [data-item-id=modoptic1][aria-pressed=true]').waitFor()
+  await esc()
+  await el('.ws-overview [data-part=guard].altered').waitFor()
+  await el('.ws-overview [data-part=optic].filled:not(.altered)').waitFor()
+  await click('editReset')
+  await leaveSavedWorkshop(secondGun.gearUids.secondary)
+  await el('.wh-drawer').waitFor()
+  await page.reload()
+  await ready()
+  assert.deepEqual((await state()).profile, fitted)
+  assert.deepEqual(errors, [])
+  console.log('未持有枪型单买入库、指定实物免费装副武器、预装隔离与刷新持久化通过')
 }
 
 const selectFacility = (key) => el(`[data-lobby=facility][data-key="${key}"]`).click()

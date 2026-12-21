@@ -1,8 +1,10 @@
+import { copySkin } from '../content/weaponSkins.js'
+import { lookOf } from '../livery.js'
 import { gearOffer, supplyName } from '../application/procurement.js'
 import { place } from '../fitting/data.js'
 import { socket, gearOf, gearId, parts, accessorySlots, compatible } from '../kitCatalog.js'
-import { mass, worth } from '../cargo.js'
-import { outfit, previewKit, selectCopy } from '../kit.js'
+import { canDeposit, mass, worth } from '../cargo.js'
+import { outfit, previewKit, selectCopy, selectedCopies, resolveCopies } from '../kit.js'
 import { previewStored } from '../workshop.js'
 
 // Root entry always reads the confirmed profile. Draft and catalogue entry
@@ -33,6 +35,7 @@ function bundle(q, plan, gun = 'weapon') {
   const id = gearId(gun, plan.gear[gun])
   return {
     attached,
+    uid: staged.next.gearUids[gun],
     report: staged.report,
     id,
     value: worth([id], [{ attached }]),
@@ -65,6 +68,7 @@ export function readEditor(model) {
   }
   return {
     id,
+    uid: editor.preview ? undefined : pending.uid,
     before,
     after,
     weight,
@@ -80,6 +84,18 @@ export function readEditor(model) {
     buys,
     mail: report.mail,
   }
+}
+export function skinTarget(model) {
+  const { editor, report, data: { profile: q } } = model
+  const uid = editor.parent ?? report.uid
+  if (!uid || editor.preview) return
+  return Object.values(q.gearUids).includes(uid) || q.layout.stash.some(at => at.uid === uid && !at.locked) ? uid : undefined
+}
+export function editorLook(model) {
+  const q = model.data.profile
+  const weapon = model.report.id
+  const id = copySkin(q, weapon, skinTarget(model))
+  return { ...lookOf(q), wornSkins: id ? { [weapon]: id } : {} }
 }
 export function editorGear(model, report) {
   const gear = gearOf(null)
@@ -101,11 +117,8 @@ export function setChoice(model, token) {
     editor.changes = changes
   } else {
     if (token === 'original') {
-      const original = editor.basePlan ?? model.draft
-      plan.gear[key] = original.gear[key]
-      plan.pick ??= {}
-      if (Number.isInteger(original.pick?.[key])) plan.pick[key] = original.pick[key]
-      else delete plan.pick[key]
+      const original = slotTarget(q, editor).item
+      selectCopy(q, plan, key, parts[original?.id]?.t ?? 0)
     } else {
       const market = token.startsWith('buy:')
       const index = token && !market ? q.layout.stash.findIndex((at) => at.uid === token) : undefined
@@ -127,7 +140,7 @@ export function startSlot(editor, slot) {
     editor.slot = slot
   }
   editor.panel = ''
-  editor.original = editor.paying = false
+  editor.original = false
   editor.filter = 'all'
   editor.filtersOpen = false
   editor.candidate = undefined
@@ -139,7 +152,7 @@ export function finishSlot(editor, keep) {
   }
   editor.slot = null
   editor.panel = ''
-  editor.original = editor.paying = editor.filtersOpen = false
+  editor.original = editor.filtersOpen = false
   delete editor.restore
   delete editor.candidate
 }
@@ -157,15 +170,32 @@ export function clearAssembly(model) {
   }
 }
 
+// A catalogue model is never authority to modify a gun, even if the player
+// also owns an identical one. Drafts may explicitly point to a stored copy.
+function slotTarget(q, { parent, gun, plan, preview, slot }) {
+  if (preview) return {}
+  const i = parent ? q.layout.stash.findIndex((at) => at.uid === parent) : plan.pick?.[gun]
+  if (Number.isInteger(i)) {
+    const at = q.layout.stash[i]
+    if (!at || at.locked || (!parent && q.stash[i] !== gearId(gun, plan.gear[gun]))) return {}
+    return { parent: at.uid, item: at.attached?.[slot] }
+  }
+  if (!q.gear[gun] || q.gear[gun] !== plan.gear[gun]) return {}
+  const key = socket(gun, slot)
+  const item = q.gear[key] ? { id: gearId(slot, q.gear[key]), uid: q.gearUids[key] } : undefined
+  return { gun, item }
+}
+
 export function slotOffers(model) {
   const design = parts[model.report.id].t
   const {
     editor: { parent, slot },
     data: { profile: q },
-    report: { before, after },
+    report: { after },
   } = model
-  const original = before[slot],
-    selected = after[slot]
+  const target = slotTarget(q, model.editor)
+  const original = target.item
+  const selected = after[slot]
   const copies = q.stash.flatMap((id, i) => {
     const p = parts[id]
     if (p?.k !== slot || !compatible(design, slot, p.t)) return []
@@ -184,7 +214,7 @@ export function slotOffers(model) {
     .filter((p) => p.k === slot && compatible(design, slot, p.t) && original?.id !== p.id && !own.has(p.id))
     .map(({ id }) => {
       const offer = gearOffer(q, id)
-      return { id, token: 'buy:' + id, cost: offer?.cost, disabled: !offer, source: supplyName(q, offer) }
+      return { id, token: 'buy:' + id, cost: offer?.cost, offer, disabled: !offer, source: supplyName(q, offer) }
     })
   const current = original ? [{ ...original, token: parent ? original.uid : 'original', source: '原件' }] : []
   const empty = { token: '', source: '留空' }
@@ -193,7 +223,68 @@ export function slotOffers(model) {
     rows.find((r) => r.token === model.editor.candidate) ??
     rows.find((r) => r.id === selected?.id && (!r.uid || selected?.uid === r.uid)) ??
     empty
-  return { current, copies, sale, empty, active }
+  const { filter } = model.editor
+  const hidden = (filter === 'owned' && !copies.includes(active)) ||
+    (filter === 'sale' && !sale.includes(active)) ||
+    (['low', 'high'].includes(filter) && active === empty)
+  const loose = !target.gun && !target.parent
+  const installed = active === current[0]
+  const stored = loose && !!active.uid && !active.disabled
+  let reason = ''
+  if (hidden) reason = '请在列表中选择'
+  else if (active.disabled) reason = active.uid ? '已锁定' : '已售罄'
+  else if (installed) reason = '已安装'
+  else if (!active.id && !original) reason = '已留空'
+  else if (stored) reason = '已入库'
+  else if (active.cost > q.credits) reason = '余额不足'
+  else if (loose && active.cost && !canDeposit(q, active.id)) reason = '仓库空间不足'
+  const label = active.cost ? (loose ? '购买入库' : '购买安装') : active.id ? '安装' : '卸下'
+  const previewLabel = installed ? '保留原件' : active.id ? '预安装' : '预卸下'
+  const owned = !hidden && (stored || installed)
+  return { current, copies, sale, empty, active, target, loose, reason, label, previewLabel, owned, hidden }
+}
+
+// Re-anchor the open slot to the committed copy before the lobby paints.
+// Keep other staged slots, resolving their indices by UID after a withdrawal.
+export function resumeWorkshop(editor, previous, q, fields) {
+  const { slot, gun, parent } = editor
+  if (parent) {
+    if (slot) delete editor.changes[slot]
+    else editor.changes = {}
+    if (!previewStored(q, parent, editor.changes)) return false
+  } else if (!slot) {
+    editor.basePlan = outfit(q)
+    editor.plan = structuredClone(editor.basePlan)
+  } else {
+    const key = socket(gun, slot)
+    const installed = fields.parent
+      ? parts[q.layout.stash.find((at) => at.uid === fields.parent)?.attached?.[slot]?.id]?.t ?? 0
+      : q.gear[key] ?? 0
+    const remap = (source) => {
+      const plan = structuredClone(source)
+      const copies = selectedCopies(previous, plan)
+      if (!fields.loose) {
+        delete copies[key]
+        plan.gear[key] = installed
+      }
+      return resolveCopies(q, plan, copies) ? plan : null
+    }
+    editor.basePlan = remap(editor.basePlan)
+    editor.plan = remap(editor.plan)
+    if (!editor.basePlan || !editor.plan) return false
+    if (fields.loose) {
+      const existing = new Set(previous.layout.stash.map((at) => at.uid))
+      const i = q.stash.findIndex((id, j) => id === fields.loose && !existing.has(q.layout.stash[j].uid))
+      if (i < 0) return false
+      // This copy is already paid for. Only independent unsaved changes
+      // should prompt before switching to a different gun.
+      selectCopy(q, editor.basePlan, key, parts[fields.loose].t, i)
+      selectCopy(q, editor.plan, key, parts[fields.loose].t, i)
+    }
+  }
+  finishSlot(editor, true)
+  if (slot) startSlot(editor, slot)
+  return true
 }
 
 export function firstOffer(model) {

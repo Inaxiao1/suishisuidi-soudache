@@ -68,6 +68,13 @@
   opacity: 0.42;
   cursor: default;
 }
+#ops[data-sw='workshop'] .ws-select .ws-go[data-owned] {
+  opacity: 1;
+  color: #b5ded3;
+  border-color: #7fd5bc55;
+  box-shadow: none;
+  background: #102722b8;
+}
 #ops[data-sw='workshop'] .ws-icon {
   width: 1.28em;
   height: 1.28em;
@@ -130,8 +137,8 @@
 }
 #ops .sw-ports button[aria-pressed='true'],
 #ops .sw-ports button:hover {
-  border: 2px solid var(--ui-accent);
-  background-color: var(--ui-hud);
+  border: 2px solid #e3e2d8;
+  background-color: #1c2025;
   color: white;
 }
 #ops .sw-ports button:hover {
@@ -146,7 +153,7 @@
   height: 100%;
   min-width: 0;
   min-height: 0;
-  filter: brightness(1.23) drop-shadow(0 3px 3px #0007);
+  filter: drop-shadow(0 3px 3px #0009);
 }
 #ops .sw-ports .kt-art svg,
 #ops .sw-choices .kt-art svg {
@@ -378,7 +385,7 @@
 #ops .ws-select {
   flex-direction: row;
 }
-.ws-select p {
+.ws-actions > p {
   position: absolute;
   right: 0.3em;
   bottom: calc(100% + 2vh);
@@ -465,10 +472,14 @@
   padding: 0;
   color: #d7dede;
 }
-#ops .sw-choices button:is([aria-pressed='true'], :hover:not(:disabled)) {
-  border: 1px solid var(--ui-selected-edge);
-  background: var(--ui-selected);
-  box-shadow: inset 0 0 0 1px #fff8;
+#ops .sw-choices button:hover:not(:disabled) {
+  background: #252b30ab;
+  border-color: #c3caca63;
+}
+#ops .sw-choices button[aria-pressed='true'] {
+  border-color: #dfdfd5;
+  background: #252b2fce;
+  box-shadow: inset 0 0 0 1px #dfdfd5;
 }
 #ops .sw-choices button .kt-art {
   position: absolute;
@@ -533,10 +544,15 @@
   background: var(--tone);
   transform: rotate(45deg);
   margin-inline: 0.24em;
-  box-shadow: 0 0 0.55em color-mix(in srgb, var(--tone) 62%, transparent);
 }
-.ws-details p,
-.ws-bill p {
+.ws-details h2 i[data-grade="3"] {
+  background: linear-gradient(transparent 44%,#21272d 44% 56%,transparent 56%),
+              linear-gradient(90deg,transparent 44%,#21272d 44% 56%,transparent 56%),var(--tone);
+}
+.ws-details h2 i:is([data-grade="4"], [data-grade="5"]) {
+  box-shadow: inset 0 0 0 2px var(--tone),inset 0 0 0 4px #21272d;
+}
+.ws-details p {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -646,7 +662,7 @@
   color: var(--mint);
   background: var(--ui-selected);
 }
-.ws-drawer:not(.ws-bill) > div:last-child {
+.ws-drawer > div:last-child {
   position: sticky;
   bottom: -0.8em;
   background: #0b151d;
@@ -665,7 +681,7 @@
   #ops .ws-overview:is([data-panel='tune'], [data-panel='paint'], [data-panel='stats']) .sw-ports {
     visibility: hidden;
   }
-  #ops .ws-overview .ws-drawer:not(.ws-bill) {
+  #ops .ws-overview .ws-drawer {
     bottom: 6%;
     max-height: 78%;
   }
@@ -673,37 +689,10 @@
     max-width: 28.2%;
   }
 }
-.ws-bill {
-  bottom: auto;
-  max-height: 78%;
-  width: 37vw;
-}
-.ws-bill section {
-  overflow: auto;
-}
-.ws-bill p b {
-  margin-left: auto;
-}
-#ops .ws-bill {
-  z-index: 8;
-}
-#ops .sw-main[data-panel='bill'] > :not(.ws-drawer, .ws-top) {
-  pointer-events: none;
-}
-#ops .sw-main[data-panel='bill'] .sw-ports button {
-  pointer-events: none;
-}
-
 #ops .ws-choosing .ws-ambient {
   background:
     linear-gradient(90deg, #05080b 0%, #05090c 31%, #05090cf7 40%, transparent 54%),
     linear-gradient(0deg, #060b10a1, transparent 19%, transparent 80%, #00000036);
-}
-#ops .sw-main[data-panel='bill'] .ws-bill {
-  box-shadow: 0 0 0 110vmax #0006;
-}
-#ops .sw-main[data-panel='bill'] .sw-ports {
-  visibility: hidden;
 }
 #ops .ws-overview:not([data-panel='']) .sw-ports {
   opacity: 0.12;
@@ -764,9 +753,6 @@
     width: 23vw;
     padding: 0.8em;
   }
-  .ws-bill {
-    width: 42vw;
-  }
   #ops .ws-actions button {
     width: 18.5vw;
     font-size: 0.98em;
@@ -781,7 +767,7 @@
   .ws-drawer input {
     min-width: 0;
   }
-  .ws-drawer:not(.ws-bill) {
+  .ws-drawer {
     width: 39vw;
   }
 }
@@ -982,7 +968,7 @@
   .ws-filters {
     top: 4.4vh;
   }
-  .ws-select p {
+  .ws-actions > p {
     left: 0;
     right: auto;
     bottom: calc(100% + 0.44vh);
@@ -997,11 +983,6 @@
     bottom: 6%;
     width: 92vw;
     max-height: none;
-  }
-  #ops .ws-bill {
-    top: 30%;
-    bottom: auto;
-    max-height: 65%;
   }
   #ops .ws-overview:not([data-panel='']) .sw-ports {
     display: none;
@@ -1117,3 +1098,99 @@
 }
 #ops .ws-name .ws-switch:hover { color: var(--mint); }
 #ops .ws-name .sw-mod-tally { display: block; color: #aabaBE; }
+/* Personalisation shares the bench camera, orbit controls and left navigation. */
+#ops .ws-overview[data-panel='paint'] :is(.ws-name,.ws-index,.sw-ports,.sw-leader) { display: none }
+#ops[data-sw='workshop'] .ws-overview[data-panel='paint'] .sw-inspect-view {
+  left: 31%; width: 64%; top: 22%; height: 49%;
+}
+#ops .ws-overview[data-panel='paint'] .ws-tools {
+  inset: 9.6% var(--side) auto auto;
+  max-width: none;
+}
+#ops .ws-overview[data-panel='paint'] .ws-trial { left: 13.5vw; width: 17.1vw }
+.ws-skins, #ops .ws-overview .ws-dye-editor {
+  position: absolute;
+  z-index: 3;
+  left: 13.5vw;
+  top: 9.6%;
+  width: 17.1vw;
+  bottom: 14%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 1.4vh;
+}
+.ws-skin-tabs { display: flex; flex: none; border: var(--hair); background: #101a22de }
+#ops .ws-skin-tabs button {
+  flex: 1; height: max(28px, 5.7vh); color: #a8b5bf;
+  font-size: .91em; background: transparent; border: 0;
+}
+#ops .ws-skin-tabs button[aria-pressed=true] {
+  background: var(--ui-selected); box-shadow: inset 0 -2px var(--ui-accent); color: white;
+}
+.ws-skin-list {
+  display: flex; gap: 1.1vh; flex-direction: column;
+  overflow: auto;
+  padding-right: .6vw;
+  scrollbar-color: #708899 #14202b;
+  scrollbar-width: thin;
+}
+#ops .ws-skin-card {
+  position: relative; flex: none; display: block; aspect-ratio: 2.12; width: 100%;
+  color: #e8edf1; text-align: left; overflow: hidden;
+  border: 1px solid #8393a351;
+  background: linear-gradient(120deg,#222e37ce,#10161bed);
+}
+#ops .ws-skin-card.special {
+  background: linear-gradient(120deg,#78563055,transparent 55%),linear-gradient(#182433,#0d1723);
+}
+#ops .ws-skin-card.locked {
+  background: repeating-linear-gradient(125deg,#0e14197d 0 5px,#101821ad 5px 11px), #151c24;
+}
+#ops .ws-skin-card:hover { border-color: var(--ui-accent) }
+#ops .ws-skin-card[aria-pressed=true] { border-color: #eaf8ff; box-shadow: inset 0 0 0 1px #daeafa }
+.ws-skin-card canvas { transform: rotate(180deg); position: absolute; width: 96%; height: 69%; object-fit: contain; top: 17%; left: 2%; pointer-events: none }
+.ws-skin-card.locked canvas { opacity: .58 }
+.ws-skin-card :is(b, small, span, i) { position: absolute; line-height: 1.2; z-index: 1; font-size: .88em }
+.ws-skin-card b { left: 4%; top: 6%; font-weight: 500; max-width: 82%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.ws-skin-card span { bottom: 6%; left: 4%; color: #dfb87d; font-size: .75em }
+.ws-skin-card small { bottom: 6%; right: 4%; color: #c3d1df; font-size: .75em }
+.ws-skin-card i { right: 4%; top: 8%; width: .74em; height: .74em; border-radius: 100%; background: var(--ui-accent); box-shadow: 0 0 0 .22em #439be74d }
+.ws-skin-card.locked i { background: #98a5b2; border-radius: .08em; height: .62em; top: 11%; box-shadow: none }
+.ws-skin-card.locked i::before { content: ''; position: absolute; left: 8%; top: -72%; width: 84%; height: 90%; border-radius: 50% 50% 0 0; border: .12em solid #98a5b2; box-sizing: border-box }
+.ws-wear { position: absolute; bottom: 5%; right: var(--side); color: #9facb9; text-align: right; z-index: 3 }
+.ws-wear small { display: block; font-size: .87em; padding-bottom: 1.2vh }
+.ws-wear > div { display: flex; justify-content: end; gap: .9vw }
+#ops .ws-wear button {
+  width: 17.4vw; height: max(32px, 7.9vh); border: 1px solid #7e94a8; background: #172735ed;
+  color: white; font-size: 1.05em; font-weight: 600;
+}
+#ops .ws-wear button:not(:disabled):first-child { background: var(--ui-accent); color: #061422 }
+#ops .ws-wear button:hover:not(:disabled) { filter: brightness(1.2) }
+#ops .ws-wear button:disabled { opacity: .52; background: #101821; cursor: default }
+#ops .ws-overview .ws-dye-editor { padding: .5vw; background: #0b141cd9; font-size: .92em; }
+#ops .ws-dye-editor .ws-swatches { display: grid; grid-template-columns: repeat(2, 1fr) }
+@media (max-width: 1050px) and (min-aspect-ratio: 1001/1000) {
+  #ops .ws-overview[data-panel='paint'] :is(.ws-skins,.ws-dye-editor,.ws-trial) { left: 11.4vw; width: 22vw }
+  #ops[data-sw='workshop'] .ws-overview[data-panel='paint'] .sw-inspect-view { left: 34%; width: 62% }
+  #ops .ws-wear button { width: 20vw }
+  .ws-skin-card :is(b,span,small) { font-size: .78em }
+}
+@media (max-aspect-ratio: 1/1) {
+  #ops[data-sw='workshop'] .ws-overview[data-panel='paint'] .sw-inspect-view { left: 4%; width: 92%; top: 20%; height: 24% }
+  #ops .ws-overview[data-panel='paint'] .ws-tools { inset: 6.8% var(--side) auto auto; }
+  #ops .ws-overview[data-panel='paint'] :is(.ws-skins,.ws-dye-editor) { inset: 45% var(--side) 17%; width: auto }
+  .ws-skin-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: max-content;
+    align-content: start;
+    gap: 2vw;
+  }
+  #ops .ws-skin-card { max-height: 13vh }
+  #ops .ws-overview[data-panel='paint'] .ws-trial { left: var(--side); width: 28vw; height: 6vh; bottom: 3% }
+  .ws-wear { bottom: 3% }
+  .ws-wear small { max-width: 90vw }
+  #ops .ws-wear button { width: 29vw; height: 6vh; font-size: .9em }
+  #ops .ws-dye-editor .ws-swatches { display: flex }
+}

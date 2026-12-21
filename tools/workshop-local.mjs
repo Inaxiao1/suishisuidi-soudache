@@ -11,6 +11,7 @@ const fittingFile = join(dataDir, '配装还原测试通行码.txt')
 const fresh = !existsSync(dataDir)
 mkdirSync(dataDir, { mode: 0o700, recursive: true })
 const host = await openWeb({
+  fixtureAccounts: true,
   host: '127.0.0.1',
   port: 5217,
   dataDir,

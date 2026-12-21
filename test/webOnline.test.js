@@ -27,7 +27,7 @@ async function until(check) {
 
 // Exercise exactly the HTTP and WebSocket interfaces that a browser uses.
 // No user profiles, installed game assets or external servers are involved.
-async function service(t, { staticFiles = false, publicOrigin } = {}) {
+async function service(t, { staticFiles = false, publicOrigin, host } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'spillway-web-'))
   const dataDir = join(dir, 'private')
   const registrationKey = randomUUID()
@@ -53,7 +53,7 @@ async function service(t, { staticFiles = false, publicOrigin } = {}) {
     writeFileSync(join(publicDir, 'assets', 'notes.json'), 'not a public asset')
   }
   async function start() {
-    web = await openWeb({ dataDir, publicDir, registrationKey, publicOrigin })
+    web = await openWeb({ dataDir, publicDir, registrationKey, publicOrigin, host })
   }
   await start()
   async function call(session, op, body = {}, status = 200, extraHeaders = {}) {
@@ -103,7 +103,7 @@ async function service(t, { staticFiles = false, publicOrigin } = {}) {
     assert.notEqual(first.seat, second.seat)
     return { first, second, matchId, code }
   }
-  function play(session, { matchId, ticket }, origin = web.origin) {
+  function play(session, { matchId, ticket }, origin = web.origin, options = {}) {
     const headers = { Origin: origin }
     if (session) headers.Cookie = session.cookie
     class Socket extends WebSocket {
@@ -111,7 +111,7 @@ async function service(t, { staticFiles = false, publicOrigin } = {}) {
         super(url, { headers, handshakeTimeout: 3000 })
       }
     }
-    return connectRoom(web.origin.replace(/^http/, 'ws') + '/play/' + matchId, ticket, { Socket })
+    return connectRoom(web.origin.replace(/^http/, 'ws') + '/play/' + matchId, ticket, { Socket, ...options })
   }
   return {
     call,
@@ -129,6 +129,16 @@ async function service(t, { staticFiles = false, publicOrigin } = {}) {
     },
   }
 }
+
+test('本机试玩可使用独立主机名，仍拒绝另一入口的地址和来源', async (t) => {
+  const local = await service(t, { host: 'localhost' })
+  const other = 'http://127.0.0.1:' + local.port
+  assert.equal((await local.get('/health')).status, 200)
+  assert.equal((await fetch(other + '/health')).status, 403)
+  const account = await local.register('试玩干员')
+  await local.call(account, 'state', {}, 403, { Origin: other })
+  assert.equal((await local.call(account, 'state')).user.id, account.user.id)
+})
 
 test('双人从注册到同服行动与逐人结算，回到原房后换会话及重启服务仍保留仓库', async (t) => {
   const { register, call, begin, play, restart } = await service(t)
@@ -214,10 +224,13 @@ test('对局入口共同验证来源、登录会话、房间归属和个人票�
   await assert.rejects(play(a, second), /handshake failed 1008/)
   assert.equal((await call(a, 'state')).room.connected, 0)
   const p = await play(a, first)
+  t.after(() => p.close())
   assert.equal(p.read().actor, first.seat)
   await call(b, 'leave', { matchId })
-  assert.equal((await call(a, 'state')).profile.runs, 0)
-  await assert.rejects(play(a, first), /connection failed/)
+  assert.equal((await call(b, 'state')).profile.runs, 0)
+  await assert.rejects(play(b, second), /connection failed/)
+  await until(() => p.read().tick > 0)
+  assert.equal((await call(a, 'state')).room.phase, 'playing')
 })
 
 test('来源、账号切换、注册邀请码、请求类型与体积受限，错误操作不修改档案', async (t) => {
@@ -338,24 +351,50 @@ test('模拟 TLS 终止代理转发，本机后端只接受配置的 HTTPS 来�
   assert.match(res.headers['set-cookie'][0], /; Secure\b/)
 })
 
-test('房间变更后旧页面不能误开单人局，载入页的登录身份可以取消候场', async (t) => {
+test('房间变更后旧页面不能误开单人局，候场退出仅移除本人并让已就绪队友立刻开局', async (t) => {
   const { register, call, begin, play } = await service(t)
   const a = await register('岸桥')
   const b = await register('林地')
-  const { first, matchId } = await begin(a, b)
-  const p = await play(a, first)
+  const { first, second, matchId, code } = await begin(a, b)
+  const closed = Promise.withResolvers()
+  const p = await play(a, first, undefined, { onClose: closed.resolve })
   assert.equal(p.read().tick, 0)
   assert.equal(first.user.id, a.user.id)
   await call(a, 'leave', { matchId })
-  const lobby = (await call(b, 'state')).room
-  assert.equal(lobby.host, b.user.id)
-  assert.equal(lobby.phase, 'lobby')
+  assert.equal(await closed.promise, 1001)
+  const waiting = (await call(b, 'state')).room
+  assert.equal(waiting.host, b.user.id)
+  assert.equal(waiting.phase, 'loading')
+  assert.equal(waiting.matchPlayers, 1)
   assert.equal((await call(a, 'state')).profile.runs, 0)
+  await call(a, 'seat', { matchId }, 403)
+  const q = await play(b, second)
+  t.after(() => q.close())
+  await until(() => q.read().tick > 0)
+  assert.equal((await call(b, 'state')).room.phase, 'playing')
+  assert.equal(q.read().players.length, 0)
+  q.send('abandon')
+  await until(() => q.read().finished)
+  const lobby = (await call(b, 'state')).room
+  assert.equal(lobby.phase, 'lobby')
+  assert.equal(lobby.code, code)
   const team = (await call(a, 'join', { code: lobby.code })).room
   await call(b, 'ready', { stamp: team.stamp, ready: true, revision: (await call(b, 'state')).revision })
   await call(a, 'leave', { stamp: team.stamp })
   for (const op of ['start', 'ready', 'leave']) await call(b, op, { stamp: team.stamp, ready: true }, 409)
   assert.equal((await call(b, 'state')).room.phase, 'lobby')
+
+  // Connected player waiting on tick 0 starts immediately when the absent player leaves.
+  const c = await register('北岸')
+  const d = await register('南湾')
+  const secondMatch = await begin(c, d)
+  const pc = await play(c, secondMatch.first)
+  t.after(() => pc.close())
+  assert.equal(pc.read().tick, 0)
+  await call(d, 'leave', { matchId: secondMatch.matchId })
+  await until(() => pc.read().tick > 0)
+  assert.equal((await call(c, 'state')).room.phase, 'playing')
+  assert.equal((await call(d, 'state')).profile.runs, 0)
 })
 
 test('交易行使用真实会话，拒绝跨账号和准备后交易，原请求跨服务器重启仅执行一次', async (t) => {
@@ -455,4 +494,38 @@ test('自定义训练从真实大厅进房，提前退出和服务器重启均�
     assert.deepEqual(restored.profile, user.profile)
     assert.equal(restored.revision, user.revision)
   }
+})
+
+test('双方排队期间可以完成寄售和购买，取消后旧订单不得跨队列提交', async (t) => {
+  const { register, call, profileFile } = await service(t)
+  const seller = await register('长风')
+  const buyer = await register('破浪')
+  const store = openProfiles(profileFile)
+  const { profile, revision } = store.visit(seller.user.id, (p) => deposit(p, 'cell', { source: 'raid' }))
+  store.close()
+  const solo = { mode: 'squad', capacity: 1, launch: 'queue' }
+  const first = await call(seller, 'create', { ...solo, revision })
+  const second = await call(buyer, 'create', { ...solo, revision: buyer.revision })
+  const listing = {
+    kind: 'list', item: 'cell', index: profile.stash.length - 1, price: 2000, policy: 1,
+    requestId: randomUUID().replaceAll('-', ''), revision, stamp: first.room.stamp,
+  }
+  const listed = await call(seller, 'trade', listing)
+  assert.equal(listed.room.phase, 'queued')
+  const { market } = await call(buyer, 'market', { item: 'cell' })
+  const buy = {
+    kind: 'buy', requestId: randomUUID().replaceAll('-', ''), revision: buyer.revision,
+    stamp: second.room.stamp, ...selectLots(market.book, 1),
+  }
+  const paid = await call(buyer, 'trade', buy)
+  assert.equal(paid.profile.credits, buyer.profile.credits - 2000)
+  assert.equal(paid.room.stamp, second.room.stamp)
+  assert.deepEqual(paid.profile.gearUids, buyer.profile.gearUids)
+  assert.equal((await call(buyer, 'trade', buy)).receipt.replayed, true)
+  const sellerState = await call(seller, 'state')
+  assert.equal(sellerState.profile.credits, profile.credits + 1740)
+  await call(buyer, 'leave', { stamp: second.room.stamp })
+  await call(buyer, 'create', { ...solo, revision: paid.revision })
+  await call(buyer, 'trade', buy, 409)
+  assert.deepEqual((await call(buyer, 'state')).profile, paid.profile)
 })

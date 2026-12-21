@@ -1,11 +1,11 @@
-import { arrange, container, insert, metadata, packs, personal, size, storeLoot } from '../src/cargo.js'
-import { identify, packedGear } from '../src/equipmentCopies.js'
-import { syncRack } from '../src/kit.js'
+import { arrange, container, insert, metadata, packs, personal, size, storeLoot } from '../../cargo.js'
+import { identify, packedGear } from '../../equipmentCopies.js'
+import { syncRack } from '../../kit.js'
 import {
   accessorySlots, armorBonus, baseSlot, compatible, integrity, isGun, parts, socket, wearSlots,
-} from '../src/kitCatalog.js'
-import { inReach } from '../src/simulation/interaction.js'
-import { equipped, resizeMagazine, selectSlot, swapLongGuns } from '../src/simulation/weaponSlots.js'
+} from '../../kitCatalog.js'
+import { inReach } from '../interaction.js'
+import { equipped, resizeMagazine, selectSlot, swapLongGuns } from '../weaponSlots.js'
 
 // Resolve both ends against one snapshot before changing either. A loose gun
 // owns its children; the same gun on a character projects into gear slots.
@@ -84,11 +84,16 @@ function gridEnd(owner, { key, index, part }) {
   }
 }
 
-function refresh(p, touched) {
+function refresh(p, touched, previous) {
   if (!touched.size) return
-  const max = p.armorBase + armorBonus(p.gear, p.condition)
-  p.armor = Math.max(0, Math.min(max, p.armor + max - p.maxArmor))
-  p.maxArmor = max
+  if (wearSlots.some(k => touched.has(k))) {
+    // A hit already consumed protection and reduced the gear's condition.
+    // Trading equipment only changes the contribution of the replaced piece.
+    const before = armorBonus(previous.gear, previous.condition)
+    const after = armorBonus(p.gear, p.condition)
+    p.maxArmor = p.armorBase + after
+    p.armor = Math.max(0, Math.min(p.maxArmor, p.armor + after - before))
+  }
   if (touched.has('weapon') && touched.has('secondary')) swapLongGuns(p)
   for (const slot of ['weapon', 'secondary', 'sidearm']) {
     if (touched.has(slot) || (isGun(slot) && touched.has(socket(slot, 'mag'))))
@@ -111,7 +116,7 @@ const parent = end => worn(end) ? end.slot : end.index
 const changes = [
   'bag', 'secured', 'layout', 'gear', 'gearUids', 'gearFound', 'condition', 'collection',
   'armor', 'maxArmor', 'slot', 'switchTarget', 'ammo', 'magSize', 'otherAmmo',
-  'secondaryAmmo', 'reserve', 'alternateView', 'moduleOn',
+  'secondaryAmmo', 'reserve', 'rounds', 'magAmmo', 'ammoLevel', 'alternateView', 'moduleOn',
 ]
 
 export function moveGear(seat, msg, solids, stageDrop) {
@@ -132,7 +137,7 @@ export function moveGear(seat, msg, solids, stageDrop) {
     if (!box.opened || box.calibration || (shared(src) ? src : dst).index >= box.revealed) return 'hidden'
   }
   const next = {
-    ...p, gear: { ...p.gear }, gearFound: { ...p.gearFound }, gearUids: { ...p.gearUids },
+    ...p, rounds: { ...p.rounds }, magAmmo: { ...p.magAmmo }, gear: { ...p.gear }, gearFound: { ...p.gearFound }, gearUids: { ...p.gearUids },
     condition: { ...p.condition }, bag: [...p.bag], secured: [...p.secured], layout: structuredClone(p.layout),
   }
   const crate = box && { ...box, contents: [...box.contents], layout: structuredClone(box.layout) }
@@ -182,7 +187,7 @@ export function moveGear(seat, msg, solids, stageDrop) {
     if (!arrange(carried) && !arrange(carried, true)) return 'full'
   }
   if (crate && !arrange([container(crate)])) return 'full'
-  refresh(next, touched)
+  refresh(next, touched, p)
   if (dst.key === 'ground' && !stageDrop(item)) return 'denied'
   if (box) {
     box.contents = crate.contents

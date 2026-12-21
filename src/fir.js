@@ -1,3 +1,4 @@
+import { compactGraphics } from './device.js'
 import * as T from 'three'
 import { V, randomSequence, texture } from './render.js'
 
@@ -174,7 +175,8 @@ export function firForest(root,flow) {
           const l=.71+.58*rand()
           tree.setColorAt(j,new T.Color(l*(.89+rand()*.36),l,l))
         })
-        tree.receiveShadow=tree.castShadow=true
+        tree.receiveShadow=true
+        tree.castShadow=!(compactGraphics&&i===1)
         tree.computeBoundingSphere()
         root.add(tree)
         return tree
@@ -183,14 +185,21 @@ export function firForest(root,flow) {
       list.push({meshes,shape,center,radius})
     }
     clusters.clear()
+    let prevX=NaN,prevZ=NaN,prevCompact
     return (p,compact)=>{
+      if(compact===prevCompact&&Number.isFinite(prevX)&&(p.x-prevX)**2+(p.z-prevZ)**2<9)return
+      prevCompact=compact
+      prevX=p.x;prevZ=p.z
+      const farPad=compact?220:300
+      const lodPad=compact?12:42
       for(const {meshes,shape,center,radius} of list) {
         const d=(center.x-p.x)**2+(center.z-p.z)**2
-        const level=d<(radius+(compact?12:62))**2?0:1
+        const vis=d<(farPad+radius)**2
+        const level=d<(radius+lodPad)**2?0:1
         for(let i=0;i<2;i++){
           const tree=meshes[i]
-          tree.visible=d<(331+radius)**2
-          tree.geometry=shape[level][i]
+          tree.visible=vis
+          if(vis)tree.geometry=shape[level][i]
         }
       }
     }

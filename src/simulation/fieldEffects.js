@@ -75,6 +75,7 @@ export function createTrace(p, origin, pose, solids, ordinal, radius = maxGameRa
   const stats = p.slot === 1 ? null : gameStats(p.gear, p.moduleOn, p.slot)
   return {
     from: p,
+    ammoLevel: stats ? p.ammoLevel : undefined,
     origin: { x: origin.x, y: origin.y, z: origin.z },
     dir,
     stats,
@@ -90,11 +91,12 @@ export function gameImpact(stats, distance, zone) {
     armorPoints: Math.round(stats.armor * damageFactor(stats, distance)),
   }
 }
-export function losses(hp, armor, points, armorPoints = Math.ceil(points * 0.71)) {
+export function losses(hp, armor, points, armorPoints = Math.ceil(points * 0.71), ammoLevel = 1) {
   const armorLoss = Math.min(armor || 0, armorPoints)
   // The fractional coverage of this hit scales mitigation. Higher armor
   // damage must never make the other player's armor more protective.
-  const block = armorPoints > 0 ? Math.min(points, Math.ceil((points * 0.71 * armorLoss) / armorPoints)) : 0
+  const mitigation = ammoLevel === 3 ? 0.49 : ammoLevel === 2 ? 0.60 : 0.71
+  const block = armorPoints > 0 ? Math.min(points, Math.ceil((points * mitigation * armorLoss) / armorPoints)) : 0
   return { healthLoss: Math.min(hp, Math.max(0, points - block)), armorLoss }
 }
 const point = (q, d) => ({
@@ -142,6 +144,7 @@ export function advanceTrace(q, targets, dt = STEP) {
     return {
       from,
       to: target,
+      ammoLevel: q.ammoLevel,
       zone,
       precise: zone === 'head',
       distance,

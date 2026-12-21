@@ -28,7 +28,12 @@ function text(el, value) {
   if (el.textContent !== value) el.textContent = value
 }
 
-function updateSignal(signal, { rtt, jitter, age }) {
+function updateSignal(signal, { rtt, jitter, age, local }) {
+  if (local) {
+    if (signal.dataset.level !== 'ok') signal.dataset.level = 'ok'
+    text(signal.lastChild, '本地 0 ms')
+    return
+  }
   const stale = age > 650
   const waiting = !Number.isFinite(rtt)
   const label = stale
@@ -75,16 +80,24 @@ function updateRow(view, mate, self) {
 }
 
 export function createSquadHUD(raid, root) {
-  const signal = node(root.querySelector('.task'), 'room-signal', '<i></i><span></span>')
+  const signal = node(root, 'room-signal', '<b data-fps-level="ok">-- FPS</b><em></em><i></i><span></span>')
+  signal.hidden = true
   const roster = node(root.querySelector('.radar'), 'squad-roster')
   const markers = root.querySelector('#markers')
   const point = new Vector3()
   const views = new Map()
+  const frameRing = new Float32Array(16)
+  let ringIndex = 0,
+    ringCount = 0,
+    ringSum = 0,
+    prevFrame = 0
   let nextSample = 0
   function accept(snapshot, reset) {
     if (reset) {
       signal.hidden = true
       nextSample = 0
+      ringIndex = ringCount = ringSum = prevFrame = 0
+      frameRing.fill(0)
       for (const { tag } of views.values()) tag.remove()
       roster.replaceChildren()
       views.clear()
@@ -94,6 +107,13 @@ export function createSquadHUD(raid, root) {
     raid.squad = snapshot.squad
       ?.filter((m) => m.id !== snapshot.actor)
       .map((m) => ({ ...m, number: m.id.split('-').at(-1).padStart(2, '0') }))
+    const active = new Set(raid.squad?.map((m) => m.id))
+    for (const [id, { row, tag }] of views) {
+      if (active.has(id)) continue
+      row.remove()
+      tag.remove()
+      views.delete(id)
+    }
     if (!raid.squad) return
     for (const mate of raid.squad) {
       if (!views.has(mate.id)) {
@@ -114,10 +134,27 @@ export function createSquadHUD(raid, root) {
     }
   }
   function frame(now, peers, client) {
-    if (now >= nextSample && client?.latency) {
+    if (prevFrame) {
+      const dt = now - prevFrame
+      if (dt > 0 && dt < 500) {
+        ringSum += dt - frameRing[ringIndex]
+        frameRing[ringIndex] = dt
+        ringIndex = (ringIndex + 1) % frameRing.length
+        if (ringCount < frameRing.length) ringCount++
+      }
+    }
+    prevFrame = now
+    if (now >= nextSample) {
       nextSample = now + 250
-      signal.hidden = false
-      updateSignal(signal, client.latency())
+      const fps = ringCount >= 2 && ringSum > 0 ? Math.round((ringCount * 1000) / ringSum) : null
+      if (fps !== null || client?.latency) {
+        signal.hidden = false
+        const fpsNode = signal.firstChild
+        text(fpsNode, (fps ?? '--') + ' FPS')
+        const fpsLevel = fps == null ? 'ok' : fps < 20 ? 'bad' : fps < 30 ? 'warn' : 'ok'
+        if (fpsNode.dataset.fpsLevel !== fpsLevel) fpsNode.dataset.fpsLevel = fpsLevel
+        updateSignal(signal, client?.latency?.() ?? { rtt: NaN, jitter: 0, age: 0 })
+      }
     }
     if (!raid.squad?.length) return
     const { cam } = raid.render

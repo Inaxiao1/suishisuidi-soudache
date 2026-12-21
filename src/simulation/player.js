@@ -1,3 +1,5 @@
+import { skinSelection } from '../content/weaponSkins.js'
+import { initAmmo } from './ammo.js'
 import { loadWeapons } from './weaponSlots.js'
 import { characterOf } from '../content/characters.js'
 import { gearOf, armorBonus, itemForDesign } from '../kitCatalog.js'
@@ -38,7 +40,6 @@ export function newPlayer(profile, spawn = entries[0]) {
     maxArmor: protection,
     meds: 2 + heals,
     ...loadWeapons(gear),
-    reserve: 90 + ammo * 30,
     stamina: character.maxStamina,
     maxStamina: character.maxStamina,
     bag: [...profile.prepared],
@@ -57,6 +58,8 @@ export function newPlayer(profile, spawn = entries[0]) {
       this.layout.secured = []
     },
     ...lookOf(profile),
+    ...skinSelection(profile),
+    ...(profile.career?.copySkins && !profile.wornSkins ? { copySkins: { ...profile.career.copySkins } } : {}),
     collection: rackOf(profile),
     searches: 0,
     shipments: 0,
@@ -92,5 +95,6 @@ export function newPlayer(profile, spawn = entries[0]) {
   }
   arrange(personal(p, 3 + bag))
   for (const pos of [...p.layout.bag, ...p.layout.secured]) markCarried(pos, true)
+  initAmmo(p, ammo * 30)
   return p
 }

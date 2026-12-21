@@ -427,6 +427,13 @@ for (const gear of [
   })
 }
 
+test('带一体握把的枪身和高护木换装后仍能完整握持', () => {
+  for (const id of [3, 6, 7, 16, 19, 41, 62, 63])
+    for (const frontGrip of [1, 2, 3]) checkFore(library[id], { frontGrip })
+  for (const id of [16, 19, 62]) checkFore(library[id], { frontGrip: 3, barrel: 3 })
+  for (const id of [45, 48, 65, 66]) checkFore(library[id], { leftRail: 2 })
+})
+
 test('全部枪械的机瞄轴线不被自身机匣、照门或弹匣挡住', () => {
   const ray = new Raycaster()
   for (const style of library.filter((s) => s.slot === 'primary' || s.slot === 'sidearm')) {

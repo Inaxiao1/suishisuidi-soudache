@@ -1,3 +1,5 @@
+import { slotSkin } from './content/weaponSkins.js'
+import { itemForDesign } from './kitCatalog.js'
 import * as T from 'three'
 import { finishes, finishRig } from './finish.js'
 import { createVX, addStudioOverlays } from './vx.js'
@@ -46,9 +48,12 @@ export function exhibition(style, near = false, gear, posed = false) {
   } else collectibleArt(root, m, style)
   const prism = { value: 0 }
   const setLivery = finishRig(root, prism, near)
-  const paint = (look) => {
-    prism.value = Number(look?.finish === 'prism')
-    setLivery(look?.livery)
+  const weapon = style.slot === 'primary' ? itemForDesign(style)?.id : null
+  const paint = (look, time = 0, allowPrism = true, slot = 'weapon') => {
+    const skin = weapon && slotSkin(look, weapon, slot)
+    prism.value = Number(!skin && allowPrism && look?.finish === 'prism')
+    setLivery(skin ? null : look?.livery, skin, time)
+    return skin
   }
   return { root, prism, setLivery, paint, style }
 }

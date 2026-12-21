@@ -1145,3 +1145,27 @@
   background:#152028bd;
   box-shadow:inset 0 0 0 1px #b3c3cb59;
 }
+/* Caliber stamp and grade stripe on the lid of the supply tin. */
+.atlas[data-caliber] {
+  container-type: inline-size;
+  --stripe: #dcdbcc;
+}
+.atlas[data-level='2'] { --stripe: #83bcee }
+.atlas[data-level='3'] { --stripe: #b79be3 }
+.atlas[data-caliber]::after {
+  content: attr(data-caliber);
+  display: block;
+  position: absolute;
+  width: 44%;
+  left: 28%;
+  top: 33%;
+  overflow: hidden;
+  transform: rotate(-17deg) skewX(13deg);
+  background: #dedbd0;
+  border-top: 4cqw solid var(--stripe);
+  color: #25251f;
+  font: bold 8cqw / 1.15 'Arial Narrow', sans-serif;
+  text-align: center;
+  text-shadow: none;
+  white-space: nowrap;
+}

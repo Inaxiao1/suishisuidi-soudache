@@ -1,3 +1,4 @@
+import { ammoFor, boxRounds } from './ammunition.js'
 import { gameBalance } from './gameBalance.js'
 import { slotLayout, supportsDesign } from './attachmentData.js'
 import { buildCharacters, characterSource, defaultCharacter } from './characters.js'
@@ -118,7 +119,16 @@ export function validateContent({
       for (const k of layout.all) check(allowed.some((p) => p.slot === k), 'empty slot ' + d.id + '/' + k)
       return [d.id, allowed.map((p) => p.id)]
     })
+  const cartridges = Object.values(parts)
+    .filter(p => p.k === 'weapon' || p.k === 'sidearm')
+    .map(p => {
+      const ids = ammoFor({ [p.k]: p.t }, p.k)
+      check(ids?.length, 'missing ammunition ' + p.id)
+      for (const id of ids) ref(id, p.id)
+      return [p.id, ids]
+    })
   const contentVersion = fingerprint({
+    cartridges, boxRounds,
     characters: roster,
     balance,
     defaultCharacter,

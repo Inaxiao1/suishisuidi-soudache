@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spillwayWorld } from '../server/map.js'
 import { makePatrols } from '../server/patrols.js'
-import { observe } from '../server/patrolMind.js'
+import { observe, watchDirection } from '../server/patrolMind.js'
 import { dispatch } from '../src/dispatch.js'
 import { SpatialGrid } from '../src/simulation/spatial.js'
 import { nearRect } from '../src/simulation/geometry.js'
@@ -15,6 +15,15 @@ const actor = (x, z) => ({ x, z, y: 0, vx: 0, vz: 0, sprint: 0, crouch: 0, groun
 const guard = () => ({ ...actor(0, 0), mode: 'patrol', yaw: 0, listen: 0, wait: 0 })
 const wall = { x: 0, z: -2, y: 0, w: 5, d: 0.4, h: 3, left: -2.5, right: 2.5, top: -2.2, bottom: -1.8 }
 const scan = (g, people, boxes = [], tick = 6) => observe(g, people, { tick, radius: 120 }, boxes)
+
+test('巡查停下时朝向门洞，门被挡住就看另一条通路', () => {
+  const g = guard()
+  const openings = [{ ...wall, right: -0.44 }, { ...wall, left: 0.44 }]
+  assert.equal(watchDirection(g, openings), 0)
+  const room = [wall, { ...wall, left: -2, right: -1.8, top: -2, bottom: 2 },
+    { ...wall, top: 1.8, bottom: 2 }]
+  assert.ok(Math.sin(watchDirection(g, room)) < -0.7)
+})
 
 test('安静绕背不会被直接锁定，隔墙奔跑只留下粗略的调查位置', () => {
   const g = guard()
@@ -54,6 +63,25 @@ test('跨楼层和远处的脚步不会拉走巡逻员，过期的声音不重�
   scan(other, [p], [], 18)
   assert.equal(other.mode, 'investigate')
   assert.equal(other.target, null)
+})
+
+test('身后静止或蹲行不会自动暴露，开箱、换弹和急救声只触发一次近距离调查', () => {
+  const p = actor(0, 2)
+  for (const motion of [{}, { crouch: 1, vx: 1.6 }]) {
+    const g = guard()
+    scan(g, [{ ...p, ...motion }])
+    assert.equal(g.mode, 'patrol')
+  }
+  for (const event of [{ searching: true }, { reload: 1 }, { heal: 1 }, { switching: 1 }]) {
+    const noisy = { ...p, ...event, actionTick: 1 }
+    const g = guard()
+    scan(g, [noisy])
+    assert.equal(g.mode, 'investigate')
+    assert.equal(g.target, null)
+    const late = guard()
+    scan(late, [noisy], [], 12)
+    assert.equal(late.mode, 'patrol')
+  }
 })
 
 test('相近目标交错时保持关注，视线被阻挡后记忆不再随人移动', () => {

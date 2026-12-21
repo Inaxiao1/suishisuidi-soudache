@@ -156,6 +156,18 @@ test('旋转跨越角度边界时采用短弧，急停、滑铲和受击各自�
   assert.notEqual(rest.feet, createGait()(actor, 0).feet)
 })
 
+test('补位干员和玩家搜箱、换弹和急救时不会误播枪口火光', () => {
+  for (const raider of [true, false]) {
+    const pose = createGait()
+    let tick = 0
+    for (const action of ['idle', 'reload', 'search', 'heal', 'switch', 'fire']) {
+      tick += 6
+      const state = pose({ ...actor, raider, moving: false, tick, actionTick: tick, action }, tick * 1000 / 60)
+      assert.equal(state.flash, Number(action === 'fire'))
+    }
+  }
+})
+
 test('巡逻兵开火按射击时刻触发一次，掉帧能补播，旧快照不重复闪光', () => {
   const pose = createGait()
   const sample = (now, tick, actionTick, action = 'idle') =>

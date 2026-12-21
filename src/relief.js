@@ -1,3 +1,4 @@
+import { compactGraphics, graphicsProfile } from './device.js'
 import { horizonTrees,woodsDensity } from './treeline.js'
 import * as T from 'three'
 import { lanes } from './asphalt.js'
@@ -14,6 +15,36 @@ import {
   elevation,
 } from './valley.js'
 import { canvasTex, randomSequence, mesh, group, texture } from './render.js'
+
+export function buildReliefIndices(coords, row, ext, compact = false) {
+  const indices = new Uint32Array((row - 1) ** 2 * 6)
+  let used = 0
+  // The outer relief is hidden by fog and contains no playable collision.
+  // Low-memory tiers use two-by-two cells there, while the central combat
+  // area keeps the original grid so nearby ground contours remain sharp.
+  for (let j = 0; j < row - 1; j++)
+    for (let i = 0; i < row - 1; i++) {
+      const id = j * row + i,
+        x = (coords[id * 3] + coords[(id + 1) * 3]) * 0.5,
+        z = (coords[id * 3 + 2] + coords[(id + row) * 3 + 2]) * 0.5,
+        outer = compact && Math.max(Math.abs(x), Math.abs(z)) > 240,
+        step = outer ? 2 : 1
+      if (!i || !j || i + step >= row || j + step >= row) continue
+      if (outer && (((i - ext) & 1) || ((j - ext) & 1))) continue
+      if (x > -180 && x <= 180 && z > -156 && z <= 156) continue
+      const a = id,
+        b = id + step,
+        c = id + step * row,
+        d = c + step
+      indices[used++] = a
+      indices[used++] = c
+      indices[used++] = b
+      indices[used++] = c
+      indices[used++] = d
+      indices[used++] = b
+    }
+  return indices.subarray(0, used)
+}
 
 export function relief(scene, palette, contact) {
   const root = group(scene)
@@ -55,10 +86,9 @@ export function relief(scene, palette, contact) {
     return v + Math.sign(v) * extra * extra * 0.024
   }
   const distances=new Float32Array(row*row)
-  const coords = [],
-    uv = [],
-    indices = [],
-    colors = []
+  const coords = new Float32Array(row * row * 3),
+    uv = new Float32Array(row * row * 2),
+    colors = new Float32Array(row * row * 3)
   for (let j = 0; j < row; j++)
     for (let i = 0; i < row; i++) {
       const x = axis(i),
@@ -90,26 +120,31 @@ export function relief(scene, palette, contact) {
         }
         if (bank) bed = Math.max(bed, Math.min(2.6, 0.65 * (x - bank[0] - 1), 0.65 * (bank[1] - x - 1)))
       }
-      coords.push(x, y - 0.035 - bed, z)
-      uv.push(x / 5.6, z / 5.6)
+      coords[id * 3] = x
+      coords[id * 3 + 1] = y - 0.035 - bed
+      coords[id * 3 + 2] = z
+      uv[id * 2] = x / 5.6
+      uv[id * 2 + 1] = z / 5.6
       const l = 0.81 + 0.17 * basin + 0.16 * scree + 0.09 * rock
       const woodland=d<24?0:woodsDensity(weather,x,z)*T.MathUtils.smoothstep(d,24,66)*(1-T.MathUtils.smoothstep(d,305,439))
-      colors.push(l*(1-slope*.52)*(1-.58*woodland),l*(1-slope*.48)*(1-.291*woodland),l*(.94-slope*.44)*(1-.532*woodland))
-      if (!i || !j || (x > -180 && x <= 180 && z > -156 && z <= 156)) continue
-      indices.push(id - row - 1, id - 1, id - row, id - 1, id, id - row)
+      colors[id * 3] = l*(1-slope*.52)*(1-.58*woodland)
+      colors[id * 3 + 1] = l*(1-slope*.48)*(1-.291*woodland)
+      colors[id * 3 + 2] = l*(.94-slope*.44)*(1-.532*woodland)
     }
+  const indices = buildReliefIndices(coords, row, ext, compactGraphics)
   const updateForest=horizonTrees(root,row,coords,distances,weather,palette.noise)
   const geo = new T.BufferGeometry()
-  geo.setAttribute('position', new T.Float32BufferAttribute(coords, 3))
-  geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
-  geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-  geo.setIndex(indices)
+  geo.setAttribute('position', new T.BufferAttribute(coords, 3))
+  geo.setAttribute('uv', new T.BufferAttribute(uv, 2))
+  geo.setAttribute('color', new T.BufferAttribute(colors, 3))
+  geo.setIndex(new T.BufferAttribute(indices, 1))
   geo.computeVertexNormals()
-  const mask = canvasTex(3072, 3072, (c) => {
+  const dim = compactGraphics ? 1536 : 3072
+  const mask = canvasTex(dim, dim, (c) => {
     c.fillStyle = 'black'
-    c.fillRect(0, 0, 3072, 3072)
-    c.translate(1536, 1536)
-    c.scale(3072 / 1104, 3072 / 1104)
+    c.fillRect(0, 0, dim, dim)
+    c.translate(dim / 2, dim / 2)
+    c.scale(dim / 1104, dim / 1104)
     c.lineCap = 'round'
     c.lineJoin = 'round'
     // Alpha encodes the transition from wet sand to the drier shoulder.
@@ -146,7 +181,7 @@ export function relief(scene, palette, contact) {
   })
   mask.colorSpace = T.NoColorSpace
   mask.flipY = false
-  mask.anisotropy = 8
+  mask.anisotropy = graphicsProfile.anisotropy
   const surface = palette.gravel.clone()
   surface.vertexColors = true
   surface.onBeforeCompile = (shader) => {

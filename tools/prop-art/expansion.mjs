@@ -1,3 +1,4 @@
+import { heels } from '../../src/attachments/stockProfile.js'
 // Authored silhouettes for the enlarged game gallery. Only the static painted
 // shell is cut. Movable meshes and glove registration stay in the rig frame.
 import { ink as C, rect, ellipse } from './relief.mjs'
@@ -392,45 +393,6 @@ function pistols(p, id) {
   }
 }
 
-// Distinct length of pull, comb, cheekpiece and negative spaces per stock.
-// Central grip and the moving strip stay registered to the parent rig.
-const heels = {
-  40: [253, 'wood', -12, 114],
-  42: [249, 'wire', -31, 113],
-  44: [264, 'fixed', -27, 113],
-  45: [223, 'cheek', -43, 96],
-  46: [243, 'wire', -17, 132],
-  47: [246, 'cheek', -39, 98],
-  48: [226, 'fixed', -38, 91],
-  49: [180, 'fixed', -14, 126],
-  50: [232, 'fixed', -18, 108],
-  51: [243, 'skeleton', -21, 91],
-  52: [262, 'wire', 6, 138],
-  53: [246, 'cheek', -31, 85],
-  54: [240, 'wire', -14, 113],
-  55: [244, 'skeleton', -24, 88],
-  56: [235, 'cheek', -39, 121],
-  57: [241, 'skeleton', -28, 105],
-  58: [241, 'cheek', -18, 92],
-  61: [240, 'fixed', -34, 126],
-
-  64: [257, 'skeleton', -39, 119],
-  65: [259, 'cheek', -46, 119],
-  66: [248, 'wire', -28, 118],
-  67: [248, 'wire', -33, 136],
-  68: [254, 'skeleton', -24, 92],
-  69: [259, 'cheek', -26, 124],
-
-  71: [243, 'wire', -27, 141],
-  73: [217, 'fixed', -26, 99],
-  74: [236, 'cheek', -46, 133],
-  75: [239, 'fixed', -26, 117],
-  78: [214, 'fixed', -24, 122],
-  79: [204, 'cheek', -39, 126],
-  81: [230, 'wire', -29, 95],
-  82: [193, 'cheek', -32, 100],
-  83: [224, 'wood', -9, 104],
-}
 // Graphic rhythm of the magazine region. The joint at the top is invariant.
 const bands = {
   40: [0.91, 0.6],

@@ -4,6 +4,7 @@ import { initGear } from '../kit.js'
 import { catalog, items } from '../cargo.js'
 import { settleExchange } from '../exchange.js'
 import { characterOf, characters } from '../content/characters.js'
+import { normalizeArenaStats } from '../content/rank.js'
 import { validGear, gearOf, kitSlots } from '../kitCatalog.js'
 import { ensureCopies } from '../equipmentCopies.js'
 
@@ -43,13 +44,20 @@ function checkRecord(data) {
   for (const key of ['credits', 'runs', 'wins', 'total', 'kills', 'mission']) {
     if (data[key] !== undefined && !counter(data[key])) throw Error('存档计数错误 ' + key)
   }
+  if (data.arena !== undefined) {
+    if (!data.arena || typeof data.arena !== 'object' || Array.isArray(data.arena))
+      throw Error('竞技场档案结构无效')
+    for (const key of ['rp', 'peakRp', 'games', 'wins', 'streak', 'shots', 'hits', 'headshots']) {
+      if (data.arena[key] !== undefined && !counter(data.arena[key])) throw Error('竞技场档案计数错误 ' + key)
+    }
+  }
   if (data.pending && (!Array.isArray(data.pending.secured) || !counter(data.pending.kills)))
     throw Error('未完成的行动记录不完整')
 }
 
 // No I/O here. Only the owner of an offline save should request recovery.
 // A temporarily disconnected room member still belongs to the live run.
-export function loadProfile(data = null, { recover = false } = {}) {
+export function loadProfile(data = null, { recover = false, settle = true } = {}) {
   const fresh = data === null
   const defaults = base()
   if (!fresh) {
@@ -78,6 +86,7 @@ export function loadProfile(data = null, { recover = false } = {}) {
   q.schemaVersion = PROFILE_VERSION
   q.showSpecial = false
   q.characterId = characterOf(q).id
+  q.arena = normalizeArenaStats(q.arena)
   initOutpost(q)
   const credit = initGear(q, fresh)
   if (credit) q.showConversion = true
@@ -88,7 +97,7 @@ export function loadProfile(data = null, { recover = false } = {}) {
   catalog(q)
   if (fresh) for (const at of q.layout.stash) Object.assign(at, { source: 'starter', bound: true })
   const interrupted = recover ? recoverInterrupted(q) : null
-  settleExchange(q)
+  if (settle) settleExchange(q)
   ensureCopies(q)
   return { profile: q, interrupted }
 }

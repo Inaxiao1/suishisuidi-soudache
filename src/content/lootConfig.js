@@ -1,3 +1,4 @@
+import { ammoBoxes, ammunition } from './ammunition.js'
 // Item order, market order and display order are independent. The drop tables
 // below are also ordered: insertion order is part of seeded expedition replay.
 const goods = [
@@ -12,7 +13,7 @@ const goods = [
   { id: 'core', name: '水文数据库', value: 52000, grade: 5, icon: 'disk', tile: 13, width: 2, height: 1, kg: 1.12 },
   { id: 'horse', name: '鎏金战马', value: 99800, grade: 5, icon: 'coin', tile: 15, width: 2, height: 3, kg: 3.65 },
   { id: 'aid', name: '急救包', value: 1200, grade: 1, icon: 'heal', tile: 4, width: 1, height: 1, kg: 0.42 },
-  { id: 'ammo', name: '弹药补给', value: 750, grade: 0, icon: 'ammo', tile: 5, width: 1, height: 1, kg: 0.65 },
+  ammunition.ammo,
   { id: 'plate', name: '护甲板', value: 1800, grade: 1, icon: 'shield', tile: 6, width: 1, height: 2, kg: 1.75 },
   { id: 'pass', name: '机房门卡', value: 8450, grade: 3, icon: 'card', tile: 7, width: 1, height: 1, kg: 0.02 },
   { id: 'kit', name: '野战医疗箱', value: 6900, grade: 2, icon: 'heal', tile: 4, width: 2, height: 2, kg: 2.15 },
@@ -175,16 +176,29 @@ const pools = [
 
 import {extensionSlots} from './attachmentData.js'
 export const lootDefinitions = {
-  goods,
-  pools,
+  goods: [...goods, ...ammoBoxes.slice(1)],
+  // Subdivide the historical ammo interval in place, preserving one draw per item.
+  pools: pools.map(pool => ({
+    ...pool,
+    weights: Object.fromEntries(Object.entries(pool.weights).flatMap(([id, weight]) => {
+      if (id !== 'ammo') return [[id, weight]]
+      const total = ammoBoxes.reduce((n, box) => n + box.weight, 0)
+      return ammoBoxes.map(box => [box.id, weight * box.weight / total])
+    })),
+  })),
   defaultPool: '补给箱',
-  prices: { aid: 1450, ammo: 920, plate: 2150, kit: 7850, pass: 10900 },
+  prices: {
+    aid: 1450,
+    ...Object.fromEntries(ammoBoxes.map(b => [b.id, b.price])),
+    plate: 2150, kit: 7850, pass: 10900,
+  },
   plans: [[], ['aid', 'ammo', 'plate'], ['kit', 'ammo', 'ammo', 'pass']],
   displayItems: ['watch', 'gold', 'chronos', 'core', 'horse'],
   tradeGroups: {
     工业: ['wire', 'part', 'cell', 'alloy', 'power', 'cable'],
     电子: ['relay', 'board', 'drive'],
-    补给: ['aid', 'ammo', 'plate', 'kit', 'pass'],
+    补给: ['aid', 'plate', 'kit', 'pass'],
+    弹药: ammoBoxes.map(b => b.id),
     收藏: ['watch', 'chronos', 'gold'],
   },
   gearGroups: [

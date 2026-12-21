@@ -10,10 +10,11 @@ import { inspectionSound, mechanismSound } from '../gesture.js'
 import { advanceInspection, advanceTrigger, pulse, sample, SWING_SECONDS } from '../action.js'
 import { advanceReload } from '../reload.js'
 import { relays } from '../basin.js'
-import { distance } from '../simulation/geometry.js'
+import { createPeerSounds } from './peerSounds.js'
 import { nearbyRelay } from '../simulation/interaction.js'
 import { createPrediction } from './prediction.js'
 import { createPeers } from './peers.js'
+import { clampArenaPosition } from '../content/arena.js'
 
 // The local actor is a projection used by the view model and HUD. Only the
 // room can change inventory, health, loot availability and settlement.
@@ -45,7 +46,7 @@ const own = [
   'shotsFired',
   'id',
 ]
-const actions = ['slot', 'switchTarget', 'ammo', 'otherAmmo', 'secondaryAmmo', 'magSize', 'reload', 'reloadTime', 'reloadEmpty', 'switching', 'heal']
+const actions = ['ammoLevel', 'slot', 'switchTarget', 'ammo', 'otherAmmo', 'secondaryAmmo', 'magSize', 'reload', 'reloadTime', 'reloadEmpty', 'switching', 'heal']
 
 function publicCrates(raid) {
   const indexed = new Map(raid.crates.map((c) => [c.id, c]))
@@ -102,6 +103,11 @@ function publicCrates(raid) {
 
 export function createField(raid, send, info) {
   const { p, render, sound, world } = raid
+  // The network projection uses the server's held reserve and grade only.
+  // The server resolves instance overrides. Local pre-raid UIDs go stale after loot swaps.
+  delete p.copySkins
+  delete p.rounds
+  delete p.magAmmo
   const peers = createPeers(render.scene, render.cam, world.solids)
   const prediction = createPrediction(p, world.solids, raid.slideDir)
   const publishCrates = publicCrates(raid)
@@ -109,47 +115,44 @@ export function createField(raid, send, info) {
     lastInput = '',
     nextMove = 0,
     pendingAction = 0,
-    lastEscape = 0
-  const sounds = new Map()
+    lastEscape = 0,
+    lastArenaRound = 0,
+    lastArenaPhase = '',
+    lastPrepSec = 0
+  const sounds = createPeerSounds(raid)
   const visuals = []
   const pendingShots = []
   let visiblePlayers = []
-  function nearbySounds(snapshot) {
-    const active = new Set()
-    for (const other of snapshot.players) {
-      const d = distance(p, other)
-      if (d > Math.max(66, other.audible ?? 0)) continue
-      active.add(other.id)
-      const prev = sounds.get(other.id)
-      let travel = prev?.travel ?? 0
-      const dx = other.x - p.x,
-        dz = other.z - p.z
-      const pan = (dx * Math.cos(p.yaw) - dz * Math.sin(p.yaw)) / Math.max(1, d)
-      if (prev) {
-        if (
-          other.action === 'fire' &&
-          other.actionTick !== prev.row.actionTick &&
-          d <= (other.audible ?? (other.slot === 1 ? 5 : 47))
-        )
-          sound.effect(other.slot === 1 ? 'slash' : 'incoming', pan, 0.68 / (1 + d * 0.09))
-        if (d < 16 && other.moving && other.ground) {
-          travel += Math.min(0.6, distance(other, prev.row))
-          if (travel > 1.25) {
-            raid.footstep(other, pan, 0.5 / (1 + d * 0.13))
-            travel -= 1.25
-          }
-        }
-      }
-      sounds.set(other.id, { row: other, travel })
-    }
-    for (const id of sounds.keys()) if (!active.has(id)) sounds.delete(id)
-  }
   function accept(snapshot, reset = false) {
-    const { self, ack } = snapshot
+    const { self, ack, arena } = snapshot
+    const prevArenaPhase = lastArenaPhase
+    const prevArenaRound = lastArenaRound
+    raid.arena = arena ?? null
+    p.arenaBounds = arena?.bounds ?? null
+    const roundChanged = !!arena && (reset || arena.round !== prevArenaRound || (arena.phase === 'prep' && prevArenaPhase !== 'prep'))
+    if (arena) {
+      if (arena.phase === 'prep') {
+        const sec = Math.ceil(arena.phaseTimer)
+        if (!roundChanged && sec !== lastPrepSec && sec > 0 && sec <= 3) sound.effect('tick')
+        lastPrepSec = sec
+      } else {
+        lastPrepSec = 0
+      }
+      if (!reset && prevArenaPhase === 'prep' && arena.phase === 'fight') sound.effect('start')
+      if (!reset && prevArenaPhase === 'fight' && arena.phase === 'roundEnd') {
+        sound.effect(arena.lastWinner === arena.mySquad ? 'win' : 'lose')
+      }
+      lastArenaRound = arena.round
+      lastArenaPhase = arena.phase
+    } else {
+      lastArenaRound = 0
+      lastArenaPhase = ''
+    }
+    const hardReset = reset || roundChanged
     visiblePlayers = snapshot.players
-    if (reset) {
+    if (hardReset) {
       visuals.length = 0
-      peers.clear()
+      if (reset) peers.reset()
       sounds.clear()
       pendingAction = lastEscape = nextMove = 0
       lastInput = ''
@@ -162,6 +165,9 @@ export function createField(raid, send, info) {
       p.lastShot = -10
       p.burst = p.wait = 0
       pendingShots.length = 0
+      raid.visualCratesAt = -Infinity
+      raid.visualCratesX = NaN
+      raid.visualCratesZ = NaN
     }
     while (pendingShots.length && pendingShots[0] <= ack) pendingShots.shift()
     raid.profile.mission = self.mission ?? 0
@@ -194,6 +200,8 @@ export function createField(raid, send, info) {
         Object.assign(p.collection, self.cosmetics)
         p.finish = self.finish
         p.livery = self.livery
+        p.wornSkins = self.wornSkins
+        p.slotSkins = self.slotSkins
       }
       syncRack(p)
     }
@@ -209,12 +217,12 @@ export function createField(raid, send, info) {
     raid.power = self.power
     raid.blocked = self.blocked
     raid.manifest = self.dispatch
-    prediction.accept(snapshot, reset)
+    prediction.accept(snapshot, hardReset)
     publishCrates(snapshot.containers)
     peers.push(snapshot)
-    nearbySounds(snapshot)
+    sounds.sample(snapshot)
     last = self
-    raid.updateNearby()
+    raid.updateNearby(true)
     raid.panel = nearbyRelay(p, relays)
   }
   function transmit(input, force = false) {
@@ -244,6 +252,8 @@ export function createField(raid, send, info) {
   }
   function command(key) {
     if (p.traversal) return
+    if (raid.arena && raid.arena.phase !== 'fight' && !['KeyI', 'KeyX', 'Digit1', 'Digit2', 'Digit3', 'Digit4'].includes(key))
+      return
     if (key === 'KeyI' || key === 'KeyX') return raid.command(key)
     if (key === 'KeyL') {
       if (!usingRifle(p) || !gameStats(p.gear, false, p.slot).hasModule) return info('当前装备没有可切换的设备')
@@ -282,6 +292,7 @@ export function createField(raid, send, info) {
     }
   }
   function playAction() {
+    if (raid.arena && raid.arena.phase !== 'fight') return
     if (p.slot !== 1 && !p.ammo) {
       if (p.reserve) command('KeyR')
       else {
@@ -326,10 +337,15 @@ export function createField(raid, send, info) {
     p.heal = Math.max(0, p.heal - dt / 2.25)
     advanceSwitch(p, dt)
     advanceReload(p, dt, raid.contact)
-    const input = raid.movementIntent()
+    const rawIntent = raid.movementIntent()
+    const input = raid.arena && raid.arena.phase !== 'fight'
+      ? { ...rawIntent, dx: 0, dz: 0, run: false, crouch: false }
+      : rawIntent
     transmit(input)
     if (prediction.ahead < 12) {
+      const px = p.x, pz = p.z, py = p.y
       raid.movePlayer(dt, input)
+      if (p.arenaBounds) clampArenaPosition(p.arenaBounds, p, px, pz, py)
       prediction.record(input)
     } else {
       // Inspection belongs to this screen. A full prediction buffer can

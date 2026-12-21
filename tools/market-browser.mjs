@@ -109,7 +109,7 @@ async function fit(p) {
   assert.deepEqual(bad, [])
 }
 try {
-  host = await openWeb({ dataDir, publicDir })
+  host = await openWeb({ fixtureAccounts: true, dataDir, publicDir })
   browser = await chromium.launch({
     channel: 'chrome',
     headless: true,
@@ -312,16 +312,22 @@ try {
   await click(retry, 'workshop')
   await retry.locator('[data-part=optic]').first().click()
   await retry.locator('[data-uid="buy:modoptic1"]').filter({ hasText: '玩家寄售' }).click()
-  await click(retry, 'editReview')
-  await retry.locator('[data-lobby=editSave]').filter({ hasText: '1,810' }).waitFor()
+  await retry.locator('[data-lobby=editCommit]').filter({ hasText: /购买安装.*1,810/ }).waitFor()
   await shot(retry, '08-workshop')
   const verifyWorkshop = await loseFirstReply(retry, 'workshop')
   const stored = retry.waitForResponse((r) => r.url().endsWith('/api/workshop'))
-  await click(retry, 'editSave')
+  await click(retry, 'editCommit')
   const workshopResult = await (await stored).json()
   verifyWorkshop(workshopResult)
   assert.equal(workshopResult.profile?.layout.stash.at(-1).attached.optic.uid, childUid, workshopResult.error)
   assert.equal(workshopResult.profile.credits, 6190)
+  await retry.locator('.ws-top [aria-label=账户余额]').filter({ hasText: '6,190' }).waitFor()
+  await retry.locator('.ws-shelf [data-uid="' + childUid + '"][aria-pressed=true]').waitFor()
+  assert.equal(await retry.locator('[role=dialog]:visible').count(), 0)
+  await retry.keyboard.press('Escape')
+  await retry.locator('.ws-overview [data-part=optic].filled').waitFor()
+  await click(retry, 'editBack')
+  await retry.locator('.wh-drawer').waitFor()
   await seller.goto(host.origin)
   // 1,500 - 45 - 150, and 1,810 - 55 - 181.
   await cash(seller, '16,035')

@@ -90,7 +90,10 @@ export function looseStone(root,fragments=[]){
     groups.push({stones,x:center.x,z:center.z,r2:(radius+39)**2})
   }
   sitesByCell.clear()
+  let prevX=NaN,prevZ=NaN
   return p=>{
+    if(Number.isFinite(prevX)&&(p.x-prevX)**2+(p.z-prevZ)**2<9)return
+    prevX=p.x;prevZ=p.z
     for(const {stones,x,z,r2} of groups)stones.visible=(x-p.x)**2+(z-p.z)**2<r2
   }
 }

@@ -10,6 +10,7 @@ const dir = await mkdtemp(join(tmpdir(), 'spillway-range-'))
 const shots = resolve('output/online-test/range-refit/live')
 await mkdir(shots, { recursive: true })
 const host = await openWeb({
+  fixtureAccounts: true,
   host: '127.0.0.1',
   port: 0,
   dataDir: dir,

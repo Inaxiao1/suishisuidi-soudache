@@ -92,7 +92,7 @@ function palmTree(rand) {
   const {vertex,faces,rod,leaflet,geometry}=sprout()
   const lean=.12+rand()*.58
   const at=t=>new V(lean*t*t-.12*Math.sin(t*Math.PI),8*t,.186*Math.sin(t*4))
-  const n=16,layers=76
+  const n=10,layers=36
   let id=0
   const shades=[0x715b49,0x927961,0x927456,0x6d513c]
   const spacing=Array.from({length:layers+1},()=>.58+rand()*.76)
@@ -115,8 +115,8 @@ function palmTree(rand) {
       id++
     }
   }
-  for(let j=0;j<300;j++){
-    const a=2.3999*j,t=.012+j*.00318,crown=t**21
+  for(let j=0;j<120;j++){
+    const a=2.3999*j,t=.012+j*.008,crown=t**21
     const p=at(t),r=.178+.084*(1-t)+.085*Math.exp(-17*t)+.161*crown
     const width=.034+.049*rand(),length=.055+.101*rand()
     const col=new T.Color(shades[j%4]).multiplyScalar(.7+.47*rand())
@@ -127,25 +127,25 @@ function palmTree(rand) {
     vertex(pt(width/r,0,.013),col)
     faces.push(base,base+1,base+2,base,base+2,base+3)
   }
-  for(let i=0;i<48;i++){
+  for(let i=0;i<24;i++){
     const a=i*2.4,col=new T.Color(i%2?0x906438:0x6d4c28)
     const t=.845+.14*rand(),base=at(t),end=base.clone().add(new V(Math.sin(a)*.42,.46*rand()-.22,Math.cos(a)*.42))
     rod(base,end,.18,.094,col)
   }
   const greens=[0x677a36,0x49642b,0x485f2e,0x576f2d,0x88924f,0x456836]
-  for(let j=0;j<32;j++){
+  for(let j=0;j<24;j++){
     const alpha=j*2.399+rand()*.34,c=Math.cos(alpha),s=Math.sin(alpha)
     const dir=new V(c,0,s),side=new V(-s,0,c)
-    const leafTint=new T.Color(j<27?greens[j%6]:j%2?0x997c41:0x877444).multiplyScalar(.84+rand()*.61)
-    const drop=1.82+j*.143+.47*rand()
-    const reach=(2.82+rand()*1.15)*(j<6?.54+j*.062:j>24?.89:1)
-    const start=at(1.009-.0037*j)
+    const leafTint=new T.Color(j<20?greens[j%6]:j%2?0x997c41:0x877444).multiplyScalar(.84+rand()*.61)
+    const drop=1.82+j*.19+.47*rand()
+    const reach=(2.82+rand()*1.15)*(j<5?.54+j*.062:j>18?.89:1)
+    const start=at(1.009-.0049*j)
     const tip=t=>start.clone().addScaledVector(dir,t*reach).add(new V(0,4.05*t-drop*t*t,0))
     for(let i=0;i<7;i++){
       const r=.045-.0055*i
       rod(tip(i/7),tip((i+1)/7),r,r-.0051,leafTint,4)
     }
-    const leaves=29+Math.floor(rand()*8)
+    const leaves=20+Math.floor(rand()*6)
     for(const d of [-1,1])for(let i=0;i<leaves;i++){
       const t=.1+.86*(i+rand()*.42)/leaves
       const root=tip(t)
@@ -286,19 +286,25 @@ export function planting(root, time) {
         const k=.86+.27*rand()
         tree.setColorAt(i,new T.Color(k,k*(.93+.17*rand()),k))
       })
-      tree.receiveShadow=tree.castShadow=true
+      tree.receiveShadow=true
       const tall=g===palm||g===fruitTree
+      tree.castShadow=tall
       if(!tall)tree.layers.set(1)
       tree.computeBoundingSphere()
       const {center,radius}=tree.boundingSphere
-      groups.push({tree,g,x:center.x,z:center.z,r:(tall?254:92)+radius,near:(radius+9)**2,mid:(radius+(tall?60:32))**2})
+      groups.push({tree,g,x:center.x,z:center.z,r:(tall?200:80)+radius,rc:(tall?140:58)+radius,near:(radius+9)**2,mid:(radius+(tall?42:24))**2})
       root.add(tree)
     }
     cells.clear()
+    let prevX=NaN,prevZ=NaN,prevQuality
     return (p,compact)=>{
-      for(const {tree,g,x,z,r,near,mid} of groups){
+      if(compact===prevQuality&&Number.isFinite(prevX)&&(p.x-prevX)**2+(p.z-prevZ)**2<9)return
+      prevQuality=compact
+      prevX=p.x;prevZ=p.z
+      for(const {tree,g,x,z,r,rc,near,mid} of groups){
         const d=(x-p.x)**2+(z-p.z)**2
-        tree.visible=d<r*r
+        const limit=compact?rc:r
+        tree.visible=d<limit*limit
         if (!tree.visible) continue
         tree.geometry=d>mid?(g.userData.distant||g):compact||d>near?(g.userData.coarse||g):g
       }

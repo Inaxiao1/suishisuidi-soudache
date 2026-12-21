@@ -29,7 +29,7 @@ export function entryDialog({ data, entryDraft }) {
     ? room.spread || room.members.length > 2
       ? '房主从选定位置入场，其他成员分散入场。'
       : '两人从同一片区域入场。'
-    : '小队一起入场。真人匹配遇到选点冲突时，系统会分开安排。'
+    : '小队一起入场。公开匹配遇到选点冲突时，系统会分开安排。'
   const option = (e, i, marker) => {
     const label = e ? escapeHtml(e.name) : '自动分配'
     const attrs = `data-lobby="entryPick" data-index="${i}" aria-pressed="${i === entryDraft}"`

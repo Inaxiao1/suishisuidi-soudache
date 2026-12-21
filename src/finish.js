@@ -1,6 +1,8 @@
+import { stormArcs } from './stormFinish.js'
 // Surface treatment for the close-range meshes. Detail is stable in object space.
 import * as T from 'three'
 import { cuffFabric } from './gloveFabric.js'
+import { coatLens, coatPart } from './attachments/coating.js'
 import { coatGallery } from './galleryFinish.js'
 import { canvasTex, randomSequence, mat } from './render.js'
 
@@ -217,14 +219,22 @@ const liveryShader = `
 // Bevel highlights get a thin scuffed metal edge, weighted by curvature and roughness.
 export function finishRig(root, prism, near = true) {
   const copy = new Map()
+  const skinFx = { value: new T.Vector4(0, 0, -1, 0) }
+  const panels = []
+  let active = null, arcs
   const livery = { value: new T.Vector2() }
   root.traverse((o) => {
     if (!o.isMesh) return
     if (!copy.has(o.material)) {
       const m = o.material.clone()
       const foil = m.userData.foil
+      const skinPanel = m.userData.studioId === 0 && m.userData.surface && m.userData.surface !== 'glass'
+      if (skinPanel) panels.push(m)
       m.customProgramCacheKey = () =>
-        (near ? 'near' : 'stage') + (foil ? 'pearl' : 'standard') + (m.userData.surface ? '/gallery' : '')
+        (skinPanel && active ? active : '') +
+        (near ? 'near' : 'stage') +
+        (foil ? 'pearl' : 'standard') +
+        (m.userData.surface ? '/gallery' : m.userData.machined ? '/part' : m.userData.optical ? '/lens' : '')
       m.onBeforeCompile = (shader) => {
         if (foil) {
           shader.uniforms.prism = prism
@@ -281,7 +291,9 @@ export function finishRig(root, prism, near = true) {
             roughnessFactor=clamp(roughnessFactor,.27,.86);
           #endif`,
           )
-        if (m.userData.surface) coatGallery(shader, m)
+        if (m.userData.surface) coatGallery(shader, m, skinPanel && active, skinFx)
+        else if (m.userData.machined) coatPart(shader)
+        else if (m.userData.optical) coatLens(shader)
       }
       copy.set(o.material, m)
     }
@@ -289,5 +301,19 @@ export function finishRig(root, prism, near = true) {
     o.receiveShadow = !o.material.transparent
     o.castShadow = !o.material.transparent && !o.material.isMeshBasicMaterial
   })
-  return (style) => livery.value.set(style?.pattern ?? 0, style?.accent ?? 0)
+  return (style, skin, time = 0, pose) => {
+    const enabled = panels.length && (skin === 'm4-tide' || skin === 'm4-storm') ? skin : null
+    if (active !== enabled) {
+      active = enabled
+      for (const m of panels) m.needsUpdate = true
+    }
+    if (active === 'm4-storm' && (pose || time)) arcs ??= stormArcs(root)
+    arcs?.(active === 'm4-storm', time, pose)
+    if (active) {
+      const reload = pose?.reload
+      const shot = pose?.lastShot > 0 ? Math.max(0, 1 - Math.abs(time - pose.lastShot) * 6) : 0
+      skinFx.value.set(time, pose?.inspectWeight ?? 0, reload ? (1 - reload) * 1.2 - .16 : -1, shot * (1 - (pose?.aim ?? 0)))
+    }
+    livery.value.set(style?.pattern ?? 0, style?.accent ?? 0)
+  }
 }

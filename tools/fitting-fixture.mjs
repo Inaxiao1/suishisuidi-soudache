@@ -3,6 +3,7 @@
 import { join } from 'node:path'
 import { openProfiles } from '../server/profiles.js'
 import { writeTemplate } from '../src/planLibrary.js'
+import { ammoFor } from '../src/content/ammunition.js'
 import { gearOf, gearId } from '../src/kitCatalog.js'
 import { encodeKit } from '../src/kit.js'
 import { deposit } from '../src/cargo.js'
@@ -25,7 +26,7 @@ export function seedFitting(dir, id) {
         ['ammo', 'safe', 0, 0],
         ['ammo', 'safe', 1, 0],
       ]
-      for (const id of ['pass', 'plate', 'aid', 'aid', 'ammo', 'ammo'])
+      for (const id of ['pass', 'plate', 'aid', 'aid', ...Array(4).fill(ammoFor({ weapon: 5 })[0])])
         deposit(q, id, { source: 'starter', bound: true })
       for (const condition of [35, 90]) deposit(q, gearId('vest', 3), { condition })
       for (const [i, name] of names.entries()) {
@@ -46,7 +47,7 @@ export function seedFitting(dir, id) {
             index: i,
             name,
             code: encodeKit({ gear }),
-            supplies,
+            supplies: supplies.map(([id, ...pos]) => [id === 'ammo' ? ammoFor(gear)[0] : id, ...pos]),
             orderLife: { vest: 85 },
           })
         )

@@ -101,6 +101,11 @@ export function openIdentity(path, { secure = false, registrationKey = '', now =
         user_id TEXT NOT NULL REFERENCES online_users(id) ON DELETE CASCADE,
         expires INTEGER NOT NULL
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS toy_accounts(
+        id TEXT PRIMARY KEY REFERENCES online_users(id) ON DELETE CASCADE
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS toy_nonces(nonce BLOB PRIMARY KEY, expires INTEGER NOT NULL) STRICT;
+      CREATE INDEX IF NOT EXISTS toy_expiry ON toy_nonces(expires);
       CREATE INDEX IF NOT EXISTS online_sessions_expiry ON online_sessions(expires);
       CREATE INDEX IF NOT EXISTS online_sessions_account ON online_sessions(user_id, expires);
       PRAGMA busy_timeout = 0;
@@ -133,10 +138,14 @@ export function openIdentity(path, { secure = false, registrationKey = '', now =
         const result = identify()
         const token = randomBytes(32).toString('base64url')
         expire.run(time)
-        save.run(digest('session', token), result.user.id, time + lifetime * 1000)
+        save.run(
+          digest(result.user.toy ? 'toy-session' : 'session', token),
+          result.user.id,
+          time + (result.user.toy ? 6 * 3600 : lifetime) * 1000,
+        )
         prune.run(result.user.id)
         db.exec('COMMIT')
-        return { ...result, cookie: cookie(token, lifetime) }
+        return result.user.toy ? { ...result, bearer: token } : { ...result, cookie: cookie(token, lifetime) }
       })
     } catch (err) {
       if (err.status < 500) slot.failures++
@@ -172,6 +181,49 @@ export function openIdentity(path, { secure = false, registrationKey = '', now =
     })
   }
 
+  function enterToy(verified, nickname, ip) {
+    return issue(ip, () => {
+      const { id, replay, expires } = verified
+      if (replay) {
+        db.prepare('DELETE FROM toy_nonces WHERE expires<=?').run(now())
+        if (!db.prepare('INSERT OR IGNORE INTO toy_nonces VALUES(?,?)').run(replay, expires).changes)
+          throw failure(401, '登录凭证已使用，请重新获取')
+      }
+      const existing = db
+        .prepare('SELECT name FROM online_users JOIN toy_accounts USING(id) WHERE id=?')
+        .get(id)
+      if (existing) return { user: { id, name: existing.name, toy: true } }
+      const safe =
+        typeof nickname === 'string'
+          ? Array.from(nickname.trim().replace(/[^\p{L}\p{N}_-]/gu, ''))
+              .slice(0, 16)
+              .join('')
+          : ''
+      const alias = safe || '干员' + id.slice(0, 6)
+      for (const name of [
+        alias,
+        alias.slice(0, 9) + '_' + id.slice(0, 6),
+        '干员' + id.replaceAll('-', '').slice(0, 14),
+      ]) {
+        if (insert.run(id, name, randomBytes(32)).changes) {
+          db.prepare('INSERT INTO toy_accounts VALUES(?)').run(id)
+          return { user: { id, name, toy: true } }
+        }
+      }
+      throw failure(409, '无法分配干员名')
+    })
+  }
+  function readToy(auth) {
+    return access(() => {
+      const raw = auth?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1]
+      const user = raw && session.get(digest('toy-session', raw), now())
+      return user ? { ...user, toy: true } : null
+    })
+  }
+  function logoutToy(auth) {
+    const raw = auth?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1]
+    if (raw) access(() => remove.run(digest('toy-session', raw)))
+  }
   function read(req) {
     return access(() => {
       const token = sessionToken(req, name)
@@ -193,5 +245,5 @@ export function openIdentity(path, { secure = false, registrationKey = '', now =
     closed = true
   }
 
-  return Object.freeze({ register, login, read, logout, close })
+  return Object.freeze({ register, login, read, logout, enterToy, readToy, logoutToy, close })
 }

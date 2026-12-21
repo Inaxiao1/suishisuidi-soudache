@@ -573,10 +573,8 @@ export function addStudioOverlays(root, m, style, gear, frame) {
   receiverArt(root, frame, m)
   if (!gear.optic) ironPicture(frame, body, m)
   previewDress(body, m, frame, gear)
-  if (gear.optic) {
-    const { dot } = displayWindow(root, body, m, gear)
-    dot.removeFromParent()
-  } else batch(body)
+  root.userData.partCenters = body.userData.partCenters
+  batch(body)
 }
 
 function displayWindow(root, body, m, gear, plain = false) {
@@ -596,69 +594,8 @@ function displayWindow(root, body, m, gear, plain = false) {
         B(side * 0.023, 0.078, 0.064, 0.006, 0.003, 0.002, steel)
       }
     }
-  } else if (magnified) {
-    B(0, 0.057, center, 0.062, 0.014, 0.13, black, 0.002)
-    for (const side of [-1, 1]) {
-      B(0.034 * side, 0.062, center, 0.012, 0.028, 0.106, steel, 0.003)
-      B(0.043 * side, 0.083, center, 0.012, 0.03, 0.049, dark, 0.002)
-    }
-  } else {
-    // Open, coated frame. Only the holographic variant uses the full hood.
-    B(0, 0.058, center, 0.071, 0.013, 0.115, black, 0.002)
-    B(0, 0.069, center - 0.012, 0.067, 0.018, 0.077, slate, 0.004)
-    B(0, 0.075, center + 0.006, 0.061, 0.013, 0.057, dark, 0.002)
-    B(0, 0.075, center + 0.024, 0.052, 0.012, 0.025, black, 0.004)
-    B(0, 0.076, center + 0.036, 0.039, 0.005, 0.002, inner, 0.001)
-    if (compact) {
-      const wide = optic === 5
-      const outer = arch(wide ? 0.089 : 0.072, 0.075, wide ? 0.142 : 0.135, wide ? 0.016 : 0.021)
-      outer.holes.push(arch(wide ? 0.078 : 0.061, 0.081, wide ? 0.136 : 0.129, wide ? 0.014 : 0.018))
-      const geo = new T.ExtrudeGeometry(outer, {
-        depth: wide ? 0.021 : 0.014,
-        bevelThickness: 0.00065,
-        bevelSize: 0.00055,
-        bevelSegments: 2,
-        curveSegments: 16,
-      })
-      project(geo, 0.17)
-      mesh(body, geo, black, 0, 0, center)
-      for (const side of [-1, 1]) head(body, side * 0.031, 0.069, center + 0.033, 0.005, m, 'z', 0.45)
-    } else {
-      for (const [z, w, top, r, thick, material] of [
-        [-0.013, 0.078, 0.137, 0.013, 0.024, slate],
-        [-0.018, 0.08, 0.138, 0.014, 0.005, dark],
-        [0.012, 0.077, 0.136, 0.013, 0.004, steel],
-        [0.016, 0.074, 0.134, 0.012, 0.003, black],
-      ]) {
-        const edge = arch(w, 0.069, top, r)
-        edge.holes.push(arch(0.064, 0.08, 0.13, 0.009))
-        const geo = new T.ExtrudeGeometry(edge, {
-          depth: thick,
-          bevelSize: 0.00065,
-          bevelThickness: 0.0007,
-          bevelSegments: 2,
-          curveSegments: 10,
-        })
-        project(geo, 0.185)
-        mesh(body, geo, material, 0, 0, center + z)
-      }
-      for (const k of [-1, 1]) {
-        B(k * 0.038, 0.064, center, 0.012, 0.027, 0.109, dark, 0.003)
-        B(k * 0.041, 0.066, center, 0.009, 0.017, 0.1, slate, 0.002)
-        for (const z of [-0.033, 0.031]) head(body, k * 0.046, 0.066, center + z, 0.0064, m, 'x', 0.8 * k)
-        B(k * 0.032, 0.079, center - 0.005, 0.013, 0.025, 0.049, dark, 0.003)
-        B(k * 0.025, 0.067, center + 0.048, 0.009, 0.015, 0.019, inner, 0.002)
-        head(body, k * 0.023, 0.064, center + 0.057, 0.0037, m, 'z', 0.5)
-        B(k * 0.022, 0.073, center + 0.046, 0.006, 0.002, 0.004, ochre)
-        C(k * 0.041, 0.094, center, 0.008, 0.006, black, 'x', 20)
-        C(k * 0.045, 0.094, center, 0.0068, 0.003, oxide, 'x', 20)
-        B(k * 0.047, 0.094, center, 0.001, 0.002, 0.008, steel)
-      }
-      label(body, -0.046, 0.066, center, 0.039, 0.008, '随时随地搜打撤', '#deded9', null, -PI / 2)
-      label(body, 0, 0.069, center + 0.044, 0.027, 0.005, '17', '#bcbdbb')
-    }
   }
-  if (!plain) {
+  if (bare && !plain) {
     // Rear accents that remain legible when the camera is aligned.
     B(0, 0.053, 0.095, 0.051, 0.009, 0.043, dark, 0.002)
     B(0, 0.058, 0.095, 0.036, 0.006, 0.035, slate, 0.001)

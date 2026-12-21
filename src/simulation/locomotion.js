@@ -92,7 +92,10 @@ export function advanceMovement(
   const traveled = move(p, p.vx * dt, p.vz * dt, boxes, 0.32, p.height)
   const landed = advanceVertical(p, boxes, dt)
   p.height = character.height - 0.58 * p.crouch - p.glide * 0.23
-  p.phase += traveled * (2.83 - 0.73 * p.sprint) * (1 - p.glide * 0.85)
+  // One full left/right cycle in 0.60 s at unloaded firearm sprint speed.
+  // Follow distance so a heavy load or pushing into a wall slows the cycle.
+  const rate = p.slot === 1 ? 2.83 - 0.73 * p.sprint : 2.22 - 0.69 * p.sprint
+  p.phase += traveled * rate * (1 - p.glide * 0.85)
   p.bob = damp(
     p.bob,
     p.ground && traveled > 0.001 && !p.slide ? (0.56 + 0.44 * p.sprint) * (1 - p.aim * 0.83) : 0,

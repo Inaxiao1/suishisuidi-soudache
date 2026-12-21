@@ -67,7 +67,14 @@ test('新增图标、市场报价与掉落池不缺项，普通与稀有池的�
     assert.ok(lootCatalog.tradeItems.includes(id))
     assert.ok(lootCatalog.pools.工具箱.weights[id] > 0)
     const icon = kitArt(k, t)
-    assert.doesNotMatch(icon, /NaN|undefined/)
+    // Base64 can contain "NaN" by chance. Check the binary payload and
+    // the surrounding SVG attributes independently.
+    const payload = icon.match(/href="data:image\/webp;base64,([A-Za-z0-9+/]+={0,2})"/)?.[1]
+    assert.ok(payload, id)
+    const file = Buffer.from(payload, 'base64')
+    assert.equal(file.toString('ascii', 0, 4), 'RIFF', id)
+    assert.equal(file.readUInt32LE(4) + 8, file.length, id)
+    assert.doesNotMatch(icon.replace(payload, ''), /NaN|undefined/)
     return icon
   })
   assert.equal(new Set(art).size, 58)

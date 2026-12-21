@@ -19,6 +19,7 @@ let host, browser
 try {
   await mkdir(shots, { recursive: true })
   host = await openWeb({
+  fixtureAccounts: true,
     host: '127.0.0.1',
     port: 0,
     publicDir: resolve('output/online/public'),

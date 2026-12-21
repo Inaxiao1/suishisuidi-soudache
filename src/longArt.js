@@ -2,7 +2,7 @@
 // Coordinates are local illustration units. The central figure's animated
 // contact patches and the eye frame are inherited from the common pose.
 import * as T from 'three'
-import { ornaments } from './collectionArt.js'
+import { dressParts } from './attachments/model.js'
 import { outline } from './artOutline.js'
 import { PI, box, cyl, mesh, project, group } from './render.js'
 
@@ -10,47 +10,47 @@ import { PI, box, cyl, mesh, project, group } from './render.js'
 // motif. No shape, palette, or material affects gameplay.
 const looks = {
   rifle: [
-    ['delta', 405, 647, 460, 'line', 5, 'crown'],
-    ['bridge', 382, 551, 519, 'scale', 7, 'arc'],
-    ['veil', 438, 621, 418, 'facet', 4, 'plain'],
-    ['loop', 374, 712, 548, 'lattice', 8, 'spine'],
+    ['delta', 405, 647, 460, 'line', 5],
+    ['bridge', 382, 551, 519, 'scale', 7],
+    ['veil', 438, 621, 418, 'facet', 4],
+    ['loop', 374, 712, 548, 'lattice', 8],
   ],
   smg: [
-    ['paper', 315, 402, 389, 'scale', 3, 'plain'],
-    ['sail', 332, 448, 350, 'lattice', 3, 'arc'],
-    ['fin', 274, 489, 388, 'facet', 3, 'plain'],
-    ['bridge', 325, 372, 361, 'line', 2, 'crown'],
+    ['paper', 315, 402, 389, 'scale', 3],
+    ['sail', 332, 448, 350, 'lattice', 3],
+    ['fin', 274, 489, 388, 'facet', 3],
+    ['bridge', 325, 372, 361, 'line', 2],
   ],
   sniper: [
-    ['veil', 448, 899, 609, 'line', 11, 'arc'],
-    ['loop', 483, 814, 565, 'lattice', 10, 'spine'],
-    ['delta', 427, 949, 612, 'facet', 7, 'crest'],
-    ['bridge', 463, 896, 741, 'scale', 11, 'arc'],
+    ['veil', 448, 899, 609, 'line', 11],
+    ['loop', 483, 814, 565, 'lattice', 10],
+    ['delta', 427, 949, 612, 'facet', 7],
+    ['bridge', 463, 896, 741, 'scale', 11],
   ],
   marksman: [
-    ['sail', 446, 768, 560, 'facet', 7, 'spine'],
-    ['delta', 427, 695, 610, 'line', 10, 'arc'],
-    ['fin', 405, 830, 522, 'scale', 7, 'crest'],
-    ['veil', 407, 735, 628, 'lattice', 13, 'crown'],
+    ['sail', 446, 768, 560, 'facet', 7],
+    ['delta', 427, 695, 610, 'line', 10],
+    ['fin', 405, 830, 522, 'scale', 7],
+    ['veil', 407, 735, 628, 'lattice', 13],
   ],
   shotgun: [
-    ['fin', 439, 716, 515, 'scale', 6, 'plain'],
-    ['paper', 319, 578, 425, 'line', 5, 'plain'],
-    ['sail', 419, 657, 596, 'facet', 7, 'crown'],
-    ['veil', 454, 790, 483, 'lattice', 6, 'plain'],
+    ['fin', 439, 716, 515, 'scale', 6],
+    ['paper', 319, 578, 425, 'line', 5],
+    ['sail', 419, 657, 596, 'facet', 7],
+    ['veil', 454, 790, 483, 'lattice', 6],
   ],
   lmg: [
-    ['bridge', 432, 745, 653, 'lattice', 13, 'crown'],
-    ['sail', 426, 672, 533, 'scale', 8, 'crest'],
-    ['loop', 407, 776, 714, 'line', 15, 'arc'],
-    ['delta', 447, 687, 636, 'facet', 8, 'spine'],
+    ['bridge', 432, 745, 653, 'lattice', 13],
+    ['sail', 426, 672, 533, 'scale', 8],
+    ['loop', 407, 776, 714, 'line', 15],
+    ['delta', 447, 687, 636, 'facet', 8],
   ],
 }
 export function artwork(style = {}) {
   const family = Object.hasOwn(looks, style?.family) ? style.family : 'rifle'
   const index = Number.isInteger(style?.index) && style.index >= 0 && style.index < 4 ? style.index : 0
-  const [wing, tail, nose, span, motif, repeat, crown] = looks[family][index]
-  return { family, index, wing, tail, nose, span, motif, repeat, crown }
+  const [wing, tail, nose, span, motif, repeat] = looks[family][index]
+  return { family, index, wing, tail, nose, span, motif, repeat }
 }
 
 function palette(model, m, art) {
@@ -532,111 +532,6 @@ function oxide(m, index) {
   return [m.oxide, m.slate, m.black, m.steel][index]
 }
 
-function drawCrown(m, a, p) {
-  const { crown: type, index, family } = a
-  const { rect, ring, stud, bright, accent, panel } = p
-  const { slate, oxide, steel, black, dark, inner } = m
-  // Crests are ornamental masks around the inherited animated viewing frame.
-  if (type === 'plain') return
-  const r = type === 'crest' ? 53 : 45
-  const span =
-    a.zoomArt === 6 ? 272 : type === 'crest' ? 209 : type === 'arc' ? 116 : type === 'spine' ? 161 : 65
-  const center = type === 'crest' ? -27 : -12
-  if (type === 'crest' || type === 'arc') {
-    // Hollow swept band in the yz-aligned object's display plane.
-    for (const [offset, mat, width, s] of [
-      [0, black, span, r],
-      [-0.46, slate, 12, r + 4],
-      [-0.37, bright, 5, r + 4],
-      [0.42, oxide, 10, r + 2],
-      [0.48, black, 7, r + 3],
-    ]) {
-      const shell = cyl(p.root, 0, 105, center + span * offset, s, width, mat, 'z', 36)
-      shell.geometry.dispose()
-      shell.geometry = new T.CylinderGeometry(s, s, width, 40, 1, true)
-      const uv = shell.geometry.attributes.uv
-      for (let i = 0; i < uv.count; i++)
-        uv.setXY(i, (uv.getX(i) * 2 * PI * s) / 0.22, (uv.getY(i) * width) / 0.22)
-    }
-    for (const i of [-1, 1]) {
-      const shape = new T.Shape()
-      shape.absarc(0, 0, r + 3, 0, 2 * PI, false)
-      const inside = new T.Path()
-      inside.absarc(0, 0, 35, 0, 2 * PI, true)
-      shape.holes.push(inside)
-      const geo = new T.ExtrudeGeometry(shape, {
-        steps: 1,
-        depth: 4,
-        bevelSize: 0.8,
-        bevelThickness: 0.8,
-        bevelSegments: 1,
-        curveSegments: 22,
-      })
-      project(geo, 0.22)
-      mesh(p.root, geo, black, 0, 105, center + i * span * 0.48)
-    }
-    for (let j = 0; j < 24; j++) {
-      const angle = (j * PI) / 12
-      rect(
-        (r + 1) * Math.sin(angle),
-        105 + (r + 1) * Math.cos(angle),
-        center + span * 0.27,
-        4,
-        3.6,
-        span * 0.14,
-        slate,
-      ).rotation.z = -angle
-    }
-    for (const k of [-1, 1]) {
-      rect(k * r, 104, center, 12, 19, span * 0.39, dark, 2.5)
-      stud(k * (r + 6), 104, center, 7)
-    }
-  } else if (type === 'spine') {
-    for (const k of [-1, 1]) {
-      panel(
-        k * 39,
-        7,
-        [
-          [72, 62],
-          [58, 73],
-          [12, 77],
-          [0, 137],
-          [-51, 137],
-          [-101, 71],
-          [-121, 56],
-          [72, 56],
-        ],
-        dark,
-        1,
-        [
-          [
-            [-4, 88],
-            [-23, 123],
-            [-42, 123],
-            [-72, 88],
-          ],
-        ],
-      )
-      rect(k * 42, 66, -23, 4, 6, 132, bright, 1)
-      stud(k * 44, 76, -2, 5)
-    }
-    rect(0, 139, -25, 83, 6, 63, slate, 1.6)
-    for (let i = 0; i < 4; i++) rect(0, 143, -11 - 10 * i, 66, 3, 6, black)
-  } else {
-    rect(0, 141, -15, 62, 5, 32, black, 2)
-    for (const k of [-1, 1]) {
-      rect(k * 39, 116, -14, 5, 33, 38, oxide, 1.5)
-      rect(k * 42, 119, -14, 3, 8, 29, bright, 0.8)
-      rect(k * 44, 119, -8, 1, 3, 7, accent)
-    }
-  }
-  if (family === 'sniper' || family === 'marksman') {
-    for (const k of [-1, 1]) rect(k * 38, 59, -55, 14, 10, 143, black, 2)
-    rect(0, 56, -94, 49, 7, 107, dark, 1)
-    for (let i = 0; i < index + 1; i++) rect(0, 60, -108 - i * 11, 59, 10, 5, i ? steel : accent)
-  }
-}
-
 function drawSignature(m, a, p) {
   const { family, index } = a,
     { rect, panel, stud, accent, bright } = p
@@ -712,18 +607,16 @@ function drawSignature(m, a, p) {
 // The contact patch is the centre of the original animated game rig.
 export function drawShell(model, m, a, gear) {
   const p = palette(model, m, a)
-  drawWing(m, a, p)
+  if (!gear?.stock) drawWing(m, a, p)
   drawNose(m, a, p)
-  drawCrown(m, a, p)
   drawSignature(m, a, p)
-  ornaments(m, a, p, gear)
+  dressParts(model, m, a, gear, null, null, true)
   p.finishUV()
 }
 
 export function previewDress(model, m, frame, gear, camera = false) {
   const a = frame.art,
     p = palette(model, m, a)
-  if (gear?.optic) drawCrown(m, a, p)
   const border = outline(frame)
   // Back the overlay with a small graded strip if the drawing is low here.
   // The shared view's transform and optical animation never move.
@@ -732,6 +625,7 @@ export function previewDress(model, m, frame, gear, camera = false) {
       [95, 32],
       [gear?.optic ? -12 : 50, gear?.optic ? 74 : 31],
     ]) {
+      if (z === 95 && gear?.optic) continue
       const edge = border(z).high - 5
       const ceiling = z === 95 ? 51 : 57
       if (edge < ceiling) {
@@ -740,11 +634,7 @@ export function previewDress(model, m, frame, gear, camera = false) {
       }
     }
   }
-  // On bullpups the magazine is behind the hand. Use its own centre
-  // for the surround, including when a barrel swaps the preview length.
-  const aft = frame.rig.id === 3 && frame.band
-  const well = aft ? (frame.x - frame.band.cx * frame.width) * 1000 : undefined
-  ornaments(m, a, p, gear, border, well)
+  dressParts(model, m, a, gear, border, frame, camera)
   p.finishUV()
 }
 

@@ -1,3 +1,4 @@
+import { ammunition } from '../content/ammunition.js'
 import { supplyIcon } from '../supplyIcon.js'
 import { usageText } from '../compartmentUI.js'
 import { lootCatalog } from '../content/loot.js'
@@ -43,6 +44,7 @@ export function art(id) {
 }
 
 export function copyNote(id, pos) {
+  if (ammunition[id]) return ammunition[id].level + '级'
   const count = childrenOf(pos).length
   if (wearSlots.includes(byId[id]?.slot)) return (pos.condition ?? 100) + '%'
   return count ? '含 ' + count + ' 件' : ''
@@ -56,7 +58,7 @@ export function itemCell(id, pos, i, { action, label, title, selected = false, b
   return `<button type="button" class="sw-cell" ${action} data-index="${i}"
     aria-pressed="${selected}" aria-label="${esc(label)}" title="${esc(title)}"
     style="--tone:${tint(id)};--unit:${Math.min(w, h)};--tilt:${rot ? 90 : 0}deg;grid-area:${y + 1}/${x + 1}/span ${h}/span ${w}">
-    ${art(id)}<span>${esc(byId[id].name)}</span>${badge ? `<b class="sw-badge">${esc(badge)}</b>` : ''}${marker}
+    ${art(id)}<span>${esc(ammunition[id]?.caliber ?? byId[id].name)}</span>${badge ? `<b class="sw-badge">${esc(badge)}</b>` : ''}${marker}
   </button>`
 }
 

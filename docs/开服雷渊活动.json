@@ -1,0 +1,14 @@
+{
+  "events": [
+    {
+      "id": "launch-m4-storm",
+      "title": "开服限定 · M4A1 雷渊",
+      "body": "关注蒙哥汗马利，给《在B站也能摸大红？我做了一款能联机的网页版搜打撤！》点赞、投币并收藏，返回这里核验，即可永久解锁 M4A1 专属特效皮肤「雷渊」。领取后在改枪台选择 M4A1，进入「个性化」穿戴。",
+      "conditions": [
+        { "type": "follow", "mid": "49800433" },
+        { "type": "triple", "bvid": "BV1m2UezUE3G" }
+      ],
+      "rewards": [{ "kind": "weaponSkin", "id": "m4-storm" }]
+    }
+  ]
+}

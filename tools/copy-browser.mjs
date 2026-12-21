@@ -44,6 +44,12 @@ export async function checkCopies({ page, workspace, register, origin, click, sh
     assert.equal(res.status(), 200, body.error)
     return body.profile
   }
+  const leaveSavedWorkshop = async () => {
+    await page.locator('#ops:not([aria-busy=true]) .ws-overview .sw-mod-tally').waitFor()
+    assert.equal(await page.locator('[data-lobby=editReset]').count(), 0)
+    await click(page, 'editBack')
+    await page.locator('.wh-drawer').waitFor()
+  }
   await page.reload()
   await page.waitForFunction(() => window.ready, null, { timeout: 50000 })
   await click(page, 'stash')
@@ -110,6 +116,7 @@ export async function checkCopies({ page, workspace, register, origin, click, sh
     state.gearUids.mag,
   )
   const beforeCost = edited.credits
+  await leaveSavedWorkshop()
   await click(page, 'workshop')
   const shop = async (k, t = 1) => {
     const button = page.locator('[data-part=' + k + ']')
@@ -146,14 +153,13 @@ export async function checkCopies({ page, workspace, register, origin, click, sh
   await click(page, 'editCompare')
   await shot(page, 'p0-original')
   await click(page, 'editCompare')
-  await click(page, 'editSave')
-  assert.match(await page.locator('[data-lobby=editSave]').innerText(), /确认支付/)
   const saved = await api('workshop', () => click(page, 'editSave'))
   const pos = saved.layout.stash.find((at) => at.uid === restored.layout.stash[stored].uid)
   assert.equal(Object.keys(pos.attached).length, 11)
   assert.equal(pos.attached.optic.id, gearId('optic', 4))
   assert.ok(saved.credits < beforeCost)
   assert.equal(saved.gearUids.weapon, applied.gearUids.weapon)
+  await leaveSavedWorkshop()
   await click(page, 'plan')
   await choose('weapon')
   await fitting('.ft-choice-actions [data-fit=edit]').click()

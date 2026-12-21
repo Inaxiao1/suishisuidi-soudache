@@ -1,4 +1,5 @@
 import { advanceMovement, jump } from '../simulation/locomotion.js'
+import { clampArenaPosition } from '../content/arena.js'
 import { STEP } from '../simulation/timing.js'
 
 // Only re-run movement. Animations, sounds, inventory and interaction commands
@@ -80,7 +81,9 @@ export function createPrediction(p, solids, slideDir) {
     for (const frame of history) {
       applyUntil(frame.tick)
       state.yaw = frame.yaw
+      const px = state.x, pz = state.z, py = state.y
       advanceMovement(state, solids, STEP, { ...frame.input, slideDir: direction })
+      if (p.arenaBounds) clampArenaPosition(p.arenaBounds, state, px, pz, py)
     }
     applyUntil(Infinity)
     for (const k of physics) p[k] = state[k]

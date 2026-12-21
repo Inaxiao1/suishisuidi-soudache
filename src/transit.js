@@ -218,7 +218,10 @@ export function transit(boxes) {
     }
     return first
   }
-  function route(start, goal, pressure) {
+  // Real-time agents can trade a slightly longer path for a fixed search
+  // budget. The atlas and patrols keep the original unbounded A* search.
+  function route(start, goal, pressure, budget = Infinity) {
+    const weight = budget < Infinity ? 1.8 : 1
     const from = nearest(start),
       to = nearest(goal)
     if (from < 0 || to < 0 || from === to) return []
@@ -248,10 +251,10 @@ export function transit(boxes) {
       // The octile lower bound remains valid across ramps and slopes.
       // On ties prefer the cell nearer the destination.
       const h = Math.max(dx, dz) + (Math.SQRT2 - 1) * Math.min(dx, dz)
-      push(j, g + h + 0.000001 * h)
+      push(j, g + weight * h + 0.000001 * h)
     }
     // The heap is preallocated. Only size tracks the remaining frontier.
-    while (size) {
+    while (size && budget-- > 0) {
       const n = pop()
       if (stamp[n] === -pass) continue
       stamp[n] = -pass

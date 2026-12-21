@@ -1,3 +1,4 @@
+import { ammunition } from './ammunition.js'
 import { freezeTree as freeze } from './immutable.js'
 import { grades, parts } from '../kitCatalog.js'
 import { lootDefinitions } from './lootConfig.js'
@@ -206,14 +207,16 @@ function compilePools(config, byId, slots) {
     if (incoming.length) {
       // Only common rows donate probability. Keep the rare tail in its
       // original relative order and do not renormalise the whole pool.
-      const donors = ids.filter((id) => byId[id].category !== 'gear' && byId[id].grade <= donorMaxGrade)
+      // All grades share the original ammo budget and remain contiguous.
+      const common = id => byId[id].grade <= donorMaxGrade || !!ammunition[id]
+      const donors = ids.filter((id) => byId[id].category !== 'gear' && common(id))
       const sum = (list) => list.reduce((n, id) => n + weights[id], 0)
       const scale = sum(incoming),
         mass = sum(donors)
       check(scale < mass, 'pools.' + name, '普通物资权重不足以分配给装备')
       for (const id of donors) weights[id] *= 1 - scale / mass
       for (const id of ids)
-        if (byId[id].category !== 'gear' && byId[id].grade > donorMaxGrade) {
+        if (byId[id].category !== 'gear' && !common(id)) {
           const value = weights[id]
           delete weights[id]
           weights[id] = value

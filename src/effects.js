@@ -110,6 +110,7 @@ export function frontEffects(rig, root, m) {
     })
     if (!bounds.isEmpty()) bounds.getCenter(outlet).z=bounds.min.z-.012
     flashGain=gear?.muzzle===1 ? .12 : gear?.muzzle===2 ? .33 : 1
+    return -outlet.z
   }
   let index = 0,
     last = -100

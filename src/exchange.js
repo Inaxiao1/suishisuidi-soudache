@@ -108,7 +108,9 @@ function account(q) {
 }
 // A restored order owns one specific item. Never accept a second copy of a
 // serial number or let a completed order reappear in the open queue.
-function restoreAccount(q) {
+function restoreAccount(q, strict) {
+  const existing = q.exchange?.orders
+  if (strict && existing !== undefined && !Array.isArray(existing)) throw Error('寄售记录损坏')
   if (typeof q.exchange !== 'object' || Array.isArray(q.exchange)) delete q.exchange
   const ex = account(q)
   if (!integer(ex.round)) ex.round = roundOf(q)
@@ -138,6 +140,7 @@ function restoreAccount(q) {
     ex.sequence = Math.max(ex.sequence, order.serial)
     return true
   })
+  if (strict && existing && existing.length !== ex.orders.length) throw Error('寄售物资无法安全结算')
   return ex
 }
 function record(q, type, id, delta, details) {
@@ -206,9 +209,9 @@ export function cancelExchange(q, serial) {
 
 // Lower offers clear first, then earlier postings at the same price.
 // Checking the saved round prevents extra fills or returns when reloading.
-export function settleExchange(q) {
+export function settleExchange(q, { strict = false } = {}) {
   const result = { sold: 0, returned: 0, mailed: 0, credits: 0 }
-  const ex = restoreAccount(q),
+  const ex = restoreAccount(q, strict),
     round = roundOf(q)
   if (ex.round >= round) return result
   // No listing lasts more than three actions. Skip gaps with no active orders.

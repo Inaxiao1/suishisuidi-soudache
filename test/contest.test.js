@@ -1,3 +1,4 @@
+import { initAmmo, refreshAmmo } from '../src/simulation/ammo.js'
 import { dispatch, escortLoops } from '../src/dispatch.js'
 import { patrols } from '../src/content/maps/patrols.js'
 import { floorAt, nearRect } from '../src/simulation/geometry.js'
@@ -306,7 +307,9 @@ test('同种子巡逻与伤害可重现，独立房间无共享目标或进度�
   const scenario = () => {
     const room = create({ patrols: true })
     const profile = fresh()
-    const player = room.admit('A', profile, 0, { x: -2, z: 4, yaw: 0 })
+    // Stand ahead of the patrol. A stationary actor behind a guard no
+    // longer generates a sound that would force it to turn around.
+    const player = room.admit('A', profile, 0, { x: -2, z: 0, yaw: Math.PI })
     return { room, player, profile }
   }
   const x = scenario(),
@@ -418,7 +421,8 @@ test('双持切换期间不重复装填，主武器配件和余弹不影响手�
 
 test('手枪独立于主武器配件，滚轮跳过空栏，换装只调整对应弹匣且不增弹', () => {
   const gear = { weapon: 1, sidearm: 1, mag: 1, device: 1, muzzle: 1 }
-  const p = { ...loadWeapons(gear), gear, reserve: 90 }
+  const p = { ...loadWeapons(gear), gear, bag: [] }
+  initAmmo(p, 0)
   assert.equal(cycleKey(p, -1), 'Digit3')
   assert.ok(startSwitch(p, 2))
   advanceSwitch(p, 0.4)
@@ -427,10 +431,15 @@ test('手枪独立于主武器配件，滚轮跳过空栏，换装只调整对�
   assert.equal(gameStats(gear, true, 2).hasModule, false)
   gear.mag = 0
   resizeMagazine(p, gear, false)
-  assert.deepEqual([p.ammo, p.magSize, p.otherAmmo, p.reserve], [17, 17, 30, 95])
+  refreshAmmo(p)
+  assert.deepEqual([p.ammo, p.magSize, p.otherAmmo, p.reserve], [17, 17, 30, 90])
+  assert.equal(p.rounds.ammo, 95)
+  const previous = p.magAmmo.sidearm
   gear.sidearm = 2
   resizeMagazine(p, gear, true)
-  assert.deepEqual([p.ammo, p.magSize, p.otherAmmo, p.reserve], [8, 8, 30, 104])
+  refreshAmmo(p)
+  assert.deepEqual([p.ammo, p.magSize, p.otherAmmo, p.reserve], [0, 8, 30, 0])
+  assert.equal(p.rounds[previous], 107)
   gear.weapon = 0
   assert.equal(cycleKey(p, 1), 'Digit2')
   assert.equal(cycleKey(p, -1), 'Digit2')
@@ -487,4 +496,44 @@ test('双长枪和手枪各自保留弹匣，副武器的伤害、他人视角�
   advance(room, 140)
   assert.equal(self().ammo, 25)
   assert.equal(self().reserve, 89)
+})
+
+test('实战按规格校验，满匣可换高级弹，打断不拆盒，切枪与重连保留等级和备弹', () => {
+  const q = fresh(), room = create()
+  q.gear.secondary = 2
+  q.prepared = ['ammo556_3', 'ammo762s_2', 'ammo556_2']
+  q.layout.prepared = [{}, {}, { locked: true }]
+  q.secured = ['ammo762s_3']
+  let player = room.admit('A', q, 0, a)
+  const self = () => player.read().self
+  assert.equal(self().reserve, 120)
+  assert.equal(self().ammoLevel, 1)
+  perform(room, player, 1, 'use', { index: 1, inventory: 0, key: 'bag' }, 'denied')
+  perform(room, player, 2, 'reload')
+  perform(room, player, 3, 'switch', { slot: 3 })
+  advance(room, 140)
+  assert.equal(self().inventory, 0)
+  assert.equal(self().bag.length, 3)
+  assert.equal(self().reserve, 120)
+  perform(room, player, 4, 'reload')
+  advance(room, 140)
+  assert.equal(self().ammoLevel, 2)
+  assert.equal(self().inventory, 1)
+  assert.deepEqual(self().secured, ['ammo762s_3'])
+  perform(room, player, 5, 'switch', { slot: 0 })
+  advance(room, 30)
+  assert.equal(self().ammoLevel, 1)
+  perform(room, player, 6, 'reload')
+  advance(room, 140)
+  player = room.connect('A')
+  assert.equal(self().ammoLevel, 3)
+  assert.equal(self().inventory, 2)
+  assert.equal(self().ammo, 30)
+  assert.equal(self().reserve, 120)
+  assert.deepEqual(self().bag, ['ammo556_2'])
+  perform(room, player, 7, 'use', { index: 0, inventory: 1, key: 'bag' }, 'stale')
+  perform(room, player, 8, 'use', { index: 0, inventory: 2, key: 'bag' }, 'denied')
+  perform(room, player, 9, 'switch', { slot: 3 })
+  advance(room, 30)
+  assert.equal(self().ammoLevel, 2)
 })

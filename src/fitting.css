@@ -1763,3 +1763,19 @@
     font-size: 1.16em;
   }
 }
+.ft-offers.ft-ammo {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.ft-shelf .ft-ammo-note {
+  padding: 0.7em 1.2em;
+  color: #b8cbc9;
+  line-height: 1.6;
+}
+.ft-grid .ft-tile:has([data-caliber]) em {
+  bottom: 36%;
+  left: 0;
+}
+.ft-grid .ft-tile:has([data-caliber]) small {
+  font-size: .72em;
+  letter-spacing: -.035em;
+}

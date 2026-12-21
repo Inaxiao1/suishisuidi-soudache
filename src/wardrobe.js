@@ -21,6 +21,7 @@ import {
 import { exhibition } from './modelArt.js'
 import { library } from './armory.js'
 import { outfitSwitcher } from './couture.js'
+import { patrolOutfit } from './guardOutfit.js'
 
 function oval(parent, x, y, z, w, h, d, material) {
   const o = mesh(parent, new T.SphereGeometry(1, 24, 16), material, x, y, z)
@@ -456,10 +457,11 @@ export function dress(model, bones, m, index, dyes) {
   const update = (q) => {
     route()
     pack.scale.copy(size).multiply(new V(1, 1 + 0.044 * q.levels[0], 0.97 + 0.135 * q.levels[0]))
-    med.visible = index === 1 || q.hasAid
+    med.visible = q.hasAid
     plates.visible = q.hasPlate
   }
-  update.dressGear = f ? outfitSwitcher({ helmet, vest, rig, pack }, m, dyes) : () => {}
+  update.dressGear = f ? outfitSwitcher({ helmet, vest, rig, pack }, m, dyes)
+    : index === 1 ? patrolOutfit(anchor, bones, m, dyes, { helmet, vest, pack, cable }) : () => {}
   return update
 }
 export function displayProp(style = library[0], gear, posed = true) {

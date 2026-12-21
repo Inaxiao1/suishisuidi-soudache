@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { BoxGeometry, Group, InstancedMesh, Matrix4, MeshBasicMaterial, PerspectiveCamera } from 'three'
+import { deviceProfile, memoryPressure } from '../src/device.js'
 import { HIGH_QUALITY, LOW_QUALITY, adaptiveResolution, renderBudget } from '../src/graphics.js'
 import { batchCells } from '../src/staticScene.js'
 import { cameraPreferences, preferences, saveCamera, savePreference } from '../src/online/preferences.js'
@@ -18,6 +19,35 @@ test('画质预算保持原高画质参数，低画质最多渲染 720p，手机
   assert.equal(budget(844, 390, 3).ratio, 1)
   assert.equal(budget(844, 390, 3, 0).ratio, 1.65)
   assert.equal(renderBudget(HIGH_QUALITY, 844, 390, 1, 2, 2048).shadowSize, 2048)
+})
+
+test('graphics profile covers Android, iPad, low-memory desktop, and high-memory desktop', () => {
+  const android = deviceProfile({ userAgent: 'Mozilla/5.0 Android 14 Mobile', maxTouchPoints: 5, deviceMemory: 2, hardwareConcurrency: 8 }, true)
+  assert.deepEqual({ kind: android.kind, tier: android.tier, compact: android.compact }, { kind: 'mobile', tier: 'low', compact: true })
+  const ipad = deviceProfile({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X) Mobile', platform: 'MacIntel', maxTouchPoints: 5, hardwareConcurrency: 8 }, true)
+  assert.deepEqual({ kind: ipad.kind, tier: ipad.tier, compact: ipad.compact }, { kind: 'mobile', tier: 'low', compact: true })
+  const lowDesktop = deviceProfile({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', maxTouchPoints: 0, deviceMemory: 2, hardwareConcurrency: 4 }, false)
+  assert.deepEqual({ kind: lowDesktop.kind, tier: lowDesktop.tier, compact: lowDesktop.compact }, { kind: 'desktop', tier: 'low', compact: true })
+  const highDesktop = deviceProfile({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X)', maxTouchPoints: 0, deviceMemory: 16, hardwareConcurrency: 12 }, false)
+  assert.deepEqual({ kind: highDesktop.kind, tier: highDesktop.tier, compact: highDesktop.compact }, { kind: 'desktop', tier: 'high', compact: false })
+  const heapLimited = deviceProfile(
+    { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', maxTouchPoints: 0, hardwareConcurrency: 8 },
+    false,
+    { memory: { jsHeapSizeLimit: 512 * 1024 ** 2 } },
+  )
+  assert.equal(heapLimited.tier, 'low')
+  assert.equal(heapLimited.loadConcurrency, 2)
+  assert.equal(memoryPressure({ memory: { usedJSHeapSize: 460, jsHeapSizeLimit: 512 } }), 0.8984375)
+  assert.equal(memoryPressure({}), 0)
+  assert.equal(renderBudget(HIGH_QUALITY, 1920, 1080, 2, 8, 8192, lowDesktop).samples, 2)
+  assert.equal(renderBudget(HIGH_QUALITY, 1920, 1080, 2, 8, 8192, lowDesktop).shadowSize, 2048)
+  assert.ok(renderBudget(LOW_QUALITY, 1920, 1080, 2, 8, 8192, android).ratio <= 0.95)
+  const mediumDesktop = deviceProfile({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', maxTouchPoints: 0, deviceMemory: 4, hardwareConcurrency: 8 }, false)
+  assert.equal(mediumDesktop.tier, 'medium')
+  assert.equal(mediumDesktop.compact, true)
+  assert.equal(mediumDesktop.activeDistance, 160)
+  assert.equal(renderBudget(HIGH_QUALITY, 2560, 1440, 2, 8, 8192, mediumDesktop).shadowSize, 2048)
+  assert.equal(renderBudget(HIGH_QUALITY, 1920, 1080, 2, 8, 8192, highDesktop).samples, 4)
 })
 
 test('旧设置和非法画质回退到高画质，单枪精校和灵敏度修改保留画质，重置生效', (t) => {

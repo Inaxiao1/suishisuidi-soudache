@@ -1,3 +1,5 @@
+import { RAID_SECONDS } from './simulation/timing.js'
+
 // Metres. The landing is a connected union of rectangles shared by the
 // navigation raster, collision strips, water surface, plan and deck meshes.
 export const inlet = {
@@ -22,7 +24,7 @@ export const inlet = {
   ]
 }
 export const landing = { id: 'J', mode: 'ferry', x: 372, z: 508, name: '海角码头' }
-export const berthTime = 16 * 60
+export const berthTime = RAID_SECONDS - 4 * 60
 export const approachSeconds = 60
 export const pierCargo=[
   [349, 466, '行李箱'],
@@ -48,7 +50,7 @@ export function waterIntervals(channel,z,left,right) {
 }
 // Use simulation time throughout. Pausing, delayed entry into view and
 // switching to the map cannot make the boat arrive before the gate opens.
-export function ferryAt(clock=1200) {
+export function ferryAt(clock=RAID_SECONDS) {
   const remaining = Math.max(0,clock-berthTime)
   const f = Math.min(1,remaining/approachSeconds)
   const speed = f*(2-f)

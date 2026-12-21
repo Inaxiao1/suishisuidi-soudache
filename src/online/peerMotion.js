@@ -99,6 +99,11 @@ export function createTimeline() {
   return { clear, push, sample, bufferMs: () => buffer }
 }
 
+// Metres per two footfalls, shared by the on-screen gait and audible steps.
+export function strideLength(speed, crouch) {
+  return (1.03 + speed * 0.265) * (1 - 0.22 * crouch)
+}
+
 // Drive footsteps by metres covered, not the number of received snapshots.
 // Resolve world travel in the animated avatar's +Z forward reference frame.
 export function createGait() {
@@ -109,7 +114,7 @@ export function createGait() {
   const arc = new Float64Array(6)
   let meleeAge = 1, meleeEvent
   let fired, shotTime = -Infinity
-  let search = 0, kick = 0, healing = 0, reload = 0, flinch = 0, attention = 0
+  let search = 0, kick = 0, healing = 0, reload = 0, flinch = 0, attention = 0, handTime = 0
   let turn = 0, pivot = 0, speed = 0, surge = 0, cycle = 1.35
   return (p, now) => {
     const dt = clamp((now - (time ?? now)) / 1000, 0, 0.18)
@@ -140,7 +145,7 @@ export function createGait() {
       lateral = smooth(lateral, (Math.cos(heading) * dx - Math.sin(heading) * dz) / distance, 22)
       forward = smooth(forward, (Math.sin(heading) * dx + Math.cos(heading) * dz) / distance, 22)
       // One cycle is two steps. The stride grows with speed, then shortens in a crouch.
-      cycle = (1.03 + velocity * 0.265) * (1 - 0.22 * p.crouch)
+      cycle = strideLength(velocity, p.crouch)
       gait += distance * 2 * Math.PI / cycle
     } else if (onGround && !sliding && Math.abs(angle) / elapsed > 0.4) {
       gait += Math.abs(angle) * 3.8
@@ -156,6 +161,9 @@ export function createGait() {
     attention = smooth(attention, p.attentive ? 1 : 0, 8)
     search = smooth(search, p.action === 'search' ? 1 : 0, 12)
     healing = smooth(healing, p.action === 'heal' ? 1 : 0, 8)
+    if (p.action === 'search' || p.action === 'heal') {
+      handTime = prev?.action === p.action ? handTime + dt : 0
+    }
     const melee = p.slot === 1
     if (melee && p.action === 'fire' && (p.actionTick !== meleeEvent || prev?.action !== 'fire')) {
       meleeEvent = p.actionTick
@@ -163,13 +171,13 @@ export function createGait() {
     } else meleeAge = melee ? Math.min(1, meleeAge + dt / SWING_SECONDS) : 1
     const [sweep, extend, raise, roll, retreat, turnBody] = meleeArc(meleeAge, arc)
     let flash = 0
-    if (p.bot) {
-      // Patrols only advance actionTick when firing. A snapshot may skip
-      // the brief fire label, or repeat it for several rendered frames.
+    if (!melee) {
+      // Guards only advance actionTick on a shot. Operators also advance
+      // it for reloading, switching, healing and searching.
       const event = p.actionTick
       const started = !event && p.action === 'fire' && prev?.action !== 'fire'
       if (started || (event && event !== fired && (p.action === 'fire' ||
-          (prev && event > (prev.actionTick ?? 0) && p.tick - event < TICK_HZ * 0.2)))) {
+          (p.bot && prev && event > (prev.actionTick ?? 0) && p.tick - event < TICK_HZ * 0.2)))) {
         shotTime = now
         fired = event
       }
@@ -177,7 +185,10 @@ export function createGait() {
       flash = Math.max(0, 1 - age / 65)
       kick = age < 260 ? Math.exp(-age / 82) * (1 - 0.63 * Math.cos(age * 0.086)) : 0
       if (age < 250) attention = 1
-    } else kick = smooth(kick, !melee && p.action === 'fire' ? 1 : 0, 24)
+    } else {
+      kick = 0
+      shotTime = -Infinity
+    }
     reload = smooth(reload, p.action === 'reload' ? 1 : 0, 9)
     prev = p
     time = now
@@ -188,7 +199,7 @@ export function createGait() {
     }
     return {
       gait, stride, cycle, feet, dt, now, turn, pivot, surge, speed, slide, fall, air, land,
-      lateral, forward, search, healing, kick, flash, reload, climb, flinch, attention, melee, sweep, extend, raise, roll, retreat, turnBody,
+      lateral, forward, search, healing, handTime, kick, flash, reload, climb, flinch, attention, melee, sweep, extend, raise, roll, retreat, turnBody,
     }
   }
 }

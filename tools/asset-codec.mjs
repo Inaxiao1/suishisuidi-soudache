@@ -15,7 +15,7 @@ export async function texture(source, name) {
   return result.length < source.length * 0.94 ? result : source
 }
 
-export async function model(source) {
+export async function model(source, compact = false, edge = 1024) {
   assert.equal(source.readUInt32LE(0), 0x46546c67)
   assert.equal(source.readUInt32LE(4), 2)
   assert.equal(source.readUInt32LE(8), source.length)
@@ -30,11 +30,13 @@ export async function model(source) {
   for (const [index, image] of scene.images.entries()) {
     if (image.mimeType !== 'image/jpeg' || image.bufferView === undefined) continue
     const view = scene.bufferViews[image.bufferView]
-    if (view.buffer !== 0 || view.byteLength < 65536) continue
+    if (view.buffer !== 0 || (!compact && view.byteLength < 65536)) continue
     const start = view.byteOffset ?? 0
     const before = bin.subarray(start, start + view.byteLength)
-    const after = await webp(before, normals.has(index) ? 89 : 86)
-    if (after.length >= before.length * 0.94) continue
+    const after = compact
+      ? await sharp(before).resize(edge, edge, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 90 }).toBuffer()
+      : await webp(before, normals.has(index) ? 89 : 86)
+    if (!compact && after.length >= before.length * 0.94) continue
     replacements.push({ start, stop: align(start + before.length), after })
     view.byteLength = after.length
     image.mimeType = 'image/webp'

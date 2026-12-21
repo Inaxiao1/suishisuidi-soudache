@@ -1,4 +1,6 @@
-import { batchCells, fixTransform, visibilityRanges } from './staticScene.js'
+import { graphicsProfile } from './device.js'
+import { batchCells, fixTransform, freezeSubtree, spatialSectors, visibilityRanges } from './staticScene.js'
+import { RAID_SECONDS } from './simulation/timing.js'
 import { officeDetail } from './officeDetail.js'
 import { reliefTable } from './reliefTable.js'
 import { galleryLight } from './galleryLight.js'
@@ -34,7 +36,9 @@ import { blocks, shafts } from './basin.js'
 export function expand(scene, arch, props, add, solids, palette) {
   const sky = group(scene),
     below = group(scene),
-    ranges = visibilityRanges()
+    // Static range and instance submission do not need to be rebuilt on every
+    // display frame. A small cadence reduces CPU work on phones and integrated GPUs.
+    ranges = visibilityRanges(12, graphicsProfile.staticCadence)
   const unit = new T.BoxGeometry(),
     rod = new T.CylinderGeometry(0.5, 0.5, 1, 16)
   const drum = new T.CylinderGeometry(0.5, 0.5, 1, 40)
@@ -140,7 +144,7 @@ export function expand(scene, arch, props, add, solids, palette) {
     scene.userData.rooms?.bake()
     gallery.bake(solids)
     finishSlabs.bake(solids)
-    const dim = 2048
+    const dim = graphicsProfile.contactMap
     const field = canvasTex(dim, dim, (c) => {
       c.fillStyle = 'white'
       c.fillRect(0, 0, dim, dim)
@@ -303,7 +307,7 @@ export function expand(scene, arch, props, add, solids, palette) {
   ]
   const tireGeo = new T.LatheGeometry(
     profile.map((q) => new T.Vector2(...q)),
-    24,
+    graphicsProfile.tier === 'low' ? 10 : graphicsProfile.tier === 'medium' ? 14 : 24,
   )
   function tire(x, y, z, r, w, yaw = 0) {
     primitive(tireGeo, x, y, z, r * 2, w, r * 2, 'rubber', yaw, 0, Math.PI / 2)
@@ -460,17 +464,67 @@ export function expand(scene, arch, props, add, solids, palette) {
     ;(cap ? ceiling : underground ? below : obj.material.transparent ? sky : city).add(obj)
     fixTransform(obj)
     if (small) obj.layers.set(1)
-    if (small || (!underground && !cap))
-      ranges.add(obj, obj.boundingSphere.radius + (small ? 58 : 363))
+    if (small || (!underground && !cap)) {
+      const activeDistance = graphicsProfile.activeDistance
+      ranges.add(obj, obj.boundingSphere.radius + (small ? Math.max(44, graphicsProfile.propDistance - 4) : activeDistance))
+    }
   }
+  // Only the instance buffers are used after baking. Discard the temporary Matrix4 lists.
+  batches.clear()
   for (const root of [sky, city, packed, below, ceiling, range.root]) fixTransform(root)
   // Terrain instances change detail levels but have fixed local transforms.
+  // Group static world-anchored nodes into spatial sectors and freeze them.
   // Keep articulated props and the water surface on their normal update path.
-  for (const part of range.root.children) {
-    if (part.isInstancedMesh) fixTransform(part)
-    else if (part.isGroup && part.children.length && part.children.every((o) => o.isInstancedMesh))
-      part.traverse(fixTransform)
+  const nearSectors = spatialSectors(range.root, 160)
+  const farSectors = spatialSectors(range.root, 180)
+  const isIdentity = (o) =>
+    o.position.x === 0 &&
+    o.position.y === 0 &&
+    o.position.z === 0 &&
+    o.rotation.x === 0 &&
+    o.rotation.y === 0 &&
+    o.rotation.z === 0 &&
+    o.scale.x === 1 &&
+    o.scale.y === 1 &&
+    o.scale.z === 1
+  const scratchSphere = new T.Sphere()
+  for (const part of range.root.children.slice()) {
+    if (!isIdentity(part)) continue
+    let sphere = null
+    let layer1 = false
+    if (part.isInstancedMesh) {
+      if (!part.boundingSphere) part.computeBoundingSphere()
+      sphere = part.boundingSphere
+      layer1 = part.layers.mask === 2
+    } else if (part.isMesh && part.geometry?.isInstancedBufferGeometry) {
+      if (!part.geometry.boundingSphere) part.geometry.computeBoundingSphere()
+      sphere = part.geometry.boundingSphere
+      layer1 = part.layers.mask === 2
+    } else if (
+      part.isGroup &&
+      part.children.length &&
+      part.children.every((o) => o.isInstancedMesh && isIdentity(o))
+    ) {
+      layer1 = part.children.every((o) => o.layers.mask === 2)
+      part.children.forEach((o, i) => {
+        if (!o.boundingSphere) o.computeBoundingSphere()
+        if (i === 0) scratchSphere.copy(o.boundingSphere)
+        else scratchSphere.union(o.boundingSphere)
+      })
+      sphere = scratchSphere
+    } else {
+      continue
+    }
+    if (!sphere || !Number.isFinite(sphere.radius) || sphere.radius <= 0 || sphere.radius > 350) {
+      fixTransform(part)
+      if (part.isGroup) part.traverse(fixTransform)
+      continue
+    }
+    if (layer1) nearSectors.add(part, sphere.center.x, sphere.center.z, sphere.radius + 130)
+    else farSectors.add(part, sphere.center.x, sphere.center.z, sphere.radius + 640)
   }
+  nearSectors.finish()
+  farSectors.finish()
   furniture.finish()
   boards.finish(scene)
   // Reuse two local lights; the number of shader lights stays constant.
@@ -478,8 +532,11 @@ export function expand(scene, arch, props, add, solids, palette) {
     edge = new T.PointLight(0xffb875, 0, 10, 1.8)
   scene.add(strip, edge)
   const sun = scene.children.find((o) => o.isDirectionalLight)
-  const submitCells = batchCells(city.children, packed)
+  const submitCells = batchCells(city.children, packed, Math.max(2, graphicsProfile.cellCadence))
   city.removeFromParent()
+  freezeSubtree(packed)
+  freezeSubtree(below)
+  freezeSubtree(ceiling)
   packed.visible = true
   // The camera and sun matrices are current here, before Three builds its
   // render list. On shadow refresh include casters behind the player too.
@@ -492,6 +549,10 @@ export function expand(scene, arch, props, add, solids, palette) {
     submitCells(camera, shadow?.getFrustum())
   }
   let previousQuality
+  let propCullFrame = 0
+  let propCullX = NaN
+  let propCullZ = NaN
+  let previousTunnel = false
   function update(p, time = 0) {
     const compact = scene.userData.lowQuality
     if (compact !== previousQuality) {
@@ -504,10 +565,12 @@ export function expand(scene, arch, props, add, solids, palette) {
     range.updateForest(p, compact)
     footprints.update()
     banks(p, compact)
+    nearSectors.update(p)
+    farSectors.update(p)
     updateFerry(p, time)
     machines.update(p, time)
     for (const { hand, period } of hands)
-      hand.rotation.z = (-Math.PI * 2 * (9 * 3600 - (p.clock ?? 1200))) / period
+      hand.rotation.z = (-Math.PI * 2 * (9 * 3600 - (p.clock ?? RAID_SECONDS))) / period
     updateGarden(p, compact)
     updateSails(p)
     updateFirs(p, compact)
@@ -522,11 +585,17 @@ export function expand(scene, arch, props, add, solids, palette) {
     const tunnel = p.y < -4.8 && !bySteps
     arch.visible = sky.visible = range.root.visible = !tunnel
     props.visible = !tunnel
-    if (!tunnel)
+    const propMoved = !Number.isFinite(propCullX) || (p.x - propCullX) ** 2 + (p.z - propCullZ) ** 2 >= 16
+    const propCullDue = propMoved || propCullFrame++ % graphicsProfile.staticCadence === 0 || tunnel !== previousTunnel
+    if (!tunnel && propCullDue) {
       for (const obj of props.children) {
         const c = obj.boundingSphere.center
         obj.visible = (c.x - p.x) ** 2 + (c.z - p.z) ** 2 < obj.userData.range ** 2
       }
+      propCullX = p.x
+      propCullZ = p.z
+    }
+    previousTunnel = tunnel
     scene.fog.color.copy(groundFog).lerp(deepFog, mix)
     scene.fog.density = 0.00395 + 0.023 * mix
     scene.environmentIntensity = 0.39 - 0.35 * mix

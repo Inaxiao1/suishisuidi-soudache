@@ -1,4 +1,6 @@
-import { DynamicDrawUsage, Frustum, InstancedMesh, Matrix4 } from 'three'
+import { DynamicDrawUsage, Frustum, Group, InstancedMesh, Matrix4 } from 'three'
+
+function noop() {}
 
 // Static only in parent space. Moving an ancestor still propagates to
 // descendants, and shaders, LOD geometry and instance buffers stay live.
@@ -7,10 +9,71 @@ export function fixTransform(node) {
   node.matrixAutoUpdate = false
 }
 
+// Bake world matrices once and stop Three.js from walking static subtrees
+// every frame. Only use on world-anchored static roots or containers whose
+// moving children explicitly call updateWorldMatrix(false, true).
+export function freezeSubtree(node) {
+  node.updateMatrixWorld(true)
+  node.traverse((o) => {
+    o.matrixAutoUpdate = false
+  })
+  node.updateMatrixWorld = noop
+}
+
+// Group static world-space nodes into spatial sector groups so Three.js
+// projectObject and shadow passes skip distant branches in one check.
+export function spatialSectors(root, cellSize = 180) {
+  const buckets = new Map()
+  const sectors = []
+  function add(node, centerX, centerZ, reach) {
+    const key = Math.floor(centerX / cellSize) + ':' + Math.floor(centerZ / cellSize)
+    let bucket = buckets.get(key)
+    if (!bucket) {
+      const group = new Group()
+      root.add(group)
+      bucket = { group, items: [], minX: centerX, maxX: centerX, minZ: centerZ, maxZ: centerZ, maxReach: 0 }
+      buckets.set(key, bucket)
+    }
+    bucket.group.add(node)
+    bucket.items.push({ x: centerX, z: centerZ, reach })
+    if (centerX < bucket.minX) bucket.minX = centerX
+    if (centerX > bucket.maxX) bucket.maxX = centerX
+    if (centerZ < bucket.minZ) bucket.minZ = centerZ
+    if (centerZ > bucket.maxZ) bucket.maxZ = centerZ
+    if (reach > bucket.maxReach) bucket.maxReach = reach
+  }
+  function finish() {
+    for (const bucket of buckets.values()) {
+      const cx = (bucket.minX + bucket.maxX) * 0.5
+      const cz = (bucket.minZ + bucket.maxZ) * 0.5
+      let maxLimit = 0
+      for (const item of bucket.items) {
+        const d = Math.hypot(item.x - cx, item.z - cz) + item.reach
+        if (d > maxLimit) maxLimit = d
+      }
+      freezeSubtree(bucket.group)
+      sectors.push({ group: bucket.group, cx, cz, limit2: (maxLimit + 3) ** 2 })
+    }
+    buckets.clear()
+  }
+  let lastX = NaN
+  let lastZ = NaN
+  function update(p) {
+    if (Number.isFinite(lastX) && (p.x - lastX) ** 2 + (p.z - lastZ) ** 2 < 9) return
+    lastX = p.x
+    lastZ = p.z
+    for (let i = 0; i < sectors.length; i++) {
+      const s = sectors[i]
+      s.group.visible = (s.cx - p.x) ** 2 + (s.cz - p.z) ** 2 < s.limit2
+    }
+  }
+  return { add, finish, update }
+}
+
 // A player moving at most 'margin' metres cannot cross any visibility
-// boundary farther away than that. Recheck the boundary ring every frame,
-// rebuilding it after a long step, teleport or spawn. No distance hysteresis.
-export function visibilityRanges(margin = 12) {
+// boundary farther away than that. Rendering callers may use a small cadence
+// for the range checks. A long step, teleport or spawn always rebuilds.
+export function visibilityRanges(margin = 12, cadence = 1) {
   const all = [],
     boundary = []
   let originX, originZ, lastX, lastZ
@@ -26,8 +89,12 @@ export function visibilityRanges(margin = 12) {
     })
     originX = lastX = undefined
   }
+  let updates = 0
   function update({ x, z }) {
     if (x === lastX && z === lastZ) return
+    updates++
+    const moved = originX === undefined || (x - (originX ?? x)) ** 2 + (z - (originZ ?? z)) ** 2 >= (margin * 0.5) ** 2
+    if (cadence > 1 && updates % cadence !== 0 && !moved) return
     lastX = x
     lastZ = z
     const rebuild = originX === undefined || (x - originX) ** 2 + (z - originZ) ** 2 >= margin ** 2
@@ -48,7 +115,7 @@ export function visibilityRanges(margin = 12) {
 // The static city cells live in world coordinates and have matrix-only instances.
 // Keep their individual distance and frustum tests. Submit the
 // visible opaque cells of each material and geometry as one instanced draw.
-export function batchCells(cells, target) {
+export function batchCells(cells, target, cadence = 1) {
   const buckets = new Map()
   for (const cell of cells) {
     const key = [cell.material.id, cell.geometry.id, cell.layers.mask, cell.castShadow, cell.receiveShadow].join(':')
@@ -73,7 +140,10 @@ export function batchCells(cells, target) {
   }
   const view = new Frustum()
   const matrix = new Matrix4()
+  let updates = 0
   return (camera, shadow) => {
+    updates++
+    if (cadence > 1 && updates % cadence !== 0 && !shadow) return
     view.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
     for (const { parts, active, mesh } of groups) {
       // Low and high share transforms, but use different profiles for rounded

@@ -443,7 +443,8 @@ export function riverbank(root, noise, time, additions = [], tufts = [], footpri
         const l = m.name === 'scarp-fill' ? 0.951 : 0.86 + 0.25 * rand()
         o.setColorAt(i, new T.Color(l, l, l))
       })
-      o.castShadow = o.receiveShadow = true
+      o.receiveShadow = true
+      o.castShadow = range >= 105
       if (range < 105) o.layers.set(1)
       o.computeBoundingSphere()
       bound.union(o.boundingSphere)
@@ -467,6 +468,7 @@ export function riverbank(root, noise, time, additions = [], tufts = [], footpri
       level: 0,
     })
   }
+  let prevX = NaN, prevZ = NaN, prevCompact
   return (p, compact) => {
     fresh(p)
     ocean(p)
@@ -476,6 +478,10 @@ export function riverbank(root, noise, time, additions = [], tufts = [], footpri
     updateStone(p)
     updateRock(p)
     updateFoam(p)
+    if (compact === prevCompact && Number.isFinite(prevX) && (p.x - prevX) ** 2 + (p.z - prevZ) ** 2 < 9) return
+    prevCompact = compact
+    prevX = p.x
+    prevZ = p.z
     for (const row of groups) {
       const { unit, pt, far, data } = row
       const d = (pt.x - p.x) ** 2 + (pt.z - p.z) ** 2

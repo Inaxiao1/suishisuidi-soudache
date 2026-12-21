@@ -1,4 +1,4 @@
-export const RAID_SECONDS = 20 * 60
+export const RAID_SECONDS = 30 * 60
 export const EXIT_SECONDS = 5
 export const TICK_HZ = 60
 export const STEP = 1 / TICK_HZ

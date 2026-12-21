@@ -1,4 +1,4 @@
-// Accelerated 20-minute simulation. All 48 clients stay in motion around
+// Accelerated full raid. All 48 clients stay in motion around
 // their assigned entry until timeout. Includes AOI and encoding, not network I/O.
 import assert from 'node:assert/strict'
 import { performance } from 'node:perf_hooks'

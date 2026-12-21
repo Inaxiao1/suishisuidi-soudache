@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <title>随时随地搜打撤</title>
 <meta name="application-name" content="随时随地搜打撤">
-<meta name="description" content="在水电站搜集物资，整备小队，带着战利品撤离。支持离线游玩与多人联机。">
+<meta name="description" content="在水电站搜集物资，整备小队，带着战利品撤离。支持多人联机和小队匹配。">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20aria-hidden%3D%22true%22%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20fill%3D%22%2358c5f5%22%20viewBox%3D%220%200%2064%2064%22%3E%3Cpath%20fill-rule%3D%22evenodd%22%20d%3D%22M2%207H21L38%2029%2029%2041ZM28%207H60L36%2039%2047%2039%2031%2059%2016%2039H24L45%2017H36Z%22%3E%3C/path%3E%3C/svg%3E">
 <link rel="stylesheet" href="src/ui.css">
 <link rel="stylesheet" href="src/operations.css">
@@ -27,6 +27,7 @@
 <link rel="stylesheet" href="src/online/benchCatalog.css">
 <link rel="stylesheet" href="src/online/controls.css">
 <link rel="stylesheet" href="src/online/raidLoot.css">
+<link rel="stylesheet" href="src/online/community.css">
 <script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
 </head>
 <body>
@@ -45,7 +46,7 @@
   <div class="radar">
     <canvas id="mini" width="400" height="400"></canvas>
     <button class="mapKey" data-action="map">M</button>
-    <div class="timer"><span data-icon="clock"></span><b id="timer">20:00</b></div>
+    <div class="timer"><span data-icon="clock"></span><b id="timer">--:--</b></div>
   </div>
   <canvas id="bearing" width="1450" height="140"></canvas>
   <div class="task">

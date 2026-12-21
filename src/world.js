@@ -1,4 +1,5 @@
-import { fixTransform } from './staticScene.js'
+import { compactGraphics } from './device.js'
+import { freezeSubtree } from './staticScene.js'
 import { gatePanel } from './gate.js'
 import { searchObjects } from './searchObjects.js'
 import { currentMap, exits } from './content/maps/index.js'
@@ -14,7 +15,7 @@ import {
   group,
   model,
   mesh,
-  box,
+  box as buildBox,
   cyl,
   bar,
   plane,
@@ -25,6 +26,10 @@ import {
 
 export { exits, points, buildings, zone } from './content/maps/index.js'
 export function createWorld(scene) {
+  // Static trim keeps the same dimensions without bevel triangles on phones.
+  const box = compactGraphics
+    ? (parent, x, y, z, w, h, d, material) => buildBox(parent, x, y, z, w, h, d, material)
+    : buildBox
   const rnd = randomSequence(2306),
     rand = (a, b) => a + (b - a) * rnd()
   const arch = group(scene),
@@ -809,7 +814,7 @@ export function createWorld(scene) {
       new V(x + lean, h, z),
     ])
     mesh(arch, new T.TubeGeometry(trunk, 20, 0.19 * k, 10), wood)
-    for (let y = 0; y < 1; y += 0.022) {
+    for (let y = 0; y < 1; y += 0.045) {
       const v = trunk.getPoint(y)
       C(...v.toArray(), (0.22 + 0.085 * (1 - y)) * k, 0.19 * k, wood, 'y', 9, 0.18 * k)
     }
@@ -828,7 +833,7 @@ export function createWorld(scene) {
       const m = foliage[j > 22 ? 4 : Math.floor(rand(0, 4))],
         verts = []
       for (let t = 0; t < 1; t += 0.2) bar(arch, leaf(t).toArray(), leaf(t + 0.2).toArray(), 0.021 * k, m, 4)
-      for (let u = 0.1; u < 1; u += 0.024) {
+      for (let u = 0.1; u < 1; u += 0.04) {
         for (let s of [-1, 1]) {
           const len = k * (0.16 + 0.62 * Math.sin(u * PI)) * rand(0.72, 1.15)
           const base = leaf(u),
@@ -912,7 +917,8 @@ export function createWorld(scene) {
     model(props, 'namaqualand_rocks_01', px, -0.35, pz, scale, rnd() * 6, i % 4)
     add(px, pz, scale * 0.12, scale * 0.13, scale * 0.09)
   }
-  for (let i = 0; i < 1350; i++) {
+  const pebbleCount = compactGraphics ? 220 : 550
+  for (let i = 0; i < pebbleCount; i++) {
     const x = (i % 2 ? 1 : -1) * rand(4.2, 7),
       z = rand(-40, 40)
     const s = 0.009 + rnd() ** 4 * 0.063
@@ -998,7 +1004,8 @@ export function createWorld(scene) {
       B(x + d * 0.85, 0.096, z, 0.145, 0.192, 3.8, slab, 0.022)
       B(x, 0.096, z + d * 1.84, 1.68, 0.192, 0.142, slab, 0.022)
     }
-    for (let i = 0; i < 46; i++) {
+    const planterGrass = compactGraphics ? 14 : 20
+    for (let i = 0; i < planterGrass; i++) {
       const a = x + rand(-0.8, 0.8),
         b = z + rand(-1.78, 1.78)
       model(props, 'grass_medium_02', a, 0.016, b, rand(0.96, 2.09), rand(0, 6), i % 5)
@@ -1109,16 +1116,11 @@ export function createWorld(scene) {
   terrain.bake()
   batch(arch)
   batch(props, true, 49)
-  // A dirty scene root would force all 26k descendants to recompute their
-  // world matrices. Keep the fixed map out of the dynamic transform chain.
-  fixTransform(scene)
-  arch.traverse(fixTransform)
-  props.traverse(fixTransform)
-  items.traverse(fixTransform)
-  for (const { lid, frame } of cases) {
-    lid.matrixAutoUpdate = true
-    frame.children[1].matrixAutoUpdate = true
-  }
+  // Bake world matrices once and stop Three.js from walking static subtrees
+  // every frame. Moving container lids explicitly update their own matrices.
+  freezeSubtree(arch)
+  freezeSubtree(props)
+  freezeSubtree(items)
   const motes = []
   for (let i = 0; i < 780; i++) motes.push(rand(-43, 43), rand(0.15, 8), rand(-41, 41))
   const dust = new T.Points(

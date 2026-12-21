@@ -128,7 +128,10 @@ export function textiles(root,clock){
       root.add(mesh)
     }
     sheets.clear()
+    let prevX=NaN,prevZ=NaN
     return p=>{
+      if(Number.isFinite(prevX)&&(p.x-prevX)**2+(p.z-prevZ)**2<9)return
+      prevX=p.x;prevZ=p.z
       for(const {mesh,c,reach} of cells)mesh.visible=(c.x-p.x)**2+(c.z-p.z)**2<reach
     }
   }

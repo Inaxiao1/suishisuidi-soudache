@@ -1,6 +1,7 @@
+import { compactGraphics } from './device.js'
 import { searchOutline } from './searchOutline.js'
 import { batch, box, group, mat, pbr, damp } from './render.js'
-import { caseFacing, caseLift, furnishing, caseBounds } from './content/maps/furnishing.js'
+import { caseFacing, caseLift, furnishing, caseBounds, lipHeight } from './content/maps/furnishing.js'
 import { softContainer, caseFurniture, hardCase } from './containers.js'
 import { coatRack } from './interiorTextiles.js'
 import { vault, filing, computer, portable } from './officeSearch.js'
@@ -39,10 +40,14 @@ export function poseSearchObject(c, progress) {
     default:
       lid.rotation.x = -1.64 * progress
   }
+  lid.updateMatrix()
+  lid.updateWorldMatrix(false, true)
   if (c.frame) {
     const moving = c.frame.children[1]
     moving.position.copy(lid.position)
     moving.quaternion.copy(lid.quaternion)
+    moving.updateMatrix()
+    moving.updateWorldMatrix(false, true)
   }
 }
 export function updateSearchObject(c, dt) {
@@ -60,7 +65,7 @@ function build(model, data, m) {
   const [x, y, z, w, h, d] = spec.focus
   let subject
   if (spec.kind === 'bag') {
-    pivot.position.set(0, 0.43, -0.33)
+    pivot.position.set(0, lipHeight(spec), -0.33)
     softContainer(body, pivot, data.name, m)
   } else {
     const buildShape = builders[spec.kind] ?? hardCase
@@ -103,6 +108,16 @@ function build(model, data, m) {
     pivot.add(dot)
   }
   box(dot, 0, 0, 0, spec.kind === 'coat' ? 0.031 : 0.048, 0.009, 0.005, m.glow)
+  const dropBodyShadow = compactGraphics || spec.kind === 'bag' || spec.footprint[2] < 0.7
+  if (dropBodyShadow) body.traverse((o) => { if (o.isMesh) o.castShadow = false })
+  for (const part of [pivot, rim, tag, dot]) {
+    part.traverse((o) => {
+      if (o.isMesh) o.castShadow = false
+    })
+  }
+  model.traverse((o) => {
+    if (o.isMesh) o.layers.set(1)
+  })
   return { moving }
 }
 

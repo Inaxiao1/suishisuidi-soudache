@@ -31,7 +31,7 @@ function accepts(header, coding) {
 
 // Resolve an exact set of public files once on boot. Never map URL components
 // directly into the project, the release directory or the profile store.
-export function createStatic(folder, assetKiB = 0) {
+export function createStatic(folder, assetKiB = 0, fixtureAccounts = false) {
   if (!Number.isFinite(assetKiB) || assetKiB < 0) throw Error('资源下载带宽配置无效')
   // One shared reservation clock, including concurrent HTTP/2 downloads.
   // A slow file stream never holds the simulation or socket event loop.
@@ -66,7 +66,15 @@ export function createStatic(folder, assetKiB = 0) {
       versioned: url + '?v=' + hash,
     })
   }
+  // Only Bilibili loads the SDK and Toy runtime metadata. Local app.mjs serves
+  // the standard web lobby even when started without --fixture-accounts.
+  const page = readFileSync(join(folder, 'index.html'), 'utf8')
+    .replace(/<script src="[^"]+" async id="toy-sdk"><\/script>/, '')
+    .replace(/<meta id="toy-runtime"[^>]*>/, '')
+  const index = Buffer.from(page)
   put('/', 'index.html')
+  Object.assign(files.get('/'), { size: index.length, alternate: null,
+    etag: 'W/"' + createHash('sha256').update(index).digest('hex').slice(0, 16) + '"' })
   for (const f of readdirSync(folder)) {
     if (/^game-[a-f0-9]+\.(css|js)$/.test(f)) put('/' + f, f)
   }
@@ -117,6 +125,7 @@ export function createStatic(folder, assetKiB = 0) {
     if (file.coding) res.setHeader('Content-Encoding', file.coding)
     res.setHeader('Content-Length', file.size)
     if (req.method === 'HEAD') res.end()
+    else if (url === '/') res.end(index)
     else {
       const stream = createReadStream(file.path, { highWaterMark: 32768 })
       const stages = [stream]

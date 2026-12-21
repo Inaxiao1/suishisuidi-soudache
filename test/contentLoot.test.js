@@ -1,3 +1,4 @@
+import { ammoBoxes, ammunition } from '../src/content/ammunition.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -36,6 +37,7 @@ test('具名物资、旧格子元组和交易分组共用一份只读目录，�
     'chronos',
     'power',
     'cable',
+    ...ammoBoxes.slice(1).map(b => b.id),
   ])
   assert.deepEqual(tradeItems, Object.values(tradeGroups).flat())
   for (const item of Object.values(lootCatalog.byId)) {
@@ -71,10 +73,10 @@ test('具名物资、旧格子元组和交易分组共用一份只读目录，�
   assert.throws(() => {
     tradeItems.pop()
   }, TypeError)
-  // DL3 with revised catalogue labels. The same order, non-label columns and commerce tabs are preserved.
+  // The ammunition tab is part of the item and price snapshot.
   assert.equal(
     digest([items, tradeGroups, prices, plans, lootCatalog.displayItems]),
-    '4bd5bd6664541d0f3a5f81a8284e3bd2ffdec54369d44e55c407755c013ca508',
+    '738d4dd075e91a2b3d84ed9aa1b37baa50d659ea9869e511506ffa13691d4ac9',
   )
 })
 
@@ -110,10 +112,12 @@ test('扩展配件目录的固定种子序列、未知容器回退、每件装�
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
   // One uninterrupted stream catches changes to draw counts and RNG consumption, too.
   const draws = [...names, '未知容器'].map((name) => Array.from({ length: 512 }, () => roll(name, random)))
-  assert.equal(digest(draws), '452aee3932e9e00db43f000293314db75528cde1fe2df90387ef06cc2d4681c9')
+  // The family chosen within an ammo drop must not change any other draw.
+  const original = draws.map(pool => pool.map(row => row.map(id => ammunition[id] ? 'ammo' : id)))
+  assert.equal(digest(original), '452aee3932e9e00db43f000293314db75528cde1fe2df90387ef06cc2d4681c9')
   assert.equal(
     digest(Object.keys(items).map(gearSources)),
-    '3116592c996528addf1d60e02891c13bc93aa9d0aa9e443ff97a3fcf82c0d90e',
+    '77667fafe3cf2a0409b509c5e8180b76d3828e0cffa2890fb1b8b8af977fc406',
   )
 })
 

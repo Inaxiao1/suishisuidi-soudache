@@ -1,3 +1,5 @@
+import { queueBadge } from './queue.js'
+import { clearDesign } from './interruptedDesign.js'
 import { catalogSearch, inspectionView, searchButton } from '../armoryUI.js'
 import { renders } from '../galleryIcons.js'
 import {
@@ -85,7 +87,10 @@ export function benchSelection(q, ui) {
       if (ui.preset) plan.gear[k] = ui.preset.gear[k]
     }
   }
-  const profile = { ...q, gear: plan.gear }
+  const gearUids = { ...q.gearUids }
+  // asWeapon projects the selected long gun into the display slot only.
+  gearUids[row.k] = row.preview ? null : row.target
+  const profile = { ...q, gear: plan.gear, gearUids }
   syncRack(profile)
   return { q, rows, row, profile, ui: { ...ui, slot: row.k }, selection: { row } }
 }
@@ -139,7 +144,8 @@ function details({ row, profile }) {
     </div>`
 }
 function presets({ q, row, ui, profile }) {
-  if (row.k !== 'weapon') return ''
+  const resume = ui.interrupted ? `<button data-bc="resume">继续改装 · ${clean(parts[gearId('weapon', ui.interrupted.weapon)].name)}</button>` : ''
+  if (row.k !== 'weapon') return resume ? `<aside class="bc-plans">${resume}</aside>` : ''
   const entries = planEntries(q, row.t)
   const code = encodeKit({ gear: singleGear(profile.gear) })
   return `<aside class="bc-plans">
@@ -153,6 +159,7 @@ function presets({ q, row, ui, profile }) {
         : ''
     }
     <button data-bc="import">导入方案</button>
+    ${resume}
     </aside>
     ${
       ui.importing
@@ -166,12 +173,12 @@ function presets({ q, row, ui, profile }) {
         : ''
     }`
 }
-function markup(ctx) {
+function markup(ctx, model) {
   const { row, q } = ctx
   const name = row.locked ? '已锁定' : row.k === 'weapon' ? '改装' : '加入配装'
   return `<main class="bc-page">
     <div class="bc-world"></div><div data-orbit class="bc-orbit" aria-label="拖动旋转，滚轮缩放"></div>
-    <header><button data-lobby="back" title="返回　Esc"><i></i>改枪台</button><span aria-label="账户余额">${currency(q.credits)}</span></header>
+    <header><button data-lobby="back" title="返回　Esc"><i></i>改枪台</button>${queueBadge(model)}<span aria-label="账户余额">${currency(q.credits)}</span></header>
     <nav class="bc-groups bc-scroll" data-bc-scroll="groups" aria-label="武器分类">${categories(ctx)}</nav>
     <section class="bc-list bc-scroll" data-bc-scroll="rows" aria-label="武器列表">${list(ctx)}</section>
     <section class="bc-details">${details(ctx)}</section>
@@ -205,7 +212,7 @@ export function createBenchCatalog(root, model, scene, { edit, equip, info, busy
       root.innerHTML = inspectionView(scene.gallery, designOf(row.k, row.t).id) + catalogSearch()
       return
     }
-    root.innerHTML = markup(ctx) + catalogSearch()
+    root.innerHTML = markup(ctx, model) + catalogSearch()
     scene.fittingStage = { profile, slot: row.k, catalog: true, viewport: root.querySelector('.bc-world') }
     for (const node of root.querySelectorAll('[data-bc-scroll]'))
       node.scrollTop = ui.scroll[node.dataset.bcScroll] ?? 0
@@ -281,6 +288,20 @@ export function createBenchCatalog(root, model, scene, { edit, equip, info, busy
         return paint()
       case 'preset':
         return choose(row, planEntries(q, row.t)[Number(index)])
+      case 'resume': {
+        const gear = ui.interrupted
+        if (!gear) return
+        const target = benchRows(q).find(r => r.k === 'weapon' && r.t === gear.weapon && !r.locked)
+        if (!target) return info('暂时没有可用的对应型号')
+        if (edit(target.target, null, gear)) {
+          clearDesign(model.data.user.id)
+          ui.interrupted = null
+          ui.group = 0
+          ui.target = target.target
+          ui.preset = null
+        }
+        return
+      }
       case 'import':
         ui.importing = true
         ui.presets = false

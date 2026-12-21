@@ -1,16 +1,21 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { WebSocket } from 'ws'
 import { openLobby } from '../server/onlineLobby.js'
 import { openProfiles } from '../server/profiles.js'
+import { connectRoom } from '../src/adapters/roomClient.js'
 import { spillwayWorld } from '../server/map.js'
 import { items, deposit, worth } from '../src/cargo.js'
 import { packedGear } from '../src/equipmentCopies.js'
 import { gearId } from '../src/kitCatalog.js'
 import { decodeKit, kitQuote, encodeKit, outfit } from '../src/kit.js'
+import { markup } from '../src/online/lobbyViews.js'
 
 const world = spillwayWorld()
 const [a, b, c, d] = ['江岸', '北峡', '山岚', '远山'].map((name) => ({ id: randomUUID(), name }))
@@ -41,6 +46,9 @@ function setup(t, options = {}) {
     return act(host, 'start').room.matchId
   }
   return {
+    get lobby() {
+      return lobby
+    },
     act,
     ready,
     pair,
@@ -56,6 +64,18 @@ function setup(t, options = {}) {
     },
   }
 }
+
+test('自定义房间创建和加入后都能显示房间码及成员编号', (t) => {
+  const { act } = setup(t)
+  const first = act(a, 'create', settings)
+  const code = first.room.code
+  const render = (data) => markup({ data, view: 'home' })
+  assert.ok(render(first).includes('data-room-code>' + code))
+  const team = render(act(b, 'join', { code }))
+  assert.match(team, /<small>01<\/small>/)
+  assert.match(team, /<small>02<\/small>/)
+  assert.ok(team.includes(a.name) && team.includes(b.name))
+})
 
 test('房间码隔离、容量和单账号唯一归属，房主离开后交接，空房失效', (t) => {
   const { act, pair } = setup(t)
@@ -251,20 +271,110 @@ test('候场中关闭大厅再重开，未开局的角色不会被记为中断�
   assert.deepEqual([act(a), act(b)], before)
 })
 
-test('同一服务按全部在局玩家限制席位，加载期间退出返还容量且旧票失效', (t) => {
+test('同一服务按全部在局玩家限制席位，加载期间单人退出只释放本人席位且旧票失效', (t) => {
   const { act, pair, start } = setup(t, { maxPlayers: 3, maxMatches: 2 })
   pair()
   pair(c, d)
   const matchId = start()
-  const seat = act(b, 'seat', { matchId })
+  const seatA = act(a, 'seat', { matchId })
+  const seatB = act(b, 'seat', { matchId })
   assert.throws(() => start(c, d), { status: 503 })
   assert.equal(act(a, 'leave').room, null)
+  assert.equal(act(a).profile.runs, 0)
+  assert.throws(() => act(a, 'seat', { matchId }), { status: 403 })
   assert.equal(act(b).room.host, b.id)
-  assert.equal(act(b).room.phase, 'lobby')
+  assert.equal(act(b).room.phase, 'loading')
+  assert.equal(act(b).room.matchPlayers, 1)
+  assert.equal(act(b, 'seat', { matchId }).count, 1)
+  const id2 = start(c, d)
+  assert.notEqual(act(d, 'seat', { matchId: id2 }).ticket, seatB.ticket)
+  assert.notEqual(act(c, 'seat', { matchId: id2 }).ticket, seatA.ticket)
+  assert.equal(act(b, 'leave').room, null)
   assert.equal(act(b).profile.runs, 0)
   assert.throws(() => act(b, 'seat', { matchId }), { status: 403 })
-  const id2 = start(c, d)
-  assert.notEqual(act(d, 'seat', { matchId: id2 }).ticket, seat.ticket)
+})
+
+test('候场超时仅剔除未载入玩家：独立队伍退回大厅保留装备，已载入者与混合小队正常开局', async (t) => {
+  const { lobby, act, ready, advance } = setup(t, { loadMs: 180000, readyWaitMs: 5000, queueMs: 0 })
+  const server = createServer()
+  const users = new Map([a, b, c, d].map((u) => [u.id, u]))
+  server.on('upgrade', (req, socket, head) => {
+    const [, matchId, userId] = req.url.split('/')
+    try {
+      lobby.upgrade(users.get(userId), matchId, req, socket, head)
+    } catch {
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+    }
+  })
+  await once(server.listen(0, '127.0.0.1'), 'listening')
+  t.after(() => new Promise((resolve) => server.close(resolve)))
+  const baseUrl = 'ws://127.0.0.1:' + server.address().port
+  const connect = (user, seat) =>
+    connectRoom(`${baseUrl}/${seat.matchId}/${user.id}`, seat.ticket, { Socket: WebSocket })
+
+  const redCode = act(a, 'create', { mode: 'squad', capacity: 2 }).room.code
+  act(b, 'join', { code: redCode })
+  const blueCode = act(c, 'create', { mode: 'squad', capacity: 2 }).room.code
+  act(d, 'join', { code: blueCode })
+  for (const u of [a, b, c, d]) ready(u)
+  act(a, 'queue')
+  act(c, 'queue')
+  advance(1)
+  const matchId = act(a).room.matchId
+  assert.equal(matchId, act(c).room.matchId)
+
+  // No one connected yet: readyWaitMs does not shorten the initial loadMs window.
+  advance(10000)
+  assert.equal(act(a).room.phase, 'loading')
+
+  const seatA = act(a, 'seat', { matchId })
+  const peerA = await connect(a, seatA)
+  t.after(() => peerA.close())
+  assert.equal(peerA.read().tick, 0)
+  assert.equal(peerA.read().squad.length, 2)
+
+  // Once at least one player connects, readyWaitMs starts counting down.
+  advance(4999)
+  assert.equal(act(a).room.phase, 'loading')
+  advance(1)
+
+  // Absent blue squad returns to lobby with preserved gear; absent teammate b is unlocked immediately.
+  assert.equal(act(a).room.phase, 'playing')
+  const startDeadline = Date.now() + 5000
+  while (peerA.read().tick < 1) {
+    assert.ok(Date.now() < startDeadline, '等待已连接玩家收到开局帧超时')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  assert.equal(peerA.read().squad.length, 1)
+  assert.equal(peerA.read().squad[0].id, peerA.read().actor)
+  assert.equal(act(a).room.botTeams, 4)
+  assert.equal(act(a).room.matchPlayers, 9)
+  assert.equal(act(b).room.phase, 'playing')
+  assert.equal(act(b).room.settled, true)
+  assert.equal(act(b).room.members.find((m) => m.id === b.id).dropped, true)
+  assert.equal(act(b).profile.runs, 0)
+  assert.throws(() => act(b, 'seat', { matchId }), { status: 403 })
+  // Dropped teammate can edit stash/leave while A plays.
+  act(b, 'sell', { revision: act(b).revision, index: 0 })
+
+  for (const u of [c, d]) {
+    const state = act(u)
+    assert.equal(state.room.phase, 'lobby')
+    assert.equal(state.room.notice, '载入超时，装备已保留')
+    assert.equal(state.profile.runs, 0)
+    assert.throws(() => act(u, 'seat', { matchId }), { status: 403 })
+  }
+
+  // When A abandons, the mixed squad returns to lobby cleanly.
+  peerA.send('abandon')
+  const end = Date.now() + 5000
+  while (act(a).room.phase !== 'lobby') {
+    assert.ok(Date.now() < end, '等待混合小队回到大厅超时')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  assert.equal(act(a).profile.runs, 1)
+  assert.equal(act(b).profile.runs, 0)
+  assert.equal(act(b).room.phase, 'lobby')
 })
 
 test('成员离线后清除准备，房主转交在线成员，长期离线者释放名额', (t) => {
@@ -762,4 +872,61 @@ test('出生点由队长选择，房间同步、旧名单失效、组队后禁�
   const lobby = act(a, 'dequeue').room
   assert.equal(act(a, 'entry', { entry: null, stamp: lobby.stamp }).room.entry, null)
   assert.equal(act(b).room.entry, null)
+})
+
+test('公开匹配可以存方案、补给和改仓库枪，出战物资不变，候场后拒绝旧操作', (t) => {
+  const { act, advance, profileFile } = setup(t)
+  const store = openProfiles(profileFile)
+  try {
+    store.visit(a.id, (p) => {
+      deposit(p, gearId('weapon', 1))
+      deposit(p, gearId('mag', 2))
+    })
+    const before = store.visit(a.id)
+    assert.throws(() => store.visit(a.id, (p) => {
+      p.credits -= 200
+      p.gear.weapon = 0
+    }, { preserveLoadout: true }), /出战配装/)
+    assert.deepEqual(store.visit(a.id), before)
+  } finally {
+    store.close()
+  }
+  const { profile, revision, room } = act(a, 'create', {
+    mode: 'squad', capacity: 1, launch: 'queue', revision: act(a).revision,
+  })
+  const stamp = room.stamp
+  const [parent, child] = profile.layout.stash.slice(-2).map((p) => p.uid)
+  for (const kind of ['equip', 'stow', 'sellWorn', 'move', 'bulk', 'look']) {
+    assert.throws(() => act(a, 'inventory', { kind, revision, stamp, slot: 'weapon', uid: parent }), /取消匹配/)
+  }
+  assert.throws(() => act(a, 'workshop', {
+    parent: profile.gearUids.weapon, changes: { mag: child }, revision, stamp,
+  }))
+  advance(12000)
+  const changed = act(a, 'workshop', { parent, changes: { mag: child }, revision, stamp })
+  assert.equal(changed.profile.layout.stash.at(-1).attached.mag.uid, child)
+  const plan = outfit(profile)
+  plan.gear.optic = 2
+  const saved = act(a, 'template', {
+    revision: changed.revision, stamp, name: '候场', weapon: 1, index: 0, code: encodeKit(plan),
+  })
+  assert.equal(saved.profile.templates[1][0].name, '候场')
+  const supply = { kind: 'supply', key: 'aid', quantity: 1, total: 1450, revision: saved.revision, stamp }
+  const paid = act(a, 'inventory', supply)
+  assert.equal(paid.profile.credits, profile.credits - 1450)
+  assert.equal(paid.room.queue.fallbackIn, 48)
+  for (const key of ['gear', 'gearUids', 'prepared', 'secured', 'condition'])
+    assert.deepEqual(paid.profile[key], profile[key])
+  assert.throws(() => act(a, 'inventory', supply), /仓库已更新/)
+  for (let left = 48000; left > 0; left -= 12000) {
+    advance(Math.min(left, 12000))
+    if (left > 12000) act(a)
+  }
+  const loading = act(a)
+  assert.equal(loading.room.phase, 'loading')
+  assert.throws(() => act(a, 'leave', { stamp }), /状态已变化/)
+  assert.throws(() => act(a, 'inventory', { ...supply, revision: paid.revision }), /状态已变化/)
+  assert.throws(() => act(a, 'workshop', { parent, changes: { mag: null }, revision: paid.revision }), /对局/)
+  act(a, 'leave', { matchId: loading.room.matchId })
+  assert.deepEqual(act(a).profile, paid.profile)
 })

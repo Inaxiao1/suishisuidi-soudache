@@ -1,3 +1,4 @@
+import { ammoFor, ammunition } from '../content/ammunition.js'
 import { mass, size, worth } from '../cargo.js'
 import { currency } from '../currency.js'
 import { statLines } from '../fitting/attributes.js'
@@ -55,7 +56,7 @@ export function weaponDetail(gun, { self, search }, action) {
         <div>${mass(ids).toFixed(2)} 千克 <i style="--w:${w};--h:${h}" title="占用 ${w} × ${h} 格"></i></div>
       </div>
       ${gunActions(gun, action)}
-      <div class="rp-feed"><span>${stats.mode}</span>${ammo}容量 ${stats.capacity} 发</div>
+      <div class="rp-feed"><span>${stats.mode} · ${ammunition[ammoFor(gear, k)[0]].caliber}</span>${ammo}容量 ${stats.capacity} 发</div>
       ${
         ports.length
           ? `<div class="rp-port-head">枪械配件<small>已装 ${ids.length - 1} 件</small></div>

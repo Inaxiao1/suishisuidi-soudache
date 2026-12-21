@@ -1,3 +1,5 @@
+import { ammunition, boxRounds } from '../content/ammunition.js'
+import { fitsAmmo } from '../simulation/ammo.js'
 import { gameMark } from '../branding.js'
 import { drawFallen } from './raidLoot.js'
 import { bindInspector, weaponDetail } from './weaponDetail.js'
@@ -17,6 +19,8 @@ import {
   tint as tone,
 } from './inventoryView.js'
 import { escapeHtml as esc } from './lobbyText.js'
+import { rankOf } from '../content/rank.js'
+import { rankBadgeSvg } from './rankBadges.js'
 import { appearanceOf } from '../kit.js'
 import { carriedTotals } from '../packingRoom.js'
 import { collected } from '../rules.js'
@@ -31,7 +35,7 @@ import { squadStatus } from './squad.js'
 
 const { byId } = lootCatalog
 const boxes = new Map(currentMap.containers.map((c) => [c.id, c]))
-const usable = { aid: '急救', kit: '使用医疗箱', ammo: '补充储备', plate: '恢复护甲' }
+const usable = { aid: '急救', kit: '使用医疗箱', plate: '恢复护甲' }
 const successful = {
   open: '已查看地面物资',
   swap: '物品已互换',
@@ -75,7 +79,7 @@ const bar = (title) => `<header class="rp-header">
   <strong data-rp="clock"></strong>
 </header>`
 const metric = (label, value) => `<div><small>${label}</small><b>${value}</b></div>`
-const note = '<div class="rp-fine">行动档案 · 服务器保存</div>'
+const note = '<div class="rp-fine"></div>'
 const inventory = () => `
 <header class="rp-header">
   <div class="sw-wordmark"><i>${gameMark}</i><b>随身装备<small>峡谷水电站</small></b></div>
@@ -114,7 +118,7 @@ function welcome(mode, info) {
     <div class="rp-actions" data-rp="controls">
       ${paused ? action('play', '返回行动' + icon('forward'), 'rp-go') : ''}
       ${paused ? action('settings','操作设置') : ''}
-      ${disconnected || paused ? action('reconnect', '重新连接', disconnected ? 'rp-go' : '') : ''}
+      ${disconnected || (paused && !info.preview) ? action('reconnect', '重新连接', disconnected ? 'rp-go' : '') : ''}
       ${paused ? action('abandon', '放弃行动', 'rp-warning') : ''}
       ${disconnected || mode === 'waiting' ? action('lobby', '返回大厅') : ''}
       ${mode === 'waiting' ? '<div class="rp-wait"><i></i>等待房间就绪</div>' : ''}
@@ -142,6 +146,67 @@ function teamLine({ result: r, squad, actor }) {
 
 function results(snapshot, again) {
   const { result: r } = snapshot
+  if (r.arena) {
+    const a = r.arena
+    const title = r.reason === 'abandoned' ? '已退出对决' : r.win ? '对决胜利' : '对决失利'
+    const st = a.stats || { shots: 0, hits: 0, headshots: 0, accuracyPct: 0, headshotPct: 0, avgDamage: 0 }
+    const rk = a.ranked && a.rank ? a.rank : null
+    const afterRank = rk ? rankOf(rk.afterRp) : null
+    const sign = (v) => (v > 0 ? `+${v}` : String(v))
+    let rankBlock = ''
+    if (rk && afterRank) {
+      const pct = Math.round(afterRank.progress * 100)
+      const statusTag = rk.promoted ? '段位晋升' : rk.demoted ? '段位变更' : '排位积分结算'
+      const bd = rk.breakdown || {}
+      const factors = [
+        ['胜负与段位差', bd.base],
+        ['命中率', bd.accuracy],
+        ['爆头率', bd.headshot],
+        ['局势表现', bd.dominance],
+        ['场均输出', bd.damage],
+        ['弃赛罚分', bd.abandon],
+      ]
+        .filter(([, v]) => Number.isFinite(v) && v !== 0)
+        .map(([k, v]) => `<span class="${v > 0 ? 'rp-f-pos' : 'rp-f-neg'}">${k} <b>${sign(v)}</b></span>`)
+        .join('')
+      rankBlock = `<div class="rp-rank-card" style="--rk:${afterRank.color}">
+        ${rankBadgeSvg(afterRank.tierId, 64, afterRank.label)}
+        <div class="rp-rank-body">
+          <div class="rp-rank-top">
+            <div>
+              <small class="${rk.promoted ? 'rp-rank-up' : ''}">${statusTag}</small>
+              <strong style="color:${afterRank.color}">${esc(afterRank.label)}</strong>
+            </div>
+            <b class="rp-rank-delta ${rk.delta >= 0 ? 'pos' : 'neg'}">${sign(rk.delta)} RP</b>
+          </div>
+          <div class="rp-rank-rail"><i style="width:${pct}%"></i></div>
+          <div class="rp-rank-sub">
+            <span>${rk.beforeRp.toLocaleString('zh-CN')} → ${rk.afterRp.toLocaleString('zh-CN')} RP</span>
+            <span>${afterRank.isTop ? '最高段位' : `距 ${afterRank.nextLabel} 还差 ${afterRank.toNext} RP`}</span>
+          </div>
+        </div>
+      </div>
+      ${factors ? `<div class="rp-rank-factors">${factors}</div>` : ''}`
+    }
+    const oppSuffix = a.ranked && a.opponentRankLabel ? `（${esc(a.opponentRankLabel)}）` : !a.ranked ? '（非排位）' : ''
+    return (
+      bar(a.ranked ? '1v1 排位战报' : '1v1 对决报告') +
+      `<section class="rp-results ${r.win ? '' : 'rp-loss'}">
+      <div class="rp-overline">${esc(a.zoneName)}　·　对手 ${esc(a.opponentName || '对手')}${oppSuffix}</div>
+      <h1>${title}　${a.myScore} : ${a.enemyScore}</h1>
+      ${rankBlock}
+      ${a.rewardCredits ? `<div class="rp-fine rp-rewards">对决奖励 +${price(a.rewardCredits)}　·　零战损，原装备已保留</div>` : ''}
+      <div class="rp-stats">
+        ${metric('命中率', `${st.accuracyPct.toFixed(1)}%`)}
+        ${metric('爆头率', `${st.headshotPct.toFixed(1)}%`)}
+        ${metric('场均输出', `${st.avgDamage}`)}
+        ${metric('行动用时', time(r.seconds))}
+      </div>
+      <p>${a.ranked ? '综合胜负、段位差距、命中率、爆头率与局势表现计算排位积分；原装备与仓库物资保持不变。' : '本场为非排位对决，不计入排位积分；仓库物资与装备耐久保持不变。'}</p>
+      <div class="rp-result-foot">${action('lobby', '返回大厅', 'rp-go')}</div>
+    </section>`
+    )
+  }
   const exit = currentMap.exits.find((e) => e.id === r.departed)
   const tally = new Map()
   for (const id of r.found) tally.set(id, (tally.get(id) || 0) + 1)
@@ -157,6 +222,7 @@ function results(snapshot, again) {
     ${exit ? `<div class="rp-overline">${esc(exit.name)}</div>` : ''}
     <h1>${outcomes[r.reason] || (r.win ? '撤离成功' : '行动失利')}</h1>
     ${teamLine(snapshot)}
+    ${r.earned ? `<div class="rp-fine rp-rewards">等级 ${r.earned.level}　·　经验 +${r.earned.xp}${r.earned.ticket ? '　·　抽奖券 +1' : ''}</div>` : ''}
     ${r.bonus || r.freight || r.verified ? `<div class="rp-fine rp-rewards">${[r.bonus && `合约 +${price(r.bonus)}`, r.freight && `货运 +${price(r.freight)}`, r.verified && `验收单 ${r.verified} 张`].filter(Boolean).join('　·　')}</div>` : ''}
     <div class="rp-stats">
       ${metric('行动用时', time(r.seconds))}
@@ -190,7 +256,7 @@ function itemButton(id, pos, index, key) {
     action: `data-rot="${!!pos.rot}" ${firearm(id) ? 'aria-haspopup="dialog"' : ''} data-room-action="${taking ? 'take' : 'pick'}" data-key="${key}" data-from="${taking ? 'contents' : pos.zone}" draggable="${!pos.locked}"`,
     label,
     title: label + '　估值 ' + num(worth([id], [pos])) + (pos.brought ? '　出战携带' : ''),
-    badge: pos.locked ? '已锁' : taking && !sub.length ? '' : copyNote(id, pos),
+    badge: pos.locked ? '已锁' : taking && !sub.length && !ammunition[id] ? '' : copyNote(id, pos),
     marker: pos.brought ? '<i class="rp-carried"></i>' : '',
   })
 }
@@ -223,7 +289,9 @@ function selection(p, pick) {
   const safe = pick.key === 'secured'
   const medical = id === 'aid' || id === 'kit'
   const label = p.heal ? '治疗中' : p.hp >= p.maxHp ? '生命已满' : usable[id] + '　+55'
-  const use = medical && (p.heal || p.hp >= p.maxHp) ? `<button class="rp-button" disabled>${label}</button>` :
+  const use = ammunition[id] ? (fitsAmmo(p, id)
+    ? action('use', `拆盒补充 ${boxRounds} 发`)
+    : '<button class="rp-button" disabled>当前武器不适配</button>') : medical && (p.heal || p.hp >= p.maxHp) ? `<button class="rp-button" disabled>${label}</button>` :
     usable[id] ? action('use', medical ? label : usable[id], medical ? 'rp-go' : '') : ''
   return `<div class="rp-row">
     ${equipActions(p.gear, kind)}
@@ -333,6 +401,7 @@ export function createPanels(root, { send, play, show: navigate, reconnect, aban
       return
     }
     if (batch.index < search.items.length) {
+      batch.remaining = search.total
       issue('take', { box: search.id, index: batch.index, revision: search.revision })
     } else if (search.items.length >= search.total) {
       const { taken, index } = batch
@@ -364,6 +433,11 @@ export function createPanels(root, { send, play, show: navigate, reconnect, aban
       if (code === 'ok') {
         batch.taken++
         batch.revision++
+        // The last acknowledged pickup removes a ground pile in this tick.
+        if (!snapshot.search && batch.remaining === 1) {
+          notify('已收取 ' + batch.taken + ' 件物资')
+          batch = null
+        }
         return
       }
       if (code === 'full') {
@@ -576,7 +650,7 @@ export function createPanels(root, { send, play, show: navigate, reconnect, aban
           ? '已结算'
           : ''
         : self
-          ? time(self.remaining)
+          ? time(Math.ceil(self.remaining))
           : context.count > 1
             ? context.count + ' 人房间'
             : '',
@@ -589,7 +663,7 @@ export function createPanels(root, { send, play, show: navigate, reconnect, aban
     text('area', self ? zone(self.x, self.z, self.y) : '峡谷水电站')
     const defaults = {
       waiting: context.code
-        ? '正在等待其他干员载入地图，全员到齐后自动进入战场。'
+        ? '正在等待其他干员载入地图，到齐或等待超时后将自动进入战场；退出仅影响本人，其余干员不受影响。'
         : '请使用各自的席位链接加入。全员到齐后将自动进入战场。',
       disconnected: '连接已断开，请尽快重新连接。',
       pause: '对局仍在继续，注意剩余时间。',

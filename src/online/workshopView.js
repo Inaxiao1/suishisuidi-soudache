@@ -1,14 +1,15 @@
+import { copySkin, weaponSkins, selectedSkin, skinById } from '../content/weaponSkins.js'
+import { queueBadge, stockLocked, workshopLocked } from './queue.js'
 import { attributeSummary } from '../fitting/attributes.js'
 import { indexButton } from '../fitting/attachmentIndex.js'
 import { place } from '../fitting/data.js'
 import { currency } from '../currency.js'
-import { supplyName } from '../application/procurement.js'
 import { gearId, labels, overviewSlots, parts, slotsFor } from '../kitCatalog.js'
 import { gameStats } from '../simulation/gameStats.js'
 import { lookOf, lookQuote, patterns, accents } from '../livery.js'
 import { controls, controlName, cameraKeys, cameraPreferences } from './preferences.js'
 import { art, tint } from './inventoryView.js'
-import { editorGear, slotOffers } from './editor.js'
+import { skinTarget, editorGear, slotOffers } from './editor.js'
 
 const paths = {
   back: 'M16 3 4 12l12 9v-5l-6-4 6-4z',
@@ -106,7 +107,7 @@ function details(model, gear, base, item, row) {
   return `<aside id="sw-mod-attributes" class="sw-mod-attributes ws-details" data-scroll="details-${slot}-${mod?.id || ''}" aria-label="装备属性">
     ${
       slot
-        ? `<h2 style="--tone:${tint(mod?.id)}"><i></i>${mod?.name ?? '留空'}</h2>
+        ? `<h2 style="--tone:${tint(mod?.id)}"><i data-grade="${mod?.grade ?? 0}" aria-hidden="true"></i>${mod?.name ?? '留空'}</h2>
       ${
         mod
           ? `<p>${original || !row?.cost ? '物品价值' : '价格'} ${price((!original && row?.cost) || mod.value)}</p>
@@ -137,6 +138,35 @@ function setup(model) {
   }
   if (panel === 'paint') {
     const appearance = look ?? lookOf(q)
+    const weapon = model.report.id
+    const uid = skinTarget(model)
+    const current = copySkin(q, weapon, uid)
+    const standard = selectedSkin(q, weapon)
+    const preview = selectedSkin(appearance, weapon)
+    const skins = Object.entries(weaponSkins).filter(([, skin]) => skin.weapon === weapon)
+    const available = !preview || q.career?.weaponSkins?.includes(preview)
+    const tabs = `<div class="ws-skin-tabs">
+      ${btn('editSkinTab', '武器皮肤', `data-tab="skins" aria-pressed="${!model.editor.dyes}"`)}
+      ${btn('editSkinTab', '通用涂装', `data-tab="dyes" aria-pressed="${!!model.editor.dyes}"`)}
+    </div>`
+    if (!model.editor.dyes) {
+      const skin = skinById(preview)
+      const copyLabel = !uid ? '未选择实体枪械' : current === preview ? '当前武器已应用' : '应用到当前武器'
+      const defaults = standard === preview ? '已设为默认外观' : '设为默认外观'
+      const cards = [[null, null], ...skins].map(([id, s]) => {
+        const locked = id && !q.career?.weaponSkins?.includes(id)
+        const name = s?.name ?? parts[weapon].name + '基础样式'
+        const status = locked ? '未解锁' : uid && current === id ? '使用中' : ''
+        return btn('editSkin', `<b>${name}</b><canvas aria-hidden="true" data-weapon="${weapon}" data-skin-art="${id ?? ''}"></canvas>
+          <span>${s ? '专属特效' : ''}</span><small>${standard === id ? '默认外观' : ''}</small>
+          ${status ? '<i aria-label="' + status + '" title="' + status + '"></i>' : ''}`,
+          `class="ws-skin-card ${locked ? 'locked' : ''} ${s ? 'special' : ''}" data-skin="${id ?? ''}" aria-pressed="${preview === id}"`)
+      }).join('')
+      return `<aside class="ws-skins">${tabs}<div class="ws-skin-list" data-scroll="skins-${weapon}">${cards}</div></aside>
+        <div class="ws-wear"><small>${skin?.effect ?? ''}</small><div>
+        ${btn('editSkinSave', available ? copyLabel : '尚未解锁', 'data-scope="copy" ' + off(!available || !uid || current === preview || model.locked))}
+        ${btn('editSkinSave', defaults, 'data-scope="default" ' + off(!available || standard === preview || model.locked))}</div></div>`
+    }
     const options = (name, key, values) =>
       `<h4>${name}</h4><div class="ws-swatches">${values
         .map((v, i) =>
@@ -148,33 +178,13 @@ function setup(model) {
         )
         .join('')}</div>`
     const canSave = lookQuote(q, appearance).unlocked
-    return `<aside class="ws-drawer"><h2>个性化</h2>
+    return `<aside class="ws-drawer ws-dye-editor">
+      ${tabs}
       ${options('底色', 'finish', ['石墨', '棱镜'])}${options('纹理', 'pattern', patterns)}${options('点缀', 'accent', accents)}
-      <p>${canSave ? '应用后同步账号外观' : '含未解锁外观，仅供预览'}</p>
+      <p>${canSave ? '应用至所有未穿专属皮肤的枪械' : '含未解锁外观，仅供预览'}</p>
       <div>${close}${btn('editPaintSave', '应用外观', off(!canSave || model.locked) + ' class="ws-go"')}</div></aside>`
   }
   return ''
-}
-
-function receipt(model) {
-  const {
-    report: r,
-    data: { profile: q },
-    editor: e,
-  } = model
-  const save = e.parent || e.equipped ? (r.cost ? '确认支付 ' + price(r.cost) : '保存组合') : '带回配装台'
-  const lines = [
-    ...r.take.map((v) => ['取用', q.stash[v.from], place(q.layout.stash[v.from])]),
-    ...r.back.map((v) => ['退回', v.id, shortId(v)]),
-    ...r.buys.map((v) => [supplyName(q, v), v.id, price(v.cost)]),
-  ]
-  return `<aside class="ws-drawer ws-bill" role="dialog" aria-modal="true" aria-label="核对改装"><h2>核对改装</h2>
-    <p>${e.parent ? '仅保存到当前仓库实物' : e.equipped ? '仅保存到已装备的' + labels[e.gun ?? 'weapon'] : '带回配装后，确认整套配装时结算'}</p>
-    <section>${lines.map(([name, id, end]) => `<p>${name}　${parts[id].name}<b>${end}</b></p>`).join('') || '沿用当前物品'}</section>
-    ${r.mail ? `<p>${r.mail} 件转入待收取</p>` : ''}
-    <p>合计　${price(r.cost)}</p>${!r.ready && r.changed ? `<p>${r.reason || '余额不足，无法保存'}</p>` : ''}
-    <div>${btn('editBack', '返回')}${btn('editSave', save, off(model.locked || !r.ready || (e.parent && !r.changed)) + ' class="ws-go"')}</div>
-    </aside>`
 }
 
 function slotsView(model, active, slots) {
@@ -219,12 +229,8 @@ export function workshopView(model) {
   const base = editorGear({ editor: { original: true } }, r)
   const list = slot && slotOffers(model)
   const row = list?.active
-  const offShelf =
-    slot &&
-    ((e.filter === 'owned' && !list.copies.includes(row)) ||
-      (e.filter === 'sale' && !list.sale.includes(row)) ||
-      (['low', 'high'].includes(e.filter) && row === list.empty))
-  const frozen = model.locked
+  const frozen = list && !list.target.gun ? stockLocked(model) : workshopLocked(model)
+  const designOnly = frozen && model.queued
   const menu = [
     ['editHome', 'edit', '改装'],
     ['editPanel', 'tune', '精校'],
@@ -232,27 +238,29 @@ export function workshopView(model) {
     ['editPanel', 'paint', '个性化'],
   ]
   const occupied = Object.keys(active).length
-  const actions =
-    panel === 'bill'
-      ? receipt(model)
-      : panel
-        ? setup(model)
-        : slot
-          ? `<div class="ws-actions ws-select"><p>${offShelf ? '请在列表中选择' : row.cost ? '价格来源 · ' + row.source : row.source + '　' + shortId(row)}</p>
-      ${btn('editInstall', row.id ? '预安装' : '预卸下', off(original || row.disabled || offShelf))}
-      ${btn('editReview', row.cost && !offShelf ? price(row.cost) : '核对改装', 'class="ws-go" ' + off(frozen || original || row.disabled || offShelf))}
+  const actions = panel
+    ? setup(model)
+    : slot
+      ? `<div class="ws-actions ws-select"><p>${list.hidden ? list.reason : row.cost ? '价格来源 · ' + row.source : row.source + '　' + shortId(row)}</p>
+      ${btn('editInstall', list.previewLabel, off(original || row.disabled || list.hidden))}
+      ${designOnly ? btn('editBack', '返回改装') : btn(
+        'editCommit',
+        (list.reason || list.label) + (row.cost && !list.reason ? price(row.cost) : ''),
+        'class="ws-go" ' + (list.owned ? 'data-owned ' : '') + off(frozen || original || list.reason),
+      )}
     </div>`
-          : `<div class="ws-actions">
+      : `<div class="ws-actions">
+     ${r.changed && !r.ready && !designOnly ? `<p>${r.reason || '余额不足'}</p>` : ''}
      ${btn('editClear', glyph('clear') + '卸下所有配件', off(!occupied || original))}
      ${
        r.changed ||
        e.preview ||
        (!e.parent && !e.equipped && JSON.stringify(e.basePlan ?? model.draft) !== JSON.stringify(model.draft))
-         ? btn(
+         ? designOnly ? btn('library', '保存方案', 'class="ws-go"') : btn(
              'editSave',
              (e.parent ? '保存组合' : e.equipped ? '保存到当前装备' : '带回配装台') +
                (r.cost ? '　' + price(r.cost) : ''),
-             off(frozen || original || (!r.cost && !r.ready)) + ' class="ws-go"',
+             off(frozen || original || !r.ready) + ' class="ws-go"',
            )
          : ''
      }
@@ -268,6 +276,7 @@ export function workshopView(model) {
     ${slotsView(model, active, e.expanded ? slots : compact)}
     <header class="ws-top">
      ${btn('editBack', glyph('back') + (slot ? labels[slot] : '改枪台'), 'title="返回　Esc"')}
+     ${queueBadge(model)}
      <div aria-label="账户余额">${price(q.credits)}</div>
     </header>
     ${
@@ -289,9 +298,9 @@ export function workshopView(model) {
     ${slot || panel === 'stats' ? details(model, gear, base, active[slot], row) : ''}
     <div class="ws-index">${indexButton(design)}</div>
     ${tools}
-    ${slot || panel ? '' : btn('editTrial', '<b>靶场试用</b><span>›</span>', 'class="ws-trial"')}
+    ${slot || (panel && panel !== 'paint') ? '' : btn('editTrial', '<b>靶场试用</b><span>›</span>', 'class="ws-trial"')}
     ${actions}
-    <footer class="ws-status"><span data-server-state>已连接</span><span>${frozen ? '已锁定 · 请先取消准备' : original ? '正在查看原组合' : slot ? 'Esc　返回改装' : 'Esc　返回　　拖动旋转　　滚轮缩放'}</span></footer>
+    <footer class="ws-status"><span data-server-state>已连接</span><span>${designOnly ? '出战配装已锁定 · 可保存方案和试用' : frozen ? '已锁定 · 请先取消准备' : original ? '正在查看原组合' : slot ? 'Esc　返回改装' : 'Esc　返回　　拖动旋转　　滚轮缩放'}</span></footer>
     ${
       e.switching
         ? `<div class="bc-discard" role="dialog" aria-modal="true" aria-label="切换枪械"><section>

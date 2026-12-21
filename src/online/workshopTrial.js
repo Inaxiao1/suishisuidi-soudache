@@ -5,11 +5,11 @@ import { HUD, el } from '../hud.js'
 import { cameraPreferences } from './preferences.js'
 import { combatInput } from './combatInput.js'
 import { mobile, resolveCode } from './controls.js'
-import { editorGear } from './editor.js'
+import { editorGear, editorLook } from './editor.js'
 
 // This is a read-only preview in the existing lobby. The world is loaded lazily
 // and reused. It never joins a room or receives inventory or settlement handlers.
-export function workshopTrial({ model, root, render, canvas, info, sound }) {
+export function workshopTrial({ model, root, render, canvas, info, sound, syncStatus }) {
   const hud = el('hud')
   let session, raid, ui, pending
   const notify = (type, msg) => {
@@ -78,11 +78,16 @@ export function workshopTrial({ model, root, render, canvas, info, sound }) {
   async function open() {
     if (session || model.view !== 'workshop') return
     const profile = structuredClone(model.data.profile)
+    // The trial runs on a disposable clone. Previewing a locked skin never grants it.
+    Object.assign(profile, structuredClone(model.editor.panel === 'paint' ? model.editor.look : editorLook(model)))
     const gear = editorGear(model, model.report)
     profile.settings = cameraPreferences(gear.weapon)
     const bar = document.createElement('div')
     bar.className = 'ws-range loading'
     bar.innerHTML = '<span role="status">正在载入靶场…</span><button type="button">Esc　返回改枪台</button>'
+    bar.firstElementChild.insertAdjacentHTML('afterend',
+      '<b class="ws-range-queue" hidden>匹配中　<strong data-queue-time></strong></b>')
+    syncStatus()
     if (mobile()) bar.lastElementChild.textContent = '返回改枪台'
     document.body.append(bar)
     const current = (session = { bar, events: new AbortController() })

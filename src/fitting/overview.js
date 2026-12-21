@@ -1,3 +1,4 @@
+import { ammunition, boxRounds } from '../content/ammunition.js'
 import { isGun, asWeapon, partName, accessorySlots, magSize, gradeColors, wearSlots } from '../kitCatalog.js'
 import { items, size, canPack } from '../cargo.js'
 import { library } from '../armory.js'
@@ -58,8 +59,8 @@ function block(d, ctx) {
     data-fit="returnItem" data-src="${key}" data-idx="${i}" data-supply="${id}"
     class="ft-tile" draggable="${canPack(id) && !pos.locked}" ${!canPack(id) || pos.locked ? 'disabled' : ''}
     title="${item[0]} · ${pos.locked ? '已锁定' : '点击退回，拖动换位'}" aria-label="退回${item[0]}">
-    ${supplyArt(id)}<small>${item[0]}</small><strong>${market ? icon('cart') : ''}</strong><em>${pos.bound ? icon('lock') : ''}</em>
-    <b>${id === 'ammo' ? '30' : id === 'kit' ? '+3' : id === 'plate' ? '+1' : '×1'}</b>
+    ${supplyArt(id)}<small>${ammunition[id]?.caliber ?? item[0]}</small><strong>${market ? icon('cart') : ''}</strong><em>${pos.bound ? icon('lock') : ''}</em>
+    <b>${ammunition[id] ? `${ammunition[id].level}级 ${boxRounds}` : id === 'kit' ? '+3' : id === 'plate' ? '+1' : '×1'}</b>
   </button>`
     })
     .join('')

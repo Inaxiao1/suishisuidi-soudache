@@ -1,3 +1,4 @@
+import { stockLocked } from './queue.js'
 import { mobile } from './controls.js'
 import { characterOf } from '../content/characters.js'
 import { usageText } from '../compartmentUI.js'
@@ -57,7 +58,7 @@ export function gearSummary(q) {
   </aside>`
 }
 
-function itemDetails(q, i, disabled, worn) {
+function itemDetails(q, i, model, worn) {
   const id = worn?.id ?? q.stash[i]
   if (!id) return '<p>仓库暂无物资，撤离后可在这里查看带出的战利品。</p>'
   const item = byId[id],
@@ -69,7 +70,8 @@ function itemDetails(q, i, disabled, worn) {
     item.slot === 'weapon'
       ? attributeSummary(editorGear({ editor: {} }, { id, after: pos.attached ?? {} }), { compact: true })
       : ''
-  const blocked = disabled || pos.locked
+  const blocked = model.locked || pos.locked
+  const stockBlocked = stockLocked(model) || pos.locked
   const copies = q.stash.flatMap((v, j) => (v === id ? [j] : []))
   const comparison =
     !worn && item.slot && copies.length > 1
@@ -92,11 +94,11 @@ function itemDetails(q, i, disabled, worn) {
       ${
         worn
           ? `<button class="sw-btn" data-lobby="stow" ${blocked ? 'disabled' : ''}>卸入仓库</button>`
-          : `<button class="sw-btn" data-lobby="consign" ${blocked || blockedReason(q, i) ? 'disabled' : ''} title="${blockedReason(q, i) || '在交易行寄售此件'}">${pos.bound ? '已绑定' : '上架寄售'}</button>`
+          : `<button class="sw-btn" data-lobby="consign" ${stockBlocked || blockedReason(q, i) ? 'disabled' : ''} title="${blockedReason(q, i) || '在交易行寄售此件'}">${pos.bound ? '已绑定' : '上架寄售'}</button>`
       }
     </section>
     ${!worn && item.slot === 'weapon' ? cash('equipSecondary', '装备到副武器', blocked) : ''}
-    ${item.slot === 'weapon' ? cash('workshop', '单件改装', blocked) : ''}
+    ${item.slot === 'weapon' ? cash('workshop', worn && model.queued ? '预览改装' : '单件改装', stockBlocked) : ''}
     ${!worn && item.slot && !accessorySlots.includes(item.slot) ? cash('equip', item.slot === 'weapon' ? '装备到主武器' : '立即装备', blocked) : ''}
     ${comparison}
     ${summary ? `<section class="sw-stock-attributes">${summary}</section>` : ''}
@@ -138,7 +140,7 @@ function wornDrawer(model) {
   })
   return `<aside class="wh-drawer sw-pane sw-scroll" data-scroll="wornDetails">
     <div class="sw-line"><h3>${names[slot]}</h3><button data-lobby="dismiss" aria-label="关闭">关闭　×</button></div>
-    ${cosmetic ? '<p>外观栏位，仅可更换外观。</p>' : worn ? carrierNotice(q, slot) + itemDetails(q, null, model.locked, worn) : '<p>未装备</p>'}
+    ${cosmetic ? '<p>外观栏位，仅可更换外观。</p>' : worn ? carrierNotice(q, slot) + itemDetails(q, null, model, worn) : '<p>未装备</p>'}
     ${candidates.length ? '<small>可选库存</small>' + candidates.join('') : ''}
     ${cash('chooseWear', '到配装选择' + names[slot], model.locked)}
   </aside>`
@@ -194,7 +196,7 @@ function drawer(model) {
     ${art(id)}<b>${byId[id].name}${attached ? '　+' + Object.keys(attached).length : ''}</b><span class="sw-spacer"></span>领取</button>`,
         )
         .join('') || '<p>仓库满时，多余的物资会暂存于此。</p>'
-    : itemDetails(q, i, model.locked) +
+    : itemDetails(q, i, model) +
       (byId[id].slot
         ? (byId[id].slot === 'weapon' || accessorySlots.includes(byId[id].slot)
           ? gunSlots.map((gun) => `<button class="sw-btn" data-lobby="plan" data-gun="${gun}" ${blocked ? 'disabled' : ''}>加入${labels[gun]}草稿</button>`).join('')
@@ -257,7 +259,7 @@ export function storage(model) {
         )
         .join('')}</div>
         <div class="wh-scroll" data-scroll="cells">${inventoryGrid(d, cell)}</div></div>
-      ${model.bulk ? bulkFooter(model) : `<div class="sw-line"><small>${model.locked ? (model.data.room?.phase === 'queued' ? '匹配中，物资已锁定' : '已准备，物资已锁定') : mobile() ? '长按拖动 · 另一指轻点旋转' : '拖放装备与物资 · Shift 旋转 · 右键快移'}</small><span>估值　${money(worth(q.stash, q.layout.stash))}</span></div>`}
+      ${model.bulk ? bulkFooter(model) : `<div class="sw-line"><small>${model.locked ? (model.data.room?.phase === 'queued' ? '匹配中，出战配装已锁定' : '已准备，物资已锁定') : mobile() ? '长按拖动 · 另一指轻点旋转' : '拖放装备与物资 · Shift 旋转 · 右键快移'}</small><span>估值　${money(worth(q.stash, q.layout.stash))}</span></div>`}
     </div>${drawer(model)}
   </article>`
 }

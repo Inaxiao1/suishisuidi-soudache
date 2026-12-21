@@ -1,3 +1,4 @@
+import { compactGraphics } from './device.js'
 import * as T from 'three'
 import { blocks, roadsX, roadsZ } from './basin.js'
 import { canvasTex, texture, randomSequence } from './render.js'
@@ -6,7 +7,7 @@ import { canvasTex, texture, randomSequence } from './render.js'
 // Pack concrete, rubber and drainage in separate channels. The overlay is
 // sampled from absolute metres by both the yard and the adjoining streets.
 export function yardMarks() {
-  const n = 2048,
+  const n = compactGraphics ? 1024 : 2048,
     size = 368
   const map = canvasTex(n, n, (c) => {
     const rand = randomSequence(5691)

@@ -7,6 +7,7 @@ import { resolve, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { openWeb } from '../server/web.js'
 import { seedFitting } from './fitting-fixture.mjs'
+import { levels, meleeItems } from '../src/kitCatalog.js'
 import { kitQuote, outfit } from '../src/kit.js'
 import { planEntries } from '../src/planLibrary.js'
 import { recall } from '../src/fitting/data.js'
@@ -16,6 +17,7 @@ const dir = await mkdtemp(join(tmpdir(), 'spillway-outfit-'))
 const shots = 'output/online-test/fit'
 await mkdir(shots, { recursive: true })
 const host = await openWeb({
+  fixtureAccounts: true,
   host: '127.0.0.1',
   port: 0,
   publicDir: resolve('output/online/public'),
@@ -246,6 +248,8 @@ try {
   assert.equal(await page.locator('.ft-zone-safe .ft-tile').count(), 2)
   await tap('[data-type=ammo]')
   await shot('ammo', 780)
+  assert.deepEqual(await page.locator('.ft-ammo [data-fit=add]').evaluateAll(rows => rows.map(row => row.dataset.id)),
+    ['ammo9_1', 'ammo9_2', 'ammo9_3'])
   await checkSelectionFooter('返回方案')
   assert.equal(await el('.ft-minus span').innerText(), '120')
   const beforeAmmo = await el('[data-fit=acceptSupply]').innerText()
@@ -277,7 +281,7 @@ try {
       assert.equal(await el('.ft-products [aria-pressed=true]').getAttribute('data-tier'), '3')
     }
     if (slot === 'weapon' || slot === 'secondary') {
-      assert.equal(await page.locator('.ft-products [data-tier]').evaluateAll((rows) => new Set(rows.map((el) => el.dataset.tier)).size), 24)
+      assert.equal(await page.locator('.ft-products [data-tier]').evaluateAll((rows) => new Set(rows.map((el) => el.dataset.tier)).size), levels.weapon)
       await page.keyboard.press('KeyE')
       assert.equal(await el('[data-fit=category][aria-pressed=true]').getAttribute('data-idx'), '0')
       await page.keyboard.press('KeyQ')
@@ -296,7 +300,7 @@ try {
       const stamps = await page
         .locator('.ft-products canvas')
         .evaluateAll((nodes) => nodes.map((c) => c.toDataURL()))
-      assert.equal(new Set(stamps).size, 4)
+      assert.equal(new Set(stamps).size, meleeItems.length)
     }
     await back()
   }
@@ -363,7 +367,7 @@ try {
   assert.match(at, /1\s*\/\s*2\s*\/\s*span 1\s*\/\s*span 2/)
   await tap('[data-type=ammo]')
   await tap('[data-fit=putIn][data-zone=safe]')
-  await tap('[data-fit=add][data-id=ammo]')
+  await tap('[data-fit=add][data-id=ammo9_1]')
   await click('acceptSupply')
   await click('save')
   await click('write')

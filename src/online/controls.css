@@ -106,6 +106,7 @@
  .tc-tools.tc-bottom{top:auto;bottom:26%}
 }
 [data-device=mobile] #hud :is(.quick,.mapKey,.portrait,.task,.gun,kbd){display:none}
+[data-device=mobile] #hud .room-signal{top:max(66px,calc(env(safe-area-inset-top) + 17%));right:max(12px,calc(env(safe-area-inset-right) + 10px));font-size:11px;padding:.16em .48em}
 [data-device=mobile] #hud .radar{width:min(19vh,20vw);top:max(3vh,env(safe-area-inset-top));left:max(2vw,env(safe-area-inset-left))}
 [data-device=mobile] #hud .timer{font-size:12px}
 [data-device=mobile] #hud #bearing{width:40vw}
@@ -119,6 +120,7 @@
  [data-device=mobile] #hud .gear{bottom:16%}
  [data-device=mobile] #hud .status{bottom:1%}
  [data-device=mobile] #hud .radar{width:25vw}
+ [data-device=mobile] #hud .room-signal{top:max(80px,calc(env(safe-area-inset-top) + 9.5%));right:max(12px,calc(env(safe-area-inset-right) + 10px))}
 }
 
 .tc-pad [data-pad=KeyP]{z-index:2}

@@ -19,7 +19,7 @@ import {
 import { icon } from './icons.js'
 
 const fixed = ['轻装机动', '常规探索', '深区回收']
-const supply = ['aid', 'ammo', 'plate', 'kit', 'pass']
+const supply = Object.keys(prices)
 const limit = 5
 const capacity = personalCapacity
 const count = (ids, id) => ids.filter((x) => x === id).length
@@ -119,7 +119,7 @@ export function parsePlan(text) {
   for (const line of lines) {
     const row = line.match(/^(.+?)\s*[×xX]\s*([1-9]\d?)$/u)
     if (!row) return null
-    const id = supply.find((id) => items[id][0] === row[1])
+    const id = row[1] === '弹药补给' ? 'ammo' : supply.find((id) => items[id][0] === row[1])
     if (!id || ids.includes(id) || Number(row[2]) > 60) return null
     ids.push(...Array(Number(row[2])).fill(id))
   }

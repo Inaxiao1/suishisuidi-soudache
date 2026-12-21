@@ -1,6 +1,8 @@
 import { Vector3 } from 'three'
 import { artwork } from '../longArt.js'
 import { variantArt } from '../collectionArt.js'
+import { rigId } from '../content/armoryExpansion.js'
+import { library } from '../armory.js'
 
 // Position controls in two arcs around the live preview. Anchors stay attached
 // as the camera moves. The artwork coordinates here are in model space.
@@ -57,7 +59,7 @@ export function makeLeader(root, display) {
   return (camera, model, glide) => {
     if (style !== model.style) {
       style = model.style
-      const a = variantArt(artwork(style), display.gear)
+      const a = variantArt(artwork(library[rigId(style.id)] ?? style), display.gear)
       points = {
         stock: [0, -34, a.tail - 60],
         optic: [0, 112, -15],
@@ -95,7 +97,7 @@ export function makeLeader(root, display) {
     camera.updateMatrixWorld()
     model.root.updateWorldMatrix(true, false)
     const project = ({ card, p }) => {
-      const at = points[card.dataset.part]
+      const at = model.root.userData.partCenters?.[card.dataset.part] ?? points[card.dataset.part]
       if (!at) return
       return p
         .set(...at)

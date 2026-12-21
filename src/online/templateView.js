@@ -1,3 +1,4 @@
+import { stockLocked } from './queue.js'
 import { currency } from '../currency.js'
 import { planEntries } from '../planLibrary.js'
 import { encodeKit, previewKit } from '../kit.js'
@@ -39,7 +40,7 @@ export function libraryView(model) {
    <small>${replace ? '再次点击确认覆盖「' + title(tab.name) + '」。' : '只记录本型号的配件。载入时优先保留原件，再取库存，缺件列入补购。'} 保存或载入均不扣款。</small>
    <div class="sw-controls"><button class="sw-btn" data-lobby="cancel">返回</button>
    <button class="sw-btn" data-lobby="bookLoad" ${!tab ? 'disabled' : ''}>载入预览</button>
-   <button class="sw-cta" data-lobby="bookSave" ${model.locked ? 'disabled' : ''}>${replace ? '确认覆盖' : tab ? '覆盖方案' : '保存方案'}</button></div></section></div>`
+   <button class="sw-cta" data-lobby="bookSave" ${stockLocked(model) ? 'disabled' : ''}>${replace ? '确认覆盖' : tab ? '覆盖方案' : '保存方案'}</button></div></section></div>`
 }
 
 export function loadTemplate(model) {
@@ -71,6 +72,6 @@ export function previewTemplate(q, editor, report, gear) {
     if (!previewKit(q, next)) return false
     editor.plan = next
   }
-  editor.original = editor.paying = false
+  editor.original = false
   return true
 }

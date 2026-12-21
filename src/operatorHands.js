@@ -52,6 +52,9 @@ export function operatorHand(hand, side, fabric) {
   free.visible = false
   const rest = basis([0, -1, 0], [-side, 0, 0])
   const plant = basis([0.085 * side, -0.018, 1], [0, -1, 0])
+  const reach = basis([-0.11, -0.38, 1], [-0.26, -1, 0])
+  const press = basis([-1, 0.05, 0.02], [0, 0, -1])
+  const release = basis([0, 0.1, 1], [-0.8, 0.45, 0])
   const rotation = new Quaternion(),
     wrist = new Quaternion(),
     angles = new Euler()
@@ -99,7 +102,17 @@ export function operatorHand(hand, side, fabric) {
     }
     palm.quaternion.copy(hand.getWorldQuaternion(wrist).invert()).multiply(rotation)
   }
-  return { hold, relax }
+  function interact(motion, amount) {
+    const checking = motion.search > motion.healing
+    const pinch = 0.5 + 0.5 * Math.cos(motion.handTime * 5.7)
+    fixed.visible = false
+    free.visible = true
+    rotation.copy(release).slerp(checking ? reach : press, amount)
+    palm.quaternion.copy(hand.getWorldQuaternion(wrist).invert()).multiply(rotation)
+    free.userData.pose = checking ? 'hang' : 'plant'
+    flex(checking ? 0.88 - 0.54 * pinch : 0.8, 0, 0.16, checking ? 0.42 * pinch : 0.12, 'hang')
+  }
+  return { hold, relax, interact }
 }
 
 // Bake each resting silhouette once, independently of whichever player

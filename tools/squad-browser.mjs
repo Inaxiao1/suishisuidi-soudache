@@ -15,7 +15,7 @@ const output = 'output/online-test/squads'
 await mkdir(output, { recursive: true })
 const dataDir = await mkdtemp(join(tmpdir(), 'spillway-squad-test-'))
 const registrationKey = randomUUID()
-const service = await openWeb({ dataDir, registrationKey, publicDir: 'output/online/public' })
+const service = await openWeb({ fixtureAccounts: true, dataDir, registrationKey, publicDir: 'output/online/public' })
 const { origin } = service
 const deadline = 110000
 const start = performance.now()
@@ -145,9 +145,22 @@ try {
   await click(a, 'queue')
   await a.locator('[data-queue-time]').waitFor()
   await screenshot(a, 'queue')
+  await click(b, 'stash')
+  await b.locator('.sw-queue [data-queue-time]').waitFor()
   await click(b, 'dequeue')
+  await b.locator('.sw-queue').waitFor({ state: 'detached' })
+  assert.equal(await b.locator('#ops').getAttribute('data-sw'), 'stash')
   await a.locator('[data-lobby=queue]:enabled').waitFor()
   await click(a, 'queue')
+  await b.locator('.sw-queue [data-queue-time]').waitFor()
+  assert.equal(await b.locator('#ops').getAttribute('data-sw'), 'stash')
+  await click(a, 'market')
+  await a.locator('[data-mx=buy]:enabled').click()
+  await a.locator('[data-lobby=confirm]').waitFor()
+  let purchases = 0
+  a.on('request', (request) => {
+    if (/\/api\/(inventory|trade)$/.test(request.url())) purchases++
+  })
   const rivals = await Promise.all(['西洲', '云杉', '海盐'].map(runner))
   const other = (await rivals[0].post('create', { mode: 'squad', capacity: 3 })).room.code
   for (const q of rivals.slice(1)) await q.post('join', { code: other })
@@ -163,6 +176,8 @@ try {
   assert.equal(next.room.phase, 'loading')
   assert.equal(next.room.matchTeams, 2)
   assert.equal(next.room.matchPlayers, 6)
+  assert.equal(next.room.botTeams, 0)
+  assert.equal(next.room.botPlayers, 0)
   const before = performance.now()
   const [ally, ...others] = await Promise.all([c, ...rivals].map((q) => q.connect(next.room.matchId)))
   assert.deepEqual(
@@ -174,6 +189,7 @@ try {
     ['西洲', '云杉', '海盐'],
   )
   await Promise.all(pages.map((p) => p.locator('#hud .squad-member').nth(1).waitFor()))
+  assert.equal(purchases, 0, '匹配成功不得确认交易')
   await a.locator('.room-signal').filter({ hasText: 'ms' }).waitFor()
   log('双方入场耗时', Math.round(performance.now() - before), 'ms')
   assert.match(await a.locator('.squad-roster').innerText(), /千屿/)

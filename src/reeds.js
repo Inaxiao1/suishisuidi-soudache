@@ -158,7 +158,12 @@ export function reedBeds(root, time) {
     root.add(group)
     groups.push(group)
   }
+  let prevX = NaN,
+    prevZ = NaN
   return (p) => {
+    if (Number.isFinite(prevX) && (p.x - prevX) ** 2 + (p.z - prevZ) ** 2 < 9) return
+    prevX = p.x
+    prevZ = p.z
     for (const group of groups) {
       const { radius, center } = group.boundingSphere
       group.visible = (p.x - center.x) ** 2 + (p.z - center.z) ** 2 < (76 + radius) ** 2

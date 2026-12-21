@@ -1,6 +1,6 @@
-import { arrange, container, metadata } from '../src/cargo.js'
-import { distance, floorAt, move } from '../src/simulation/geometry.js'
-import { inReach } from '../src/simulation/interaction.js'
+import { arrange, container, metadata } from '../../cargo.js'
+import { distance, floorAt, move } from '../geometry.js'
+import { inReach } from '../interaction.js'
 
 // The room chooses a reachable point on the same floor. No client coordinates,
 // no dropping across a window, wall or bank, no search rewards for recycling.

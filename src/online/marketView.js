@@ -1,3 +1,5 @@
+import { ammunition, boxRounds } from '../content/ammunition.js'
+import { stockLocked } from './queue.js'
 import { num, currency } from '../currency.js'
 import { lootCatalog } from '../content/loot.js'
 import { canDeposit, prices } from '../cargo.js'
@@ -40,7 +42,7 @@ const pager = (operation, n, max) =>
   `<b>${n}</b>` +
   btn(operation, n + 1, '＋', undefined, n >= max)
 
-function directory(m, q) {
+function directory(m, q, restricted = false) {
   const selling = m.tab === 'sell'
   const available = Object.create(null)
   for (const row of m.snapshot?.stock ?? []) {
@@ -54,7 +56,7 @@ function directory(m, q) {
         available[id] = { price, system: true }
     }
   }
-  const input = m.search.trim().toLowerCase()
+  const input = m.search.trim().toLowerCase().replace(/(\d)x(?=\d)/g, '$1×')
   const favorites = m.snapshot?.favorites ?? []
   const purchased = m.snapshot?.purchases ?? []
   const recent = m.category === 'recent'
@@ -73,6 +75,7 @@ function directory(m, q) {
     : ids.map((id) => ({ id }))
   if (!selling && !recent) selection.sort((a, b) => Number(!!available[b.id]) - Number(!!available[a.id]))
   const shown = selection.filter(({ id, reason }) => {
+    if (restricted && !available[id]) return false
     if (!byId[id].name.toLowerCase().includes(input)) return false
     if (!m.eligible) return true
     return selling ? !reason : !!available[id]
@@ -88,7 +91,7 @@ function directory(m, q) {
         ? '上次买入 ' + currency(last.price) + (hasConditions(id) ? ' · ' + bandNames[last.band] : '')
         : selling
           ? `仓位 ${String.fromCharCode(65 + pos.x)}${pos.y + 1}${wear(id, pos.condition)}`
-          : `${item.tradeGroup}　${item.area} 格`
+          : ammunition[id] ? `每盒 ${boxRounds} 发` : `${item.tradeGroup}　${item.area} 格`
       const label = selling ? reason || '可寄售' : offer?.system ? '系统补给' : offer ? num(offer.quantity) + ' 件' : '暂无挂单'
       const tail = selling ? money(item.value) : offer ? money(offer.price) : '—'
       return btn(
@@ -104,7 +107,7 @@ function directory(m, q) {
     })
     .join('')
   const groups = { '': '全部', favorites: '我的收藏', recent: '最近购买', 收藏: '收藏品' }
-  const options = selling
+  const options = selling || restricted
     ? ''
     : `<div class="mx-groups" data-band="mx-groups">
     ${['', '补给', 'favorites', 'recent', ...Object.keys(tradeGroups).filter((key) => key !== '补给')].map((k) => btn('group', k, groups[k] ?? k, m.category === k)).join('')}</div>`
@@ -122,7 +125,7 @@ function directory(m, q) {
   const html = `<section class="mx-directory">
     <div class="mx-toolbar"><h3>${selling ? '我的仓库' : '物资目录'} <small>${shown.length}</small></h3>
       <input type="search" name="mxQuery" value="${text(m.search)}" placeholder="搜索物资" aria-label="搜索物资" maxlength="40" autocomplete="off">
-      ${btn('eligible', '', '<i></i>' + hint, m.eligible, false, 'mx-filter')}</div>
+      ${restricted ? '' : btn('eligible', '', '<i></i>' + hint, m.eligible, false, 'mx-filter')}</div>
     ${options}
     <div class="mx-labels"><span>物资名称</span><span>${selling ? '物资状态' : '货源及数量'}</span><span>${selling ? '回收价' : '最低单价'}</span></div>
     <div class="mx-rows" data-scroll="mx-${m.tab}-${text(m.category)}">${rows || blank}</div>
@@ -204,7 +207,7 @@ function tradePanel(model) {
     ${selling ? '' : star}
     </div>
     ${depth}`
-  const mode = model.locked
+  const mode = stockLocked(model)
     ? '请先在大厅取消准备'
     : m.snapshot.paused && (selling || !system)
       ? '寄售维护中，可撤回委托'
@@ -301,7 +304,7 @@ function ledger(model) {
         }
         const content = active
           ? `<b data-cell="${labels[1]}">${currency(r.price)}</b><span data-cell="${labels[2]}">${currency(r.listing)}</span><span data-cell="${labels[3]}">${money(r.price - r.fee - r.listing)}</span>
-          <span data-cell="${labels[4]}">${timeLeft(r, snapshot.now)}</span><span>${btn('cancel', r.order, '撤回', undefined, model.locked, 'sw-btn')}</span>`
+          <span data-cell="${labels[4]}">${timeLeft(r, snapshot.now)}</span><span>${btn('cancel', r.order, '撤回', undefined, stockLocked(model), 'sw-btn')}</span>`
           : `<span data-cell="${labels[1]}">${kinds[r.kind]}</span><span data-cell="${labels[2]}">${currency(r.price)}</span><b data-cell="${labels[3]}" class="${r.delta > 0 ? 'sw-mint' : r.delta < 0 ? 'mx-warn' : ''}">${r.delta > 0 ? '+' : ''}${num(r.delta)}</b>
           <span data-cell="${labels[4]}">${clock.format(r.at)}</span><small>${note[r.kind]}</small>`
         return `<div class="mx-columns"><div>${byId[r.item] ? picture(r.item) : ''}<span><b>${text(name)}</b><small>#${r.order}${wear(r.item, r.life)}</small></span></div>${content}</div>`
@@ -315,7 +318,7 @@ export function marketPane(model) {
   const used = m.snapshot?.orders.length ?? 0
   const history = m.tab === 'history'
   const list = history || m.tab === 'orders'
-  const page = list ? null : directory(m, q)
+  const page = list ? null : directory(m, q, false)
   const panel = list
     ? ''
     : !m.item || page.visible
@@ -326,8 +329,8 @@ export function marketPane(model) {
     : history
       ? '最近 50 条　·　收支按实际入账显示'
       : '寄售位　' + used + ' 个，共 ' + tradeSlots(q) + ' 个'
-  const tip = model.locked
-    ? '准备或匹配中，仅可浏览'
+  const tip = stockLocked(model)
+    ? '已准备，仅可浏览'
     : m.snapshot?.paused
       ? '玩家寄售维护中，仍可购买系统补给或撤回委托。'
       : history

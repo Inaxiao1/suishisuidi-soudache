@@ -4,10 +4,11 @@ import { equipment } from './content/equipment.js'
 // uses only Spillway's art frame and never consumes simulation parameters.
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { actorSurface } from './actorSurface.js'
+import { actorSurface, trimFurniture } from './actorSurface.js'
 import { surfaceCharts } from './surfaceCharts.js'
 import { galleryMesh } from './galleryArchive.js'
-import { variantArt } from './collectionArt.js'
+import { stockSeam } from './attachments/stockProfile.js'
+import { gripSeat, variantArt } from './collectionArt.js'
 import { artwork } from './longArt.js'
 
 const V = T.Vector3
@@ -117,8 +118,9 @@ export function studioFrame(style, gear, actor = false) {
     art.nose = base.nose
     art.tail = base.tail
   }
-  const width = small ? [0.222, 0.254, 0.245, 0.303][rig.index] : (art.nose + art.tail) * 0.001
-  const x = small ? width * 0.5 : art.tail * 0.001
+  const width = small ? [0.222, 0.254, 0.245, 0.303][rig.index] : (art.nose + base.tail) * 0.001
+  // Replacing the heel must never stretch the receiver or move the hand.
+  const x = small ? width * 0.5 : base.tail * 0.001
   const height = small || mark ? width * shape.h : T.MathUtils.clamp(width * shape.h, 0.19, 0.334)
   const depth = small ? width * shape.depth : T.MathUtils.clamp(width * shape.depth, 0.045, 0.105)
   // Register the moving band at its upper seam before any camera or
@@ -126,7 +128,27 @@ export function studioFrame(style, gear, actor = false) {
   const band = gear?.mag || gear?.magwell ? motionBounds(shape) : null
   const variant = band && gear?.mag ? Math.max(0, Math.min(3, gear.mag)) : 0
   const stretch = small ? 1 : width / ((base.nose + base.tail) * 0.001)
-  return { shape, style, rig, grade, mark, art, base, width, height, x, depth, small, band, variant, stretch }
+  const stockCut = gear?.stock && !small ? Math.max(0.066, x - width * stockSeam(style, rig)) : undefined
+  const frame = {
+    stockCut,
+    shape,
+    style,
+    rig,
+    grade,
+    mark,
+    art,
+    base,
+    width,
+    height,
+    x,
+    depth,
+    small,
+    band,
+    variant,
+    stretch,
+  }
+  if (gear?.frontGrip && !small && !actor) frame.gripSeat = gripSeat(base, gear, frame)
+  return frame
 }
 
 function paintedMaterial(m, { style, grade, small, mark }, pigment) {
@@ -325,12 +347,31 @@ const costumeFit = new Map([
   [22, [-0.042, 1]],
 ])
 function geometryFor(frame, posed) {
+  let seam = frame.stockCut
   if (posed && costumeFit.has(frame.rig.id)) {
     const [bias, scale] = costumeFit.get(frame.rig.id)
     frame.registration = { offset: bias + frame.x * (1 - scale), scale }
+    if (seam !== undefined) seam = seam * scale + frame.registration.offset
     frame = { ...frame, x: frame.x + bias, width: frame.width * scale }
   }
-  const key = frame.style.id + ':' + frame.x + ':' + frame.width + ':' + frame.variant + ':' + posed
+  const cutGrip = frame.gripSeat?.replaces
+  const grip = cutGrip
+    ? { start: -(frame.gripSeat.z - 27) * 0.001, height: -frame.gripSeat.depth * 0.001 }
+    : undefined
+  const key =
+    frame.style.id +
+    ':' +
+    frame.x +
+    ':' +
+    frame.width +
+    ':' +
+    frame.variant +
+    ':' +
+    posed +
+    ':' +
+    seam +
+    ':' +
+    cutGrip
   const cached = frames.get(key)
   if (cached?.source === frame.shape) {
     frames.delete(key)
@@ -338,7 +379,14 @@ function geometryFor(frame, posed) {
     return cached.data
   }
   const data = frame.shape.layers.map((l) => {
-    const raw = surfaceGeometry(l, frame)
+    let raw = surfaceGeometry(l, frame)
+    const overlapsStock = seam !== undefined && raw.boundingBox.max.z > seam
+    const overlapsGrip = grip && raw.boundingBox.min.z < grip.start && raw.boundingBox.min.y < grip.height
+    if ((overlapsStock || overlapsGrip) && l.region !== 1) {
+      const trimmed = trimFurniture(raw, seam, grip)
+      raw.dispose()
+      raw = trimmed
+    }
     if (!posed) return raw
     const ends = actorSurface(raw, l.region, frame.rig.id)
     raw.dispose()

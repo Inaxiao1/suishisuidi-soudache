@@ -1,3 +1,5 @@
+import { ammoFor, ammunition, boxRounds } from '../content/ammunition.js'
+import { sidearmBases } from '../content/gameBalance.js'
 import { items } from '../cargo.js'
 import { goodsOffer } from '../application/procurement.js'
 import { gunSlots, asWeapon, gradeColors, partName, magSize } from '../kitCatalog.js'
@@ -11,13 +13,12 @@ import { num } from './data.js'
 const groups = [
   { key: 'med', title: '伤害救治', ids: ['aid', 'kit'] },
   { key: 'med', title: '护甲修复', ids: ['plate'] },
-  { key: 'ammo', title: '主武器', ids: ['ammo'] },
   { key: 'pass', title: '任务物品', ids: ['pass'] },
 ]
 function product(ctx, id) {
   const { carrier, stage } = ctx
   const item = items[id],
-    unit = id === 'ammo' ? 30 : 1
+    unit = ammunition[id] ? boxRounds : 1
   const available = carrier.stash.filter((v, i) => v === id && !carrier.layout.stash[i].locked).length
   const held = []
   for (const key of ['prepared', 'secured']) {
@@ -30,7 +31,7 @@ function product(ctx, id) {
   }
   const ordered = held.filter((r) => r.shop).length
   const last = held.findLast((r) => r.shop) ?? held.findLast((r) => !r.pos.locked)
-  const hint = `${item[0]} · ${item[6]} × ${item[7]}　${item[8]} 千克　库存 ${available}　待补购 ${ordered}`
+  const hint = `${item[0]}${ammunition[id] ? ' · 每盒 ' + boxRounds + ' 发' : ''} · ${item[6]} × ${item[7]}　${item[8]} 千克　库存 ${available}　待补购 ${ordered}`
   return `<div class="ft-product">
    <button data-fit="add" data-id="${id}" data-supply="${id}" draggable="true" title="${hint}" aria-label="添加${item[0]}">
     <span style="--shade:${gradeColors[item[3]]}">${item[0]}</span>
@@ -49,24 +50,35 @@ function product(ctx, id) {
 export function supplies(ctx) {
   const { ui, gear, report } = ctx
   const rows = groups.filter((g) => ui.type === 'all' || g.key === ui.type)
+  if (ui.type === 'ammo' || ui.type === 'all') {
+    const families = new Map()
+    for (const k of [...gunSlots, 'sidearm']) {
+      const ids = ammoFor(gear, k)
+      if (!ids) continue
+      if (!families.has(ids)) families.set(ids, { key: 'ammo', ids, guns: [] })
+      families.get(ids).guns.push(k)
+    }
+    rows.unshift(...families.values())
+  }
   const visible = new Set(rows.flatMap((g) => g.ids))
   const cost = report.moves.reduce((n, m) => n + (m.from === 'shop' && visible.has(m.id) ? m.cost : 0), 0)
   return `<div class="ft-issue">
    ${containers(ctx)}
    <section class="ft-shelf" aria-label="物资配置" data-fscroll="shelf-${ui.type}">
+    ${ui.type === 'ammo' ? `<section class="ft-ammo-note">${rows.length ? '每盒 ' + boxRounds + ' 发　·　等级越高，穿甲越强　·　换弹优先使用携带的高级弹' : '请先装备枪械，再选择适配弹药'}</section>` : ''}
     ${rows
       .map(
         (group) => `<section>
       ${group.key === 'ammo'
-        ? gunSlots.filter((k) => gear[k] || (k === 'weapon' && !gear.secondary)).map((k) => {
-          const rifle = asWeapon(gear,k)
-          return `<header><h2>${k === 'secondary' ? '副武器' : group.title}</h2>
+        ? group.guns.map((k) => {
+          const capacity = k === 'sidearm' ? sidearmBases[gear[k]].capacity : magSize(asWeapon(gear, k))
+          return `<header><h2>${k === 'secondary' ? '副武器' : k === 'sidearm' ? '手枪' : '主武器'} · ${ammunition[group.ids[0]].caliber}</h2>
             <span>${partName(k, gear[k])}</span>
-            ${gear[k] ? imageFor(k, gear[k]) + '<small>' + icon('rounds') + magSize(rifle) + ' 发</small>' : ''}
+            ${imageFor(k, gear[k])}<small>${icon('rounds')}${capacity} 发</small>
           </header>`
         }).join('')
         : `<header><h2>${group.title}</h2></header>`}
-      <div class="ft-offers">${group.ids.map((id) => product(ctx, id)).join('')}</div>
+      <div class="ft-offers${group.guns ? ' ft-ammo' : ''}">${group.ids.map((id) => product(ctx, id)).join('')}</div>
     </section>`,
       )
       .join('')}

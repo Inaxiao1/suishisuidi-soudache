@@ -90,6 +90,13 @@ export function caseBounds(box) {
   return [box.x, box.z, counter ? 1.3 : w, counter ? 0.69 : d, h + lift, box.base ?? 0, 0]
 }
 
+// Shared by the hinged shell and the reaching wrist. A travel case opens
+// at its centre seam, much lower than a rigid chest of comparable size.
+export function lipHeight({ kind, footprint }) {
+  if (kind === 'bag') return 0.43
+  return footprint[2] * (kind === 'travel' ? 0.52 : kind === 'tool' ? 0.69 : 0.745)
+}
+
 export function searchPoint(box) {
   if (box.dynamic || box.node) return { x: box.x, z: box.z, y: (box.base ?? 0) + 0.26 }
   const [x, y, z] = furnishing(box).focus

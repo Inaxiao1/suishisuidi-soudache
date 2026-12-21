@@ -180,7 +180,9 @@ export function openMarket(db, clock) {
         (copy) => {
           const slot = lootCatalog.byId[item].slot
           if (!slot) return
-          if (report.buys) {
+          if (report.loose === item) {
+            if (!deposit(staged, item, copy)) fail('仓库没有足够空间')
+          } else if (report.buys) {
             const parent = staged.layout.stash.find((pos) => pos.uid === command.parent)
             const child = parent?.attached?.[slot]
             if (!child || child.id !== item) throw Error('补购物资与选择不一致')

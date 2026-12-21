@@ -1,63 +1,20 @@
-import { inventoryChange } from './inventoryChanges.js'
-import { writeTemplate, validOrderLife } from '../src/planLibrary.js'
+import { visibleSkins } from '../src/content/weaponSkins.js'
+import { arenaZoneById, pickStealthOpponent } from '../src/content/arena.js'
+import { ARENA_START_RP, normalizeArenaStats } from '../src/content/rank.js'
+import { edit } from '../src/application/editProfile.js'
+import { programs as programConfig, offerings, settleCareer, rollTicket, redeem } from './career.js'
 import { createMatchmaker } from './matchmaking.js'
-import { randomInt, randomUUID } from 'node:crypto'
+import { randomBytes, randomInt, randomUUID } from 'node:crypto'
 import { openProfiles } from './profiles.js'
 import { provision } from './roster.js'
 import { attachGateway } from './gateway.js'
-import { sell } from '../src/rules.js'
-import { collectMail } from '../src/outpost.js'
-import { applyKit, decodeKit, kitQuote, resolveCopies } from '../src/kit.js'
-import { detachCopy, applyStored, previewStored } from '../src/workshop.js'
+import { createWorkerPool } from './workerPool.js'
 import { TICK_HZ } from '../src/simulation/timing.js'
 
 const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const invite = () => Array.from({ length: 6 }, () => letters[randomInt(letters.length)]).join('')
 function fail(message, status = 409) {
   throw Object.assign(new Error(message), { status })
-}
-
-function edit(profile, revision, op, data) {
-  if (data.revision !== revision) fail('仓库已更新，请刷新后重新确认')
-  if (op === 'inventory') {
-    const reason = inventoryChange(profile, data)
-    if (reason) fail(reason)
-    return
-  }
-  if (op === 'template') {
-    if (!writeTemplate(profile, data)) fail('方案或名称无效，请检查后重试')
-    return
-  }
-  if (op === 'workshop') {
-    const offer = previewStored(profile, data.parent, data.changes)
-    if (!applyStored(profile, data.parent, data.changes, data.cost)) fail('所选装备已变化、已锁定或没有改动')
-    return offer
-  }
-  if (op === 'detach') {
-    if (!detachCopy(profile, data.parent, data.child)) fail('所选装备已变化或已锁定，请重新确认')
-    return
-  }
-  if (op === 'kit') {
-    const plan = decodeKit(data.code)
-    if (plan && data.copies !== undefined && !resolveCopies(profile, plan, data.copies))
-      fail('所选库存已变化或已锁定，请重新确认')
-    if (plan && data.moves !== undefined) plan.moves = data.moves
-    if (plan && data.appearance !== undefined) plan.appearance = data.appearance
-    if (plan && data.orderLife !== undefined) {
-      if (!validOrderLife(data.orderLife)) fail('补购成色无效')
-      plan.orderLife = data.orderLife
-    }
-    const offer = plan && kitQuote(profile, plan)
-    if (offer?.moves?.some((m) => m.from === 'shop') && data.cost !== offer.cost) fail('请先确认补购金额')
-    if (data.cost !== undefined && data.cost !== offer?.cost) fail('配装报价已变化，请重新确认')
-    if (!offer || !offer.ready || !applyKit(profile, plan, offer))
-      fail(offer?.reason || '该方案无效或与当前装备相同')
-    return offer
-  }
-  if (!Number.isSafeInteger(data.index) || data.index < 0) fail('物资位置无效', 400)
-  if (op === 'sell') {
-    if (!sell(profile, data.index)) fail('物资不可出售或已锁定')
-  } else if (!collectMail(profile, data.index)) fail('仓库空间不足或物资已领取')
 }
 
 // The room code only locates a waiting lobby. A user belongs to at most one
@@ -68,19 +25,83 @@ export function openLobby({
   profileFile,
   now = Date.now,
   loadMs = 180000,
+  readyWaitMs = Math.min(loadMs, 60000),
   maxPlayers = 48,
   maxMatches = 6,
-  queueMs = 4000,
+  queueMs,
+  botWaitMs,
+  workers = [],
+  nodeToken = '',
+  workerPollMs = 5000,
+  programs = programConfig(),
 }) {
+  const pool = createWorkerPool({ workers, nodeToken, pollMs: workerPollMs, now })
+  let draining = false
   const profiles = openProfiles(profileFile, { trading: true, now })
+  const invites = new Map()
+  function invitation(id) {
+    const entry = invites.get(id)
+    if (!entry) return null
+    const { r, from, until } = entry
+    if (
+      now() >= until ||
+      byUser.has(id) ||
+      byUser.get(from) !== r ||
+      r.match ||
+      queue.pending(r) ||
+      r.members.size >= r.capacity
+    ) {
+      invites.delete(id)
+      return null
+    }
+    return entry
+  }
+  function describe(state) {
+    if (!state.profile) return state
+    const { user, profile } = state
+    const rev = profiles.social.note(user, profile)
+    const item = invitation(user.id)
+    return {
+      ...state,
+      hub: {
+        ...offerings(profile, user, programs(), now()),
+        rev,
+        contacts: profiles.social.contacts(user.id),
+        invitation: item ? { id: item.id, name: item.name, until: item.until } : null,
+      },
+    }
+  }
   const rooms = new Map()
   const byUser = new Map()
   const matches = new Set()
   const closing = new Set()
-  const queue = createMatchmaker({ now, waitMs: queueMs })
+  const queue = createMatchmaker({ now, waitMs: queueMs, botWaitMs })
   const online = (m) => now() - m.last <= 20000
   const prepared = (r) => [...r.members.values()].every((m) => online(m) && m.ready)
-  const remaining = () => maxPlayers - [...matches].reduce((sum, match) => sum + match.seats.size, 0)
+  const localUsage = () => {
+    let count = 0,
+      players = 0
+    for (const match of matches) {
+      if (!match.remote) {
+        count++
+        players += match.players
+      }
+    }
+    return { matches: count, players, maxMatches, maxPlayers }
+  }
+  const remoteUsage = (workerId) => {
+    let count = 0,
+      players = 0
+    for (const match of matches) {
+      if (match.remote?.worker.id === workerId) {
+        count++
+        players += match.players
+      }
+    }
+    return { matches: count, players }
+  }
+  const allMultiNode = (parties) => parties.every((r) => [...r.members.values()].every((m) => m.multiNode))
+  const remaining = () => maxPlayers - localUsage().players
 
   // A party is retained after the match. Retire only its current binding:
   // the same party may already be in a new game when another team finishes.
@@ -89,7 +110,7 @@ export function openLobby({
     r.match = null
     // A finished solo action has no party to reunite. Keep real parties and
     // preserve the recovery notice if loading timed out.
-    if (r.mode === 'squad' && r.capacity === 1 && !notice) {
+    if ((r.mode === 'squad' || r.mode === 'duel') && r.capacity === 1 && !notice) {
       if (byUser.get(r.host) === r) remove(r, r.host)
       return
     }
@@ -122,17 +143,65 @@ export function openLobby({
     if (!r.members.size) rooms.delete(r.code)
     else if (r.host === id) r.host = r.members.keys().next().value
   }
-  function add(r, user) {
+  function add(r, user, multiNode = false) {
     r.stamp = randomUUID()
-    r.members.set(user.id, { id: user.id, name: user.name, last: now(), ready: false })
+    r.members.set(user.id, { id: user.id, name: user.name, last: now(), ready: false, multiNode: !!multiNode })
     byUser.set(user.id, r)
   }
   function settled(match, id) {
-    return !!match && match.room.settled(match.seats.get(id)?.seat)
+    if (!match) return false
+    const entry = match.seats.get(id)
+    if (!entry) return true
+    return match.remote ? match.remote.settled.has(id) : match.room.settled(entry.seat)
+  }
+  function withdrawLoading(match, userIds, { leaveRoom = null, notice = '' } = {}) {
+    if (match.phase !== 'loading') return
+    const removed = []
+    for (const userId of userIds) {
+      const entry = match.seats.get(userId)
+      if (entry) removed.push([userId, entry])
+    }
+    if (!removed.length) return
+    if (removed.length === match.seats.size) {
+      finish(match, notice)
+      return
+    }
+    const seats = []
+    for (const [userId, entry] of removed) {
+      if (match.room) match.room.withdraw(entry.seat)
+      match.store.release(userId)
+      match.seats.delete(userId)
+      match.dropped.add(userId)
+      match.players--
+      seats.push(entry.seat)
+    }
+    if (leaveRoom) {
+      for (const [userId] of removed) if (byUser.get(userId) === leaveRoom) remove(leaveRoom, userId)
+    }
+    const remainingParties = []
+    for (const party of match.parties) {
+      const active = [...party.members.keys()].some((mId) => match.seats.has(mId))
+      if (active) {
+        if (!leaveRoom && [...party.members.keys()].some((mId) => match.dropped.has(mId))) {
+          party.stamp = randomUUID()
+        }
+        remainingParties.push(party)
+      } else if (party.members.size) {
+        release(party, match, notice)
+      } else {
+        party.match = null
+      }
+    }
+    match.parties = remainingParties
+    // Drop from gateway LAST so all room/store/lobby state is consistent if
+    // dropping triggers an immediate auto-start (step + start).
+    match.gateway.drop(seats)
   }
   let lastExpiryWarning = -Infinity
   function sweep() {
     const time = now()
+    profiles.social.sweep()
+    for (const id of invites.keys()) invitation(id)
     try {
       profiles.expire()
     } catch (error) {
@@ -143,9 +212,30 @@ export function openLobby({
         lastExpiryWarning = time
       }
     }
-    for (const match of matches) {
-      if (match.phase === 'loading' && time >= match.deadline) finish(match, '载入超时，装备已保留')
-      else if (match.phase === 'playing' && match.parties.length > 1) {
+    for (const match of [...matches]) {
+      if (match.phase === 'loading' && time >= match.deadline) {
+        const absent = [...match.seats.entries()]
+          .filter(([, { seat }]) => !match.gateway.isConnected(seat))
+          .map(([id]) => id)
+        if (!absent.length) {
+          match.gateway.step()
+          match.gateway.start()
+        } else if (absent.length === match.seats.size) {
+          finish(match, '载入超时，装备已保留')
+        } else {
+          withdrawLoading(match, absent, { notice: '载入超时，装备已保留' })
+        }
+      } else if (match.remote?.status === 'active') {
+        const w = match.remote.worker
+        if (
+          (w.healthy && !w.matchIds.has(match.id) && time - match.remote.startedAt > 10000) ||
+          (!w.healthy && w.lastSeen > 0 && time - w.lastSeen > 30000)
+        ) {
+          finish(match, match.phase === 'loading' ? '战场节点离线，装备已保留' : '')
+          continue
+        }
+      }
+      if (match.phase === 'playing' && match.parties.length > 1) {
         for (const r of match.parties) {
           if (r.match === match && [...r.members.keys()].every((id) => settled(match, id))) release(r, match)
         }
@@ -169,11 +259,18 @@ export function openLobby({
         }
       }
     }
-    while (matches.size < maxMatches) {
-      const parties = queue.next(remaining())
+    while (!draining) {
+      const parties = queue.next((sample) => pool.maxFree(localUsage(), remoteUsage, allMultiNode(sample)))
       if (!parties) break
       try {
-        deploy(parties)
+        // Fill remaining teams up to 6 squads (or 2 teams for 1v1 duel) once
+        // the pool deadline has elapsed.
+        const isDuel = parties[0].mode === 'duel'
+        const size = parties[0].capacity
+        const nodeFree = pool.maxFree(localUsage(), remoteUsage, allMultiNode(parties))
+        const targetTeams = isDuel ? 2 : Math.min(6, Math.floor(nodeFree / size))
+        const botTeams = Math.max(0, targetTeams - parties.length)
+        deploy(parties, botTeams)
       } catch {
         for (const r of parties) cancel(r, '档案或席位暂不可用，请重新匹配')
       }
@@ -181,69 +278,322 @@ export function openLobby({
   }
   function begin(r, id, op) {
     if (r.host !== id) fail('仅房主可以开始行动', 403)
+    if (draining) fail('服务器即将更新，请稍候再试', 503)
     if (op === 'queue') {
-      if (r.mode !== 'squad' || r.members.size !== r.capacity) fail('请组成满员小队后开始匹配')
-      if (!prepared(r)) fail('请等待全员准备完成')
-      if (maxPlayers < 2 * r.capacity) fail('当前服务器不支持该队伍人数')
+      if (r.mode === 'duel') {
+        if (r.capacity !== 1 || r.members.size !== 1) fail('好友约战请直接开始')
+        r.ranked = true
+        r.rating = normalizeArenaStats(profiles.visit(id).profile?.arena).rp
+      } else {
+        if (r.mode !== 'squad' || r.members.size !== r.capacity) fail('请组成满员小队后开始匹配')
+        if (!prepared(r)) fail('请等待全员准备完成')
+      }
+      const clusterMax = Math.max(maxPlayers, pool.clusterMaxPlayers())
+      if (clusterMax < 2 * r.capacity) fail('当前服务器不支持该队伍人数')
       r.stamp = randomUUID()
       r.notice = ''
       queue.enqueue(r)
-    } else deploy([r])
+    } else {
+      if (r.mode === 'duel') r.ranked = false
+      deploy([r], r.mode === 'duel' && r.members.size === 1 ? 1 : 0)
+    }
   }
-  function deploy(parties) {
+  function replaceProfile(target, incoming) {
+    const backup = structuredClone(target)
+    for (const key of Object.keys(target)) delete target[key]
+    Object.assign(target, incoming)
+    return () => {
+      for (const key of Object.keys(target)) delete target[key]
+      Object.assign(target, backup)
+    }
+  }
+  function grantArenaReward(match, account, rewardCredits, win, summary = null) {
+    const credits = Math.max(0, Math.floor(rewardCredits || 0))
+    const hasRankUpdate = !!(summary?.ranked && summary?.rank && Number.isFinite(summary.rank.afterRp))
+    if (!credits && !hasRankUpdate) return
+    match.rewarded ??= new Set()
+    if (match.rewarded.has(account)) return
+    match.rewarded.add(account)
+    try {
+      const record = profiles.visit(
+        account,
+        (q) => {
+          if (credits > 0) {
+            q.credits = (q.credits || 0) + credits
+            if (q.career) q.career.xp = (q.career.xp || 0) + (win ? 80 : 35)
+          }
+          if (hasRankUpdate) {
+            const a = normalizeArenaStats(q.arena)
+            a.rp = Math.max(0, Math.round(summary.rank.afterRp))
+            a.peakRp = Math.max(a.peakRp, a.rp)
+            a.games += 1
+            if (win) {
+              a.wins += 1
+              a.streak += 1
+            } else {
+              a.streak = 0
+            }
+            if (summary.stats) {
+              a.shots += Math.max(0, Math.round(summary.stats.shots || 0))
+              a.hits += Math.max(0, Math.round(summary.stats.hits || 0))
+              a.headshots += Math.max(0, Math.round(summary.stats.headshots || 0))
+            }
+            q.arena = a
+          }
+        },
+        { reason: 'arena.reward' },
+      )
+      if (hasRankUpdate && record?.profile) {
+        let memberName = null
+        for (const party of match.parties || []) {
+          const m = party.members?.get(account)
+          if (m?.name) {
+            memberName = m.name
+            break
+          }
+        }
+        if (memberName) profiles.social.note({ id: account, name: memberName }, record.profile)
+      }
+    } catch (error) {
+      match.rewarded.delete(account)
+      console.warn('1v1 奖励发放暂时失败', error?.code || error?.message || 'storage')
+    }
+  }
+  function attachLocal(match, reusedStore, seed, tickets, { first, accounts, squads, botTeams, dropPercent, arena }) {
+    const isDuel = !!arena
+    const room = provision(world, {
+      roomId: match.id,
+      seed,
+      onResult: settleCareer,
+      onSearch: (seat, box) => rollTicket(seat, box, dropPercent),
+      onArenaReward: isDuel
+        ? (account, credits, win, summary) => grantArenaReward(match, account, credits, win, summary)
+        : null,
+      count: accounts.length,
+      accounts,
+      store: reusedStore,
+      practice: first.mode === 'custom' || isDuel,
+      arena,
+      spread: first.spread,
+      entry: squads ? null : first.entry,
+      patrols: isDuel ? false : first.patrols,
+      graceTicks: 45 * TICK_HZ,
+      squads,
+      botTeams,
+    })
+    match.room = room
+    match.gateway = attachGateway(room, tickets, {
+      persistent: first.mode !== 'custom' && !isDuel,
+      onConnected() {
+        if (match.phase === 'loading' && !match.waitStarted && match.seats.size > 1) {
+          match.waitStarted = true
+          match.deadline = Math.min(match.deadline, now() + readyWaitMs)
+        }
+      },
+      onStarted() {
+        match.phase = 'playing'
+      },
+      onComplete() {
+        finish(match)
+      },
+    })
+  }
+  function deploy(parties, botTeams = 0) {
     const first = parties[0]
+    const isDuel = first.mode === 'duel'
     const accounts = parties.flatMap((r) => [...r.members.keys()])
-    if (matches.size >= maxMatches || accounts.length > remaining()) fail('当前行动席位已满，请稍后开始', 503)
+    if (isDuel && parties.length === 1 && accounts.length === 1 && botTeams === 0) botTeams = 1
+    const botPlayers = botTeams * (isDuel ? 1 : first.capacity)
+    const players = accounts.length + botPlayers
+    const targetWorker = pool.choose(localUsage(), remoteUsage, players, allMultiNode(parties))
+    if (targetWorker === undefined) fail('当前行动席位已满，请稍后开始', 503)
     if (!parties.every(prepared)) fail('请等待所有在线成员准备完成')
-    const squads =
-      first.mode === 'squad'
+    const squads = isDuel
+      ? parties.length === 1 && accounts.length === 2
+        ? [...first.members.values()].map((m, i) => ({
+            id: 's' + (i + 1),
+            entry: 0,
+            members: [{ name: m.name }],
+          }))
+        : parties.map((r, i) => ({
+            id: 's' + (i + 1),
+            entry: 0,
+            members: [...r.members.values()].map(({ name }) => ({ name })),
+          }))
+      : first.mode === 'squad'
         ? parties.map((r, i) => ({
             id: 's' + (i + 1),
             entry: r.entry,
             members: [...r.members.values()].map(({ name }) => ({ name })),
           }))
         : undefined
+    const isRankedDuel = isDuel && parties.every((r) => !!r.ranked)
     const store = openProfiles(profileFile)
     try {
-      const room = provision(world, {
-        count: accounts.length,
-        accounts,
-        store,
-        practice: first.mode === 'custom',
-        spread: first.spread,
-        entry: squads ? null : first.entry,
-        patrols: first.patrols,
-        graceTicks: 45 * TICK_HZ,
-        squads,
-      })
+      const { dropPercent } = programs()
+      const practice = first.mode === 'custom' || isDuel
+      const matchId = randomUUID()
+      const seed = randomInt(2 ** 32)
+      const leased = new Map()
+      for (const id of accounts) {
+        leased.set(id, practice ? store.practiceCopy(id) : store.acquire(id))
+      }
+      let arenaConfig = null
+      if (isDuel) {
+        const ratings = {}
+        const humanNames = []
+        for (const [i, id] of accounts.entries()) {
+          const sId = squads[i]?.id || 's' + (i + 1)
+          ratings[sId] = normalizeArenaStats(leased.get(id)?.arena).rp
+          const mName = squads[i]?.members?.[0]?.name
+          if (mName) humanNames.push(mName)
+        }
+        let stealthName = null
+        let botRp = ratings[squads[0]?.id || 's1'] ?? ARENA_START_RP
+        if (botTeams > 0) {
+          if (isRankedDuel) {
+            const persona = pickStealthOpponent(seed, botRp, humanNames)
+            stealthName = persona.name
+            botRp = persona.rp
+          }
+          ratings['ai-1'] = botRp
+        }
+        arenaConfig = {
+          zoneId: first.arenaZone && first.arenaZone !== 'random' ? first.arenaZone : null,
+          rewardTier: isRankedDuel ? 'pvp' : botTeams > 0 ? 'ai' : 'private',
+          ranked: isRankedDuel,
+          ratings,
+          botRp,
+          ...(stealthName ? { stealthName } : null),
+          teamSize: 1,
+          teamCount: 2,
+        }
+      }
+      const reusedStore = {
+        acquire: (id) => leased.get(id),
+        practiceCopy: (id) => leased.get(id),
+        commit: (id, profile) => store.commit(id, profile),
+        commitAll: (entries) => store.commitAll(entries),
+      }
       const seats = new Map()
       const tickets = new Map()
+      const remoteSeats = []
       for (const [i, id] of accounts.entries()) {
         const seat = 'player-' + (i + 1)
         const ticket = randomUUID()
+        const upgradeToken = targetWorker ? randomBytes(32).toString('base64url') : null
         tickets.set(ticket, seat)
-        seats.set(id, { seat, ticket })
+        seats.set(id, { seat, ticket, ...(upgradeToken ? { upgradeToken } : null) })
+        if (targetWorker) {
+          remoteSeats.push({
+            actor: seat,
+            account: id,
+            ticket,
+            upgradeToken,
+            profile: structuredClone(leased.get(id)),
+          })
+        }
       }
       const match = {
-        room,
+        room: null,
+        remote: null,
+        gateway: null,
         store,
         seats,
+        arena: arenaConfig,
+        dropped: new Set(),
+        waitStarted: false,
         parties,
+        players,
+        botTeams,
+        botPlayers,
         phase: 'loading',
-        id: room.hello.room,
+        id: matchId,
         deadline: now() + loadMs,
       }
-      match.gateway = attachGateway(room, tickets, {
-        persistent: first.mode !== 'custom',
-        onStarted() {
-          match.phase = 'playing'
-        },
-        onComplete() {
-          finish(match)
-        },
-      })
+      if (!targetWorker) {
+        attachLocal(match, reusedStore, seed, tickets, { first, accounts, squads, botTeams, dropPercent, arena: arenaConfig })
+      } else {
+        const remote = {
+          worker: targetWorker,
+          status: 'starting',
+          startedAt: now(),
+          leased,
+          deployed: false,
+          connected: new Set(),
+          settled: new Set(),
+          pendingDrops: [],
+          aborted: false,
+          ready: null,
+        }
+        match.remote = remote
+        match.gateway = {
+          isConnected: (seat) => remote.connected.has(seat),
+          connected: () => remote.connected.size,
+          drop(actors) {
+            if (remote.aborted || !actors.length) return false
+            if (remote.status === 'starting') {
+              remote.pendingDrops.push(...actors)
+              return true
+            }
+            pool.dropSeats(targetWorker, match.id, actors).catch(() => {})
+            return true
+          },
+          step() {},
+          start() {
+            if (!remote.aborted && remote.status === 'active') {
+              pool.startMatch(targetWorker, match.id).catch(() => {})
+            }
+          },
+          close() {
+            remote.aborted = true
+            return pool.deleteMatch(targetWorker, match.id).catch(() => {})
+          },
+        }
+        const payload = {
+          matchId,
+          seed,
+          practice,
+          arena: arenaConfig,
+          spread: first.spread,
+          entry: squads ? null : first.entry,
+          patrols: isDuel ? false : first.patrols,
+          graceTicks: 45 * TICK_HZ,
+          dropPercent,
+          squads,
+          botTeams,
+          seats: remoteSeats,
+        }
+        remote.ready = pool.createMatch(targetWorker, payload).then(
+          () => {
+            if (remote.aborted || !matches.has(match)) {
+              pool.deleteMatch(targetWorker, match.id).catch(() => {})
+              return
+            }
+            remote.status = 'active'
+            if (remote.pendingDrops.length) {
+              pool.dropSeats(targetWorker, match.id, remote.pendingDrops.splice(0)).catch(() => {})
+            }
+          },
+          () => {
+            if (remote.aborted || !matches.has(match)) return
+            const droppedActors = remote.pendingDrops.splice(0)
+            match.remote = null
+            for (const entry of match.seats.values()) delete entry.upgradeToken
+            try {
+              attachLocal(match, reusedStore, seed, tickets, { first, accounts, squads, botTeams, dropPercent, arena: arenaConfig })
+              if (droppedActors.length) {
+                for (const actor of droppedActors) match.room.withdraw(actor)
+                match.gateway.drop(droppedActors)
+              }
+            } catch {
+              finish(match, '战场节点暂时不可用，装备已保留')
+            }
+          },
+        )
+      }
       for (const r of parties) {
-        queue.remove(r)
+        queue.remove(r, { launched: true })
         r.stamp = randomUUID()
         r.notice = ''
         r.match = match
@@ -267,7 +617,7 @@ export function openLobby({
       if (squad && !match && (m.id === user.id || !m.preview)) {
         m.preview =
           m.id === user.id
-            ? { gear: { ...data.profile.gear }, characterId: data.profile.characterId }
+            ? { gear: { ...data.profile.gear }, characterId: data.profile.characterId, ...visibleSkins(data.profile) }
             : profiles.preview(m.id)
       }
       return {
@@ -276,6 +626,7 @@ export function openLobby({
         ready: m.ready,
         online: online(m) || !!match?.gateway.isConnected(match.seats.get(m.id)?.seat),
         settled: settled(match, m.id),
+        ...(match?.dropped.has(m.id) ? { dropped: true } : null),
         ...(squad ? m.preview : null),
       }
     }
@@ -290,12 +641,15 @@ export function openLobby({
         capacity: r.capacity,
         spread: r.spread,
         entry: r.entry,
+        ...(r.mode === 'duel' ? { arenaZone: r.arenaZone || 'random' } : null),
         patrols: r.patrols,
         phase: match?.phase ?? (listing ? 'queued' : 'lobby'),
         queue: listing,
         notice: r.notice,
-        matchTeams: match?.parties.length ?? 0,
-        matchPlayers: match?.seats.size ?? 0,
+        matchTeams: match ? match.parties.length + match.botTeams : 0,
+        matchPlayers: match?.players ?? 0,
+        botTeams: r.mode === 'duel' ? 0 : (match?.botTeams ?? 0),
+        botPlayers: r.mode === 'duel' ? 0 : (match?.botPlayers ?? 0),
         matchId: match?.id ?? null,
         settled: done,
         connected: match?.gateway.connected() ?? 0,
@@ -321,7 +675,10 @@ export function openLobby({
     const id = user.id
     let r = byUser.get(id)
     const member = r?.members.get(id)
-    if (member) member.last = now()
+    if (member) {
+      member.last = now()
+      if (data.multiNode === true) member.multiNode = true
+    }
     if (op === 'state' || op === 'market' || op === 'supply' || op === 'favorite') {
       const state = view(user, r)
       if (op === 'favorite') {
@@ -333,16 +690,29 @@ export function openLobby({
       return state
     }
     if (op === 'seat') {
-      const { r, match, seat, ticket } = assigned(user, data.matchId)
-      return { seat, ticket, practice: r.mode === 'custom', matchId: match.id, code: r.code, count: match.seats.size, user }
+      const { r, match, seat, ticket, upgradeToken } = assigned(user, data.matchId)
+      return {
+        seat,
+        ticket,
+        ...(match.remote && upgradeToken
+          ? { wsUrl: match.remote.worker.publicWs + '/play/' + match.id, wsToken: upgradeToken }
+          : null),
+        practice: r.mode === 'custom' || !!match.arena,
+        ...(match.arena ? { arena: true } : null),
+        matchId: match.id,
+        code: r.code,
+        count: match.seats.size,
+        botTeams: r.mode === 'duel' ? 0 : match.botTeams,
+        user,
+      }
     }
     if (data.stamp !== undefined && r?.stamp !== data.stamp) fail('房间成员或状态已变化，请重新确认')
     if (op === 'leave') {
       if (!r) fail('你已离开房间')
       if (data.matchId && data.matchId !== r.match?.id) fail('该行动已结束')
       if (r.match?.phase === 'playing' && !settled(r.match, id)) fail('请先完成行动或在局内放弃')
-      if (r.match?.phase === 'loading') finish(r.match, '有玩家退出候场，装备已保留')
-      remove(r, id)
+      if (r.match?.phase === 'loading') withdrawLoading(r.match, [id], { leaveRoom: r })
+      if (byUser.get(id) === r) remove(r, id)
       return view(user, null)
     }
     // A persisted individual result releases that account's profile lease.
@@ -354,10 +724,64 @@ export function openLobby({
       cancel(r, '已取消匹配')
       return view(user, r)
     }
-    if (r && queue.pending(r)) fail('请先取消匹配')
+    if (op === 'rank') {
+      const out = view(user, r)
+      if (out.profile) profiles.social.note(user, out.profile)
+      return { ...out, ranking: profiles.social.ranking(id) }
+    }
+    const queued = !!r && queue.pending(r)
+    if (op === 'social') {
+      if (queued && data.kind) fail('请先取消匹配')
+      const results = data.query ? profiles.social.find(id, data.query) : []
+      if (data.kind) profiles.contact(id, data.target, data.kind)
+      return { ...view(user, r), results }
+    }
+    if (queued) {
+      // Only warehouse purchases, trading and designs may coexist with a
+      // search. Reject requests composed before this queue entry existed.
+      const stockOnly = op === 'trade' || op === 'workshop' || op === 'template' ||
+        (op === 'inventory' && data.kind === 'supply')
+      if (!stockOnly) fail('请先取消匹配')
+      if (data.stamp !== r.stamp) fail('匹配状态已变化，请重新确认')
+    }
+    if (op === 'reward') {
+      if (member?.ready && !waitingForParty) fail('请先取消准备')
+      let notice
+      const record = profiles.visit(
+        id,
+        (q, revision) => {
+          if (data.revision !== revision) fail('档案已更新，请重新确认')
+          notice = redeem(q, user, programs(), data, now())
+        },
+        { reason: 'reward.' + data.kind },
+      )
+      return { ...view(user, r, record), notice }
+    }
+    if (op === 'invite') {
+      if (r && (r.match || r.mode !== 'squad' || r.capacity <= r.members.size)) fail('请先加入有空位的小队')
+      if (byUser.has(data.target)) fail('对方已有队伍')
+      if (invitation(data.target)) fail('对方有待处理的邀请')
+      profiles.social.allowInvite(id, data.target)
+      if (!r) {
+        action(user, 'create', { mode: 'squad', capacity: 2 })
+        r = byUser.get(id)
+      }
+      invites.set(data.target, { id: randomUUID(), r, from: id, name: user.name, until: now() + 60000 })
+      return { ...view(user, r), notice: '已发出组队邀请' }
+    }
+    if (op === 'respond') {
+      const item = invitation(id)
+      if (!item || item.id !== data.id || typeof data.accept !== 'boolean') fail('邀请已失效')
+      const result = data.accept ? action(user, 'join', { code: item.r.code }) : view(user, r)
+      invites.delete(id)
+      return result
+    }
     if (op === 'trade') {
-      if (member?.ready && !waitingForParty) fail('取消准备后才可交易')
-      const record = profiles.trade(id, data)
+      if (member?.ready && !waitingForParty && !queued) fail('取消准备后才可交易')
+      // The room stamp was checked above. It is not a field of the market
+      // order and must not change its idempotency key.
+      const { stamp, ...order } = data
+      const record = profiles.trade(id, order, { preserveLoadout: queued })
       return { ...view(user, r, record), market: profiles.quotes(id, record.receipt) }
     }
     if (
@@ -369,12 +793,12 @@ export function openLobby({
       op === 'workshop' ||
       op === 'template'
     ) {
-      if (member?.ready && !waitingForParty) fail('取消准备后才可更改装备或物资')
+      if (member?.ready && !waitingForParty && !queued) fail('取消准备后才可更改装备或物资')
       const change = (p, revision) => edit(p, revision, op, data)
       const record =
         op === 'kit' || op === 'workshop'
-          ? profiles.procure(id, op, data, change)
-          : profiles.visit(id, change)
+          ? profiles.procure(id, op, data, change, { preserveLoadout: queued })
+          : profiles.visit(id, change, { reason: op, preserveLoadout: queued })
       return view(user, r, record)
     }
     if (r?.match) fail('当前对局尚未结束')
@@ -382,12 +806,17 @@ export function openLobby({
       if (r) fail('请先离开当前房间')
       if (op === 'create') {
         const { capacity, mode = 'custom' } = data
-        const spread = mode === 'squad' ? true : data.spread
-        const patrols = mode === 'squad' ? true : data.patrols
+        const spread = mode === 'squad' ? true : mode === 'duel' ? false : data.spread
+        const patrols = mode === 'squad' ? true : mode === 'duel' ? false : data.patrols
+        const arenaZone = mode === 'duel' ? (data.arenaZone ?? 'random') : undefined
+        if (mode === 'duel' && arenaZone !== 'random' && !arenaZoneById(arenaZone))
+          fail('竞技场热区无效', 400)
         const valid =
           mode === 'squad'
             ? capacity >= 1 && capacity <= 3
-            : mode === 'custom' && capacity >= 2 && capacity <= 48
+            : mode === 'duel'
+              ? capacity === 1 || capacity === 2
+              : mode === 'custom' && capacity >= 2 && capacity <= 48
         if (
           !Number.isInteger(capacity) ||
           !valid ||
@@ -399,7 +828,19 @@ export function openLobby({
         let code
         do code = invite()
         while (rooms.has(code))
-        r = { code, mode, capacity, spread, patrols, entry: entryOf(data.entry ?? null), host: id, members: new Map(), match: null, notice: '' }
+        r = {
+          code,
+          mode,
+          capacity,
+          spread,
+          patrols,
+          ...(mode === 'duel' ? { arenaZone } : null),
+          entry: mode === 'duel' ? null : entryOf(data.entry ?? null),
+          host: id,
+          members: new Map(),
+          match: null,
+          notice: '',
+        }
       } else {
         const code = typeof data.code === 'string' ? data.code.trim().toUpperCase() : ''
         r = rooms.get(code)
@@ -410,12 +851,12 @@ export function openLobby({
       const record = profiles.visit(id)
       const launch = op === 'create' ? data.launch : undefined
       if (launch !== undefined) {
-        if (r.mode !== 'squad' || r.capacity !== 1 || !['queue', 'start'].includes(launch))
+        if ((r.mode !== 'squad' && r.mode !== 'duel') || r.capacity !== 1 || !['queue', 'start'].includes(launch))
           fail('请选择单人行动方式', 400)
-        if (data.revision !== record.revision) fail('配装已变化，请重新确认')
+        if (r.mode === 'squad' && data.revision !== record.revision) fail('配装已变化，请重新确认')
       }
       rooms.set(r.code, r)
-      add(r, user)
+      add(r, user, data.multiNode)
       if (launch !== undefined) {
         // Only the explicitly confirmed profile may enter. Never leave a
         // readied one-person room behind if admission fails.
@@ -439,9 +880,18 @@ export function openLobby({
         r.entry = entry
         r.stamp = randomUUID()
       }
+    } else if (op === 'arenaZone') {
+      if (r.mode !== 'duel' || r.host !== id) fail('仅房主可以切换竞技场热区', 403)
+      if (r.match) fail('行动中无法切换热区')
+      if (data.arenaZone !== 'random' && !arenaZoneById(data.arenaZone)) fail('竞技场热区无效', 400)
+      if (data.arenaZone !== r.arenaZone) {
+        r.arenaZone = data.arenaZone
+        r.stamp = randomUUID()
+      }
     } else if (op === 'ready') {
       if (typeof data.ready !== 'boolean') fail('准备状态无效', 400)
-      if (data.ready && profiles.visit(id).revision !== data.revision) fail('配装已变化，请重新确认')
+      if (data.ready && r.mode !== 'duel' && profiles.visit(id).revision !== data.revision)
+        fail('配装已变化，请重新确认')
       member.ready = data.ready
       r.notice = ''
     } else if (op === 'start' || op === 'queue') {
@@ -449,15 +899,148 @@ export function openLobby({
     } else fail('未知大厅操作', 400)
     return view(user, r)
   }
+  async function prepareSeat(user, matchId) {
+    const r = user?.id ? byUser.get(user.id) : null
+    const match = r?.match
+    if (match && match.id === matchId && match.remote?.ready) await match.remote.ready
+  }
+  function handleWorkerEvent(event) {
+    if (!event || typeof event !== 'object' || typeof event.matchId !== 'string') return { ok: true }
+    let match = null
+    for (const item of matches) {
+      if (item.id === event.matchId) {
+        match = item
+        break
+      }
+    }
+    if (!match?.remote) return { ok: true }
+    const remote = match.remote
+    if (event.type === 'connected' && typeof event.actor === 'string') {
+      remote.connected.add(event.actor)
+      if (match.phase === 'loading' && !match.waitStarted && match.seats.size > 1) {
+        match.waitStarted = true
+        match.deadline = Math.min(match.deadline, now() + readyWaitMs)
+      }
+      return { ok: true }
+    }
+    if (event.type === 'disconnected' && typeof event.actor === 'string') {
+      remote.connected.delete(event.actor)
+      return { ok: true }
+    }
+    if (event.type === 'started') {
+      match.phase = 'playing'
+      return { ok: true }
+    }
+    if (event.type === 'deploy') {
+      if (remote.deployed || !Array.isArray(event.entries)) return { ok: true }
+      const rollbacks = []
+      const batch = []
+      try {
+        for (const pair of event.entries) {
+          if (!Array.isArray(pair) || pair.length !== 2) continue
+          const [account, profile] = pair
+          const leased = remote.leased.get(account)
+          if (!leased || !profile || typeof profile !== 'object') continue
+          rollbacks.push(replaceProfile(leased, profile))
+          batch.push([account, leased])
+        }
+        if (batch.length && match.store.commitAll(batch)) {
+          remote.deployed = true
+          match.phase = 'playing'
+        } else if (batch.length) {
+          for (const undo of rollbacks) undo()
+        }
+      } catch (error) {
+        for (const undo of rollbacks) undo()
+        throw error
+      }
+      return { ok: true }
+    }
+    if (event.type === 'checkpoint') {
+      if (
+        typeof event.account !== 'string' ||
+        remote.settled.has(event.account) ||
+        !event.profile ||
+        typeof event.profile !== 'object'
+      )
+        return { ok: true }
+      const leased = remote.leased.get(event.account)
+      if (!leased) return { ok: true }
+      const undo = replaceProfile(leased, event.profile)
+      try {
+        if (!match.store.commit(event.account, leased)) undo()
+      } catch (error) {
+        undo()
+        throw error
+      }
+      return { ok: true }
+    }
+    if (event.type === 'result') {
+      if (
+        typeof event.account !== 'string' ||
+        remote.settled.has(event.account) ||
+        !event.profile ||
+        typeof event.profile !== 'object'
+      )
+        return { ok: true }
+      const leased = remote.leased.get(event.account)
+      if (!leased) return { ok: true }
+      const undo = replaceProfile(leased, event.profile)
+      try {
+        if (!match.store.commit(event.account, leased)) {
+          undo()
+          return { ok: true }
+        }
+      } catch (error) {
+        undo()
+        throw error
+      }
+      remote.settled.add(event.account)
+      if (match.parties.length > 1) {
+        for (const r of match.parties) {
+          if (r.match === match && [...r.members.keys()].every((id) => settled(match, id))) release(r, match)
+        }
+      }
+      return { ok: true }
+    }
+    if (event.type === 'arenaReward') {
+      if (typeof event.account === 'string' && Number.isFinite(event.rewardCredits)) {
+        grantArenaReward(
+          match,
+          event.account,
+          Math.max(0, Math.floor(event.rewardCredits)),
+          !!event.win,
+          event.summary ?? null,
+        )
+      }
+      return { ok: true }
+    }
+    if (event.type === 'complete') {
+      finish(match)
+      return { ok: true }
+    }
+    return { ok: true }
+  }
   return {
     action,
+    prepareSeat,
+    handleWorkerEvent,
+    describe,
+    restore: profiles.restore,
+    backupContacts: profiles.social.backup,
     sweep,
+    drain() {
+      draining = true
+    },
+    workers: pool,
     upgrade(user, matchId, request, socket, head) {
       const { match, seat } = assigned(user, matchId)
+      if (match.remote) fail('请前往对应战场节点连接', 409)
       match.gateway.upgrade(request, socket, head, seat)
     },
     active: () => matches.size,
     async close() {
+      pool.close()
       for (const match of matches) finish(match)
       profiles.close()
       await Promise.allSettled([...closing])

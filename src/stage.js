@@ -13,6 +13,16 @@ import { centerModel, exhibition, releaseModel, thumbnails } from './modelArt.js
 import { selected, wardrobeSource } from './armory.js'
 
 import { characterOf } from './content/characters.js'
+
+// Start on the side that exposes the controls and the working end of a part.
+function inspectionYaw(slot) {
+  if (!slot) return 0.038
+  if (slot === 'stock') return -0.46
+  if (slot === 'optic') return 0.81
+  if (slot === 'muzzle') return 0.49
+  return slot === 'rightPanel' || slot === 'rightRail' ? 0.47 - Math.PI : 0.43
+}
+
 export function createStage(render, state, { root = document.getElementById('ops'), createLineup } = {}) {
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(30, 1, 0.055, 400)
@@ -36,8 +46,38 @@ export function createStage(render, state, { root = document.getElementById('ops
   // The bare exhibit and the actor share the same source and paint. Only the
   // latter uses the animated contact patch hidden by the operator's gloves.
   const turntable = new T.Group()
+  const partFocus = new T.Vector3()
+  const lastFocus = new T.Vector3()
   centerModel(primary)
   const renderIcon = thumbnails(render)
+  function paintSkinTiles(container, fallbackStyle = null, fallbackLook = null) {
+    if (!container) return
+    for (const tile of container.querySelectorAll('canvas[data-skin-art]:not([data-ready])')) {
+      const id = tile.dataset.skinArt
+      const design =
+        (tile.dataset.design !== undefined && library[Number(tile.dataset.design)]) || fallbackStyle
+      if (!design) continue
+      let sample
+      try {
+        renderIcon(
+          tile,
+          ['skin', design.id, id, id ? '' : JSON.stringify([fallbackLook?.finish, fallbackLook?.livery])].join(':'),
+          () => {
+            sample = centerModel(exhibition(design))
+            sample.paint(
+              id
+                ? { wornSkins: { [tile.dataset.weapon]: id } }
+                : { finish: fallbackLook?.finish, livery: fallbackLook?.livery },
+            )
+            return sample
+          },
+        )
+      } finally {
+        if (sample) releaseModel(sample.root)
+      }
+    }
+  }
+  const paintOverlays = () => paintSkinTiles(document.querySelector('dialog.crew[open]'))
   // Downsample the first composed operator view for the small footer portrait.
   // Keep the full-size actor live and avoid a per-frame GPU readback.
   let portrait
@@ -195,15 +235,15 @@ export function createStage(render, state, { root = document.getElementById('ops
       if (state.page === 'bench') {
         const b = state.bench
         const heading = !b.role
-          ? Math.PI / 2 + (b.detail ? 0.43 : 0.038)
+          ? Math.PI / 2 + inspectionYaw(b.detail)
           : b.slot === 'pack'
             ? Math.PI + 0.37
             : b.slot === 'helmet'
               ? -0.52
               : -0.16
         goal = yaw + Math.atan2(Math.sin(heading - yaw), Math.cos(heading - yaw))
-        target = b.role ? (b.slot === 'helmet' ? 0.94 : 0.686) : b.detail ? 0.44 : 0.23
-        tilt = b.role ? 0.02 : b.detail ? 0.22 : 0.024
+        target = b.role ? (b.slot === 'helmet' ? 0.94 : 0.686) : b.detail ? 0.5 : 0.23
+        tilt = b.role ? 0.02 : b.detail ? -0.17 : 0.024
         return
       }
       const role = studio().role
@@ -327,7 +367,8 @@ export function createStage(render, state, { root = document.getElementById('ops
     else return false
     return true
   }
-  const stage = { scene, camera, focus: 4, action, displayMode, pageChanged, draw }
+  const stage = {
+    paintOverlays, scene, camera, focus: 4, action, displayMode, pageChanged, draw }
   function draw(dt) {
     const fitting = state.fittingStage
     const inspection = studio()
@@ -350,7 +391,8 @@ export function createStage(render, state, { root = document.getElementById('ops
         camera.view &&
         !matchMedia('(prefers-reduced-motion: reduce)').matches
           ? {
-              distance: camera.position.z,
+              distance: camera.position.z - lastFocus.z,
+              focus: lastFocus.clone(),
               x: camera.view.offsetX,
               y: camera.view.offsetY,
               roll: turntable.rotation.z,
@@ -404,10 +446,38 @@ export function createStage(render, state, { root = document.getElementById('ops
       : (inspection?.look ??
         (!fitting && state.page === 'loadout' ? inspection || state.lo?.draft?.look || q : q))
     // Appearance previews do not change the active profile.
-    primary.prism.value = Number(!fitting && style.finish === 'prism')
-    primary.setLivery(style.livery)
-    held.prism.value = primary.prism.value
-    held.setLivery(style.livery)
+    const skin = primary.paint(style, t, !fitting)
+    held.paint(style, t, !fitting)
+    carryModels.secondary?.paint(style, t, !fitting, 'secondary')
+    function paintSkinTiles(container, fallbackStyle = null, fallbackLook = null) {
+      if (!container) return
+      for (const tile of container.querySelectorAll('canvas[data-skin-art]:not([data-ready])')) {
+        const id = tile.dataset.skinArt
+        const design =
+          (tile.dataset.design !== undefined && library[Number(tile.dataset.design)]) || fallbackStyle
+        if (!design) continue
+        let sample
+        try {
+          renderIcon(
+            tile,
+            ['skin', design.id, id, id ? '' : JSON.stringify([fallbackLook?.finish, fallbackLook?.livery])].join(':'),
+            () => {
+              sample = centerModel(exhibition(design))
+              sample.paint(
+                id
+                  ? { wornSkins: { [tile.dataset.weapon]: id } }
+                  : { finish: fallbackLook?.finish, livery: fallbackLook?.livery },
+              )
+              return sample
+            },
+          )
+        } finally {
+          if (sample) releaseModel(sample.root)
+        }
+      }
+    }
+    if (state.page === 'bench') paintSkinTiles(root, primary.style, style)
+    paintOverlays()
     if (!inspection && !squad && !solo) {
       for (const tile of root.querySelectorAll('canvas[data-mini]:not([data-ready])')) {
         const model = carryModels[tile.dataset.mini]
@@ -429,6 +499,7 @@ export function createStage(render, state, { root = document.getElementById('ops
           canvas,
           [
             primary.style.id,
+            skin,
             visual,
             style.finish,
             style.livery?.pattern || 0,
@@ -488,7 +559,25 @@ export function createStage(render, state, { root = document.getElementById('ops
         ? turntable.position.y
         : 0.87 + zoom * (bench && state.bench.slot === 'helmet' ? 0.636 : bench ? 0.478 : 0.55)
       // Keep the backdrop level when tilting the object for close inspection.
-      let roll = bench ? (inspection.detail ? -0.17 : -0.018) : -0.098
+      let roll = bench
+        ? inspection.detail === 'muzzle'
+          ? 0.04
+          : inspection.detail
+            ? -0.085
+            : -0.018
+        : -0.098
+      const selectedPart = bench && isProp && inspection.detail
+      const center = selectedPart && previewItem.root.userData.partCenters?.[selectedPart]
+      // Frame the selected part independently of the full length of the
+      // weapon. Moving the orbit centre prevents foreshortening at each end.
+      if (center) {
+        let span = 0.337
+        if (selectedPart === 'stock') span = 0.39
+        if (selectedPart === 'muzzle') span = 0.282
+        if (selectedPart === 'optic' && inspection.gear.optic === 6) span = 0.436
+        const fitPart = Math.min(1, (w / h) * 0.79)
+        distance = (span * Math.pow(2, 1 - 2 * zoom)) / (fov * fitPart)
+      }
       if (bench && glide) {
         glide.age += dt
         glide.mix = T.MathUtils.smoothstep(glide.age, 0, 0.25)
@@ -498,8 +587,18 @@ export function createStage(render, state, { root = document.getElementById('ops
       }
       turntable.rotation.set(-angle, yaw, roll, 'ZXY')
       const pitch = isProp ? 0 : angle
-      camera.position.set(0, pivot + distance * Math.sin(pitch), distance * Math.cos(pitch))
-      camera.lookAt(0, pivot, 0)
+      if (center)
+        partFocus
+          .set(...center)
+          .multiplyScalar(0.001)
+          .multiply(previewItem.root.scale)
+          .add(previewItem.root.position)
+          .applyQuaternion(turntable.quaternion)
+      else partFocus.set(0, 0, 0)
+      if (bench && glide) partFocus.lerp(glide.focus, 1 - glide.mix)
+      lastFocus.copy(partFocus)
+      camera.position.set(0, pivot + distance * Math.sin(pitch), distance * Math.cos(pitch)).add(partFocus)
+      camera.lookAt(partFocus.x, pivot + partFocus.y, partFocus.z)
       if (frame)
         camera.setViewOffset(
           w,
