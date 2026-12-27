@@ -3,6 +3,7 @@ node_modules/
 output/
 dist/
 coverage/
+tools/promo/.build/
 .DS_Store
 ._*
 *.log
