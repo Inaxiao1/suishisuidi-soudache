@@ -1,3 +1,4 @@
+import { reliefDelay } from './relief.js'
 // Patrol perception is sampled on the room clock. Only confirmed visual contact
 // may carry an actor reference. All other observations are stationary locations.
 import { clearLine, distance, floorAt, rayBlock } from '../geometry.js'
@@ -7,8 +8,17 @@ export const scanEvery = 6
 export const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a))
 export const bearing = (g, p) => Math.atan2(g.x - p.x, g.z - p.z)
 export const eyeLevel = g => 1.46 - (g.crouch ?? 0) * 0.58
-export const sight = (g, p, boxes) =>
-  clearLine({ x: g.x, z: g.z, y: g.y + eyeLevel(g) }, { x: p.x, z: p.z, y: p.y + p.height }, boxes, true)
+export function sight(g, p, boxes) {
+  const eye = { x: g.x, z: g.z, y: g.y + eyeLevel(g) }
+  const target = { x: p.x, z: p.z, y: p.y + p.height * 0.65 }
+  // A visible hairline over a sill is not a clear shot. Limit vertical
+  // acquisition too, so a guard cannot spot a floor directly overhead.
+  const slope = Math.atan2(target.y - eye.y, distance(g, p))
+  if (Math.abs(slope - (g.pitch ?? 0)) > 0.86) return false
+  if (clearLine(eye, target, boxes, true)) return true
+  target.y = p.y + p.height * 0.87
+  return clearLine(eye, target, boxes, true)
+}
 
 // Sample the sound of an action starting, not the entire time the
 // inventory is open. Neither an idle actor nor a crouch walk emits steps.
@@ -19,7 +29,8 @@ export function soundRange(p, tick, steps, gun) {
   let radius = shot
   if (recent(p.landedAt, tick) || p.slide > 0) radius = Math.max(radius, steps * 0.8)
   if (recent(p.bot ? p.gearAt : p.actionTick, tick)) {
-    if (p.searching || p.reload) radius = Math.max(radius, 6.5)
+    if (p.reload) radius = Math.max(radius, 6.5)
+    else if (p.searching) radius = Math.max(radius, p.crouch > 0.5 ? 2.5 : 6.5)
     else if (p.heal || p.switching) radius = Math.max(radius, 4.5)
   }
   if (p.ground && !p.slide) {
@@ -101,7 +112,8 @@ export function lookAround(g, tick) {
 export function remember(g, p, tick) {
   if (g.target !== p) {
     g.crossing = null
-    g.wait = Math.max(g.wait, Math.round((g.duty?.reaction ?? 0.42) * TICK_HZ))
+    const reaction = (g.duty?.reaction ?? 0.42) + reliefDelay(p)
+    g.wait = Math.max(g.wait, Math.round(reaction * TICK_HZ))
     g.burst = 0
     g.reroute = tick
   }

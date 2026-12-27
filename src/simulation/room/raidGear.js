@@ -123,6 +123,7 @@ export function moveGear(seat, msg, solids, stageDrop) {
   const { p } = seat
   if (msg.inventory !== seat.inventory) return 'stale'
   const [src, dst] = endpoints(msg)
+  if (p.relief && [src, dst].some(end => worn(end) && end.slot === 'sidearm')) return 'denied'
   const world = shared(src) || shared(dst)
   if (shared(src) && shared(dst)) return 'denied'
   if (src.key === dst.key && parent(src) === parent(dst)) return 'denied'

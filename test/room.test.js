@@ -426,3 +426,38 @@ test('局内搜到券后仅自己可见，撤离读秒完成后与经验同时�
   advance(room, 10)
   assert.equal(profile.career.xp, 140)
 })
+
+test('剩余四分钟网页退出，四十秒后重返原位，背包和保险箱保留且不提前结算', () => {
+  const room = create({ graceTicks: 300 * TICK_HZ })
+  const q = fresh()
+  const a = room.admit('A', q)
+  openYard(room, a)
+  advance(room, 300)
+  const { items } = a.read().search
+  assert.equal(send(a, 12, 'take', { box, index: 0, revision: 0 }), 'queued')
+  advance(room)
+  assert.equal(send(a, 13, 'secure', { index: 0, inventory: 1 }), 'queued')
+  advance(room)
+  assert.equal(send(a, 14, 'take', { box, index: 0, revision: 1 }), 'queued')
+  advance(room, 26 * 60 * TICK_HZ - room.tick)
+  const before = a.read().self
+  assert.equal(before.remaining, 240)
+  assert.deepEqual(before.bag, [items[1]])
+  assert.deepEqual(before.secured, [items[0]])
+  const run = q.pending.runId
+  const original = [...q.stash]
+  a.close()
+  advance(room, 40 * TICK_HZ)
+  const b = room.connect('A')
+  const resumed = b.read().self
+  assert.equal(resumed.remaining, 200)
+  for (const key of ['x', 'y', 'z', 'bag', 'secured', 'gear', 'inventory', 'ammo', 'hp'])
+    assert.deepEqual(resumed[key], before[key], key)
+  assert.equal(q.pending.runId, run)
+  assert.deepEqual(q.stash, original)
+  assert.equal(q.runs, 0)
+  advance(room, 200 * TICK_HZ)
+  assert.equal(b.read().result.reason, 'timeout')
+  assert.equal(q.runs, 1)
+  assert.deepEqual(q.stash, [...original, items[0]])
+})

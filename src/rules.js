@@ -70,7 +70,7 @@ export function checkpoint(profile, p) {
     secured: p.secured.slice(),
     layout: { secured: structuredClone(p.layout.secured) },
     kills: p.kills,
-    gear: gearOf(p),
+    gear: p.relief ? { ...gearOf(p), sidearm: 0 } : gearOf(p),
   }
 }
 export function deploy(profile, p) {

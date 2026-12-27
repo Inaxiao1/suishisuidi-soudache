@@ -1,3 +1,7 @@
+import { interruptLoot, watchGraphics } from './raidRecovery.js'
+import { graphicsRetry } from '../device.js'
+import { MINIMAL_QUALITY, recoveryQuality } from '../graphics.js'
+import { record, observeMatch } from './behavior.js'
 import { changeScreen } from './navigation.js'
 import { server, toyProtocols, syncResult } from './toy.js'
 import { connectGuest } from '../adapters/guestRoom.js'
@@ -28,6 +32,8 @@ import { preferences, cameraPreferences } from './preferences.js'
 // A seat belongs to the server account selected during boot.
 export async function startOnline({ canvas, sound, info, seat, guest = null }) {
   const { ticket, matchId } = seat
+  const observe = observeMatch()
+  record('loading', '', {mode:seat.arena ? 'duel' : 'raid', game:matchId})
   const url = seat.wsUrl || (server || location.origin).replace(/^http/, 'ws') + '/play/' + matchId
   const context = {
     seat: seat.seat,
@@ -51,7 +57,7 @@ export async function startOnline({ canvas, sound, info, seat, guest = null }) {
     }),
   ])
   await new Promise((resolve) => setTimeout(resolve, 20))
-  const render = engine(canvas, profile.settings.quality)
+  const render = engine(canvas, graphicsRetry ? recoveryQuality(profile.settings.quality) : profile.settings.quality)
   async function step(label) {
     if (!mobile()) return
     loading.querySelector('small').textContent = label
@@ -116,7 +122,6 @@ export async function startOnline({ canvas, sound, info, seat, guest = null }) {
     generation = 0,
     requested = null,
     latest = 0,
-    opened = false,
     redraw = true
   let retry = 0,
     timeout,
@@ -138,7 +143,9 @@ export async function startOnline({ canvas, sound, info, seat, guest = null }) {
   function show(page, message = '') {
     if (seat.arena && page === 'bag') return
     const previous = state.page
-    if (previous === 'play' && page !== 'play') field.stop()
+    const looting = page === 'bag' || page === 'decode'
+    if (previous === 'play' && page !== 'play') field.stop(looting)
+    if ((previous === 'bag' || previous === 'decode') && !looting) field.stop()
     if (previous === 'bag' && page !== 'bag' && !snapshot?.finished && (snapshot?.search || panels.opening())) send('close')
     if (previous === 'decode' && page !== 'decode') {
       if (snapshot?.self?.calibration) send('close')
@@ -177,7 +184,7 @@ export async function startOnline({ canvas, sound, info, seat, guest = null }) {
     redraw = true
   }
   function play() {
-    if (!snapshot?.tick || snapshot.finished || !client) return
+    if (!snapshot?.tick || snapshot.finished || !client || graphicsLost()) return
     sound.start(profile.settings.volume)
     show('play')
     input.lock()
@@ -251,7 +258,9 @@ export async function startOnline({ canvas, sound, info, seat, guest = null }) {
     }
     if (s.self?.foundTicket && !snapshot?.self?.foundTicket) info('发现抽奖券　·　成功撤离后入账')
     if (s.arena) context.ranked = s.arena.ranked
+    const interrupted = !reset && interruptLoot(snapshot?.self, s.self, state.page, requested)
     snapshot = s
+    observe(s)
     context.seat = s.actor
     if (s.finished) {
       ready = false
@@ -284,7 +293,7 @@ export async function startOnline({ canvas, sound, info, seat, guest = null }) {
     if (!ready) {
       ready = true
       stamp = performance.now()
-      show(document.hidden ? 'pause' : 'play')
+      show(document.hidden || graphicsLost() ? 'pause' : 'play')
       sound.effect('start')
       if (s.arena) {
         info(`1v1 竞技场　·　${s.arena.zoneName}　·　抢 ${s.arena.roundsToWin} 胜`)
@@ -292,8 +301,14 @@ export async function startOnline({ canvas, sound, info, seat, guest = null }) {
         const grouped = s.squad?.length > 1
         const label = raid.practice ? '自定义训练　·　物资不带出' : grouped ? '小队行动　·　蓝色编号为队友' : '撤离行动'
         const prompt = mobile() || raid.practice || grouped ? '' : '点击画面控制视角　'
-        info(label + '　' + prompt + playHints())
+        info(s.self.relief ? '已借用 Glock 17 和两匣备弹，本局结束自动归还，副武器栏暂时锁定' : label + '　' + prompt + playHints())
       }
+    }
+    if (interrupted && !graphicsLost() && !document.hidden) {
+      // show() clears the pending take-all queue and closes the server search.
+      show('play')
+      info(mobile() ? '受到攻击，已退出搜刮' : '受到攻击，已退出搜刮　点击画面锁定鼠标')
+      return
     }
     resolveSearch(s)
     panels.update(s, context)
@@ -309,6 +324,7 @@ export async function startOnline({ canvas, sound, info, seat, guest = null }) {
       }
       return
     }
+    record('disconnected', code === 1008 ? 'denied' : 'network')
     ready = false
     if (code === 1001 && snapshot && !snapshot.tick) {
       changeScreen('cancelled')
@@ -316,7 +332,7 @@ export async function startOnline({ canvas, sound, info, seat, guest = null }) {
     }
     const replaced = code === 4001
     const forbidden = code === 1008 || code === 4002
-    const resume = opened && !replaced && !forbidden && retry < 4
+    const resume = !guest && !replaced && !forbidden && retry < 10
     context.canReconnect = !replaced && !forbidden && !resume
     show(
       'disconnected',
@@ -328,7 +344,7 @@ export async function startOnline({ canvas, sound, info, seat, guest = null }) {
             ? '连接中断，正在重新接入房间…'
             : '未接入行动，请返回大厅确认房间状态。',
     )
-    if (resume) timeout = setTimeout(() => join(true), [300, 650, 1100, 1800][retry++])
+    if (resume) timeout = setTimeout(() => join(true), [300, 650, 1100, 1800][retry++] ?? 4000)
   }
   async function join(reconnecting) {
     if (state.page === 'result') return
@@ -364,6 +380,7 @@ export async function startOnline({ canvas, sound, info, seat, guest = null }) {
               }
             },
             onClose: (code) => {
+              if (closed) return
               closed = true
               disconnected(code, seq)
             },
@@ -376,14 +393,17 @@ export async function startOnline({ canvas, sound, info, seat, guest = null }) {
         return
       }
       client = next
-      opened = true
+      if (reconnecting || seat.resuming) record('reconnected')
       retry = 0
       context.count = next.hello.count
       context.persistent = next.hello.persistent
       context.again = next.hello.again
       onState(next.read())
     } catch (e) {
-      if (!closed && seq === generation) disconnected(1006, seq)
+      if (!closed && seq === generation) {
+        closed = true
+        disconnected(1006, seq)
+      }
     }
   }
   function leave() {
@@ -404,6 +424,21 @@ export async function startOnline({ canvas, sound, info, seat, guest = null }) {
   document.addEventListener('visibilitychange', () => {
     stamp = performance.now()
   })
+  const graphicsLost = watchGraphics(canvas, {
+    suspend() {
+      if (['play', 'bag', 'decode'].includes(state.page)) show('pause')
+      else field.stop()
+      record('graphicsLost')
+    },
+    restore() {
+      const quality = recoveryQuality(preferences().quality)
+      render.setQuality(quality)
+      redraw = true
+      stamp = performance.now()
+      record('graphicsRestored')
+      info(quality === MINIMAL_QUALITY ? '画面已恢复，继续使用极简画质' : '画面已恢复，本局暂用低画质')
+    },
+  })
   function frame(now) {
     if (!guest && ready && client && !snapshot.finished && now - latest > 4800) {
       join(true)
@@ -416,7 +451,7 @@ export async function startOnline({ canvas, sound, info, seat, guest = null }) {
       const tick = snapshot.tick + Math.min(8, (Math.max(0, now - latest) * TICK_HZ) / 1000)
       paintDial(el('ops'), d, (j) => dialPhase(d, j, tick))
     }
-    if (!document.hidden && (redraw || (live && (interactive || now - lastDraw > (inspecting ? 30 : 83))))) {
+    if (!graphicsLost() && !document.hidden && (redraw || (live && (interactive || now - lastDraw > (inspecting ? 30 : 83))))) {
       const dt = Math.max(0.00001, Math.min(0.12, (now - stamp) * 0.001))
       stamp = now
       if (live && interactive) render.trackFrame((now - lastDraw) / 1000)
@@ -446,6 +481,7 @@ export async function startOnline({ canvas, sound, info, seat, guest = null }) {
   raid.camera(0.05)
   render.draw()
   await step('正在进入行动')
+  record('loaded')
   await join(false)
   loading.hidden = true
   window.ready = true

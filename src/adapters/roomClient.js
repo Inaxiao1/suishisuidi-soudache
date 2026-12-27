@@ -13,11 +13,19 @@ export function connectRoom(
     onReject = () => {},
     onVotes = () => {},
     Socket = WebSocket,
+    handshakeMs = 8000,
     protocols,
   } = {},
 ) {
   return new Promise((resolve, reject) => {
     const socket = protocols ? new Socket(url, protocols) : new Socket(url)
+    // An open TCP connection is not a usable seat until the first full frame.
+    let timedOut = false
+    const deadline = setTimeout(() => {
+      timedOut = true
+      reject(Error('room handshake timed out'))
+      socket.close()
+    }, handshakeMs)
     let hello = null,
       current = null,
       seq = 0,
@@ -61,11 +69,16 @@ export function connectRoom(
     socket.onopen = () =>
       send({ type: 'join', version: PROTOCOL_VERSION, contentVersion, ticket, actorMask: ACTOR_MASK, arenaDelta: 1 })
     socket.onclose = (event) => {
+      clearTimeout(deadline)
       if (!current) reject(Error('room handshake failed ' + event.code))
       onClose(event.code)
     }
-    socket.onerror = () => reject(Error('room connection failed'))
+    socket.onerror = () => {
+      clearTimeout(deadline)
+      reject(Error('room connection failed'))
+    }
     socket.onmessage = (event) => {
+      if (timedOut) return
       let packet
       try {
         packet = JSON.parse(event.data)
@@ -136,6 +149,7 @@ export function connectRoom(
         sentAt = lastFrame
         send({ type: 'probe', id: ++probe })
       }
+      clearTimeout(deadline)
       onState(api.read(), packet.type)
       resolve(api)
     }

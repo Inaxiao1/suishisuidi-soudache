@@ -1,3 +1,5 @@
+import { chooseResume } from './resume.js'
+import { record } from './behavior.js'
 import { openBrowserGuest, pendingGuestMatch } from '../adapters/guest.js'
 import { changeScreen, clearDestination } from './navigation.js'
 import { isPreviewHost, isToy, report, waitForSdk } from './toy.js'
@@ -72,18 +74,31 @@ async function boot() {
         dialog.showModal()
       }, { once: true })
   }
+  matchId = await chooseResume(initial?.room, matchId, el('loading'))
   if (!matchId) return startLobby({ canvas, info, sound, initial })
   if (isToy && (initial.room?.matchId !== matchId || initial.room.settled)) {
     clearDestination()
     info('对局已结束或已取消，已返回大厅')
     return startLobby({ canvas, info, sound, initial })
   }
-  const seat = await request('seat', { matchId })
+  let seat
+  try {
+    seat = await request('seat', { matchId })
+  } catch (error) {
+    if (![403, 404, 409].includes(error.status)) throw error
+    initial = await request('state')
+    if (initial.room?.matchId === matchId && !initial.room.settled) throw error
+    clearDestination()
+    info('原对局已结束，已返回大厅')
+    return startLobby({ canvas, info, sound, initial })
+  }
+  if (initial?.room?.phase === 'playing') seat.resuming = true
   return startOnline({ canvas, sound, info, seat })
 }
 boot().catch((error) => {
   if (!isToy && location.hash.includes('match=') && (error.status === 401 || error.status === 403))
     return changeScreen('lobby')
+  record(location.hash.includes('match=') ? 'loadError' : 'lobbyError', 'other')
   console.error(error)
   const loading = el('loading')
   loading.hidden = false

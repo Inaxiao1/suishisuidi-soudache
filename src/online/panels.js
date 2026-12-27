@@ -380,6 +380,13 @@ export function createPanels(root, { send, play, show: navigate, reconnect, aban
     $('hint').classList.toggle('rp-alert', !!(active && hint.bad))
   }
   function issue(type, fields) {
+    if (snapshot?.self?.relief && (
+      (fields?.from === 'equipped' && fields.slot === 'sidearm') || fields?.target === 'sidearm' ||
+      [fields?.src, fields?.dst].some(end => end?.key === 'equipped' && end.slot === 'sidearm')
+    )) {
+      notify('借用手枪本局不可转移', true)
+      return false
+    }
     if (request) return false
     const seq = send(type, fields)
     if (!seq) {

@@ -34,6 +34,7 @@ const own = [
   'shipments',
   'inspections',
   'gear',
+  'relief',
   'condition',
   'bag',
   'secured',
@@ -151,6 +152,7 @@ export function createField(raid, send, info) {
     const hardReset = reset || roundChanged
     visiblePlayers = snapshot.players
     if (hardReset) {
+      crouchedAtOpen = false
       visuals.length = 0
       peers.reset()
       if (arena) {
@@ -251,9 +253,11 @@ export function createField(raid, send, info) {
       nextMove = raid.time + 0.05
     }
   }
-  function stop() {
+  let crouchedAtOpen = false
+  function stop(looting = false) {
+    crouchedAtOpen = looting && !p.slide && (p.crouch > 0.5 || !!raid.movementIntent().crouch)
     raid.release()
-    if (last) transmit({ dx: 0, dz: 0 }, true)
+    if (last) transmit({ dx: 0, dz: 0, crouch: crouchedAtOpen }, true)
   }
   function command(key) {
     if (p.traversal) return
@@ -343,6 +347,7 @@ export function createField(raid, send, info) {
     advanceSwitch(p, dt)
     advanceReload(p, dt, raid.contact)
     const rawIntent = raid.movementIntent()
+    if (crouchedAtOpen) rawIntent.crouch = true
     const input = raid.arena && raid.arena.phase !== 'fight'
       ? { ...rawIntent, dx: 0, dz: 0, run: false, crouch: false, canAim: false, hold: false, lean: 0 }
       : rawIntent

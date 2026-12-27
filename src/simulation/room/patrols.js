@@ -172,6 +172,7 @@ export function makePatrols(state, solids, manifest) {
       if (
         g.ammo && !g.reload && !g.heal && g.wait <= 0 &&
         Math.abs(wrap(bearing(g, p) - g.yaw)) < 0.16 &&
+        Math.abs(Math.atan2(p.y + p.height * 0.65 - g.y - eyeLevel(g), Math.max(range, 0.1)) - g.pitch) < 0.13 &&
         tick - g.hurtTick > 4 &&
         sight(g, p, solids)
       ) {

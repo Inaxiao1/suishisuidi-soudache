@@ -9,7 +9,7 @@ import { openProfiles } from './profiles.js'
 import { provision } from './roster.js'
 import { attachGateway } from './gateway.js'
 import { createWorkerPool } from './workerPool.js'
-import { TICK_HZ } from '../src/simulation/timing.js'
+import { TICK_HZ, reconnectSeconds } from '../src/simulation/timing.js'
 
 const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const invite = () => Array.from({ length: 6 }, () => letters[randomInt(letters.length)]).join('')
@@ -393,7 +393,7 @@ export function openLobby({
       spread: first.spread,
       entry: squads ? null : first.entry,
       patrols: isDuel ? false : first.patrols,
-      graceTicks: 45 * TICK_HZ,
+      graceTicks: reconnectSeconds(first.mode) * TICK_HZ,
       squads,
       botTeams,
     })
@@ -574,7 +574,7 @@ export function openLobby({
           spread: first.spread,
           entry: squads ? null : first.entry,
           patrols: isDuel ? false : first.patrols,
-          graceTicks: 45 * TICK_HZ,
+          graceTicks: reconnectSeconds(first.mode) * TICK_HZ,
           dropPercent,
           squads,
           botTeams,

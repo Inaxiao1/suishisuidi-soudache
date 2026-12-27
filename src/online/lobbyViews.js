@@ -346,7 +346,7 @@ function teamControls(data, complete, accepted) {
   if (phase === 'playing')
     return settled
       ? `<p>${self(data)?.dropped ? '载入超时未能入场，带入装备已保留；等待队友结算期间可先整理仓库或调整配装。' : '等待其他成员结算，可先整理仓库或调整下局配装。'}</p><div class="sw-controls">${leave}${action('kit', accepted ? '调整配装' : '出战配装')}</div>`
-      : `<p>对局仍在继续，掉线后请在 45 秒内重新接入。</p>${action('return', '重返对局')}`
+      : `<p>对局仍在继续，断线后最多保留席位 5 分钟，角色仍会受伤，请尽快返回。</p>${action('return', '重返对局')}`
   if (phase === 'queued')
     return `<section class="sw-matching">
       <div class="sw-line"><b>${icon('clock')}　${sizes[capacity]}匹配中</b>

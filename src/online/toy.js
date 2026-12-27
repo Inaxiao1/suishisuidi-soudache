@@ -250,7 +250,10 @@ export function loginToy(request, progress = () => {}) {
 
 // Author previews require an explicit choice. Only the same preview path can
 // resume a temporary seat, and no preview session is upgraded to a Toy account.
-const previewKey = isPreviewHost && 'zhou.preview.session:' + location.pathname
+// Toy renews the signed iframe directory on each outer-page reload.
+// Scope the tab's temporary account to the preview ID, never the changing signature.
+const previewKey = isPreviewHost && 'zhou.preview.session:' +
+  location.pathname.replace(/^(\/toy\/preview\/[^/]+\/)_pt\.[^/]+\/(index\.html)$/, '$1$2')
 export function cachedPreview() {
   if (!isPreviewHost) return null
   try {

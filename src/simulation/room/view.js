@@ -219,6 +219,7 @@ export function snapshot(seat, room, batch) {
     self: {
       ...publicActor(p, room.tick, true),
       ...stats,
+      ...(p.relief && { relief: true }),
       ...(p.foundTicket ? { foundTicket: true } : {}),
       inspections: [...(p.inspections ?? [])],
       mission: seat.profile?.mission ?? 0,

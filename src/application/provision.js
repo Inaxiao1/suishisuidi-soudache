@@ -1,3 +1,4 @@
+import { needsRelief } from '../simulation/room/relief.js'
 import { createRoom } from '../simulation/room/room.js'
 import { raiderProfile } from '../simulation/room/raiderProfile.js'
 import { landmarks } from '../simulation/room/raiderPlan.js'
@@ -126,7 +127,6 @@ export function provisionRoom(
   const opponents = botTeams ? botTeams * teamSize : 0
   if (count === undefined) count = members ? members.length - opponents : 2
   if (members && members.length !== count + opponents) throw Error('小队人数与席位数量不符')
-  if (botTeams && !isArena) sharedDistrict(world.map, members, count, teamSize)
   const arenaZone = isArena ? pickArenaZone(seed, arena.zoneId) : null
   const placement = isArena
     ? Array.from({ length: count + opponents }, (_, i) => ({
@@ -168,6 +168,13 @@ export function provisionRoom(
     }
     return { actor, profile, entry, spawn, member: members?.[i] }
   })
+  // Do not deliberately route rivals to a broke solo player's first stop.
+  // Natural encounters and the normal loot table still apply.
+  if (botTeams && !isArena) {
+    const q = records[0].profile
+    if (count !== 1 || !needsRelief(q, q.gear, q.prepared, q.secured))
+      sharedDistrict(world.map, records.map(r => r.member), count, teamSize)
+  }
   const room = createRoom({
     world,
     id: roomId,

@@ -402,6 +402,7 @@ export function equipLoot(p, i, target) {
   const gun =
     target ?? (p.slot === 3 || (!gear.weapon && gear.secondary && type !== 'weapon') ? 'secondary' : 'weapon')
   const k = type === 'weapon' ? gun : accessorySlots.includes(type) ? socket(gun, type) : type
+  if (p.relief && k === 'sidearm') return '本局借用的手枪不可替换'
   const old = gear[k] ?? 0
   if (accessorySlots.includes(type) && !gear[gun]) return labels[gun] + '栏为空，配件保留在背包'
   if (accessorySlots.includes(type) && !compatible(gear[gun], type, t)) return '当前型号不支持这件配件'

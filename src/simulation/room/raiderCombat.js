@@ -1,3 +1,4 @@
+import { reliefDelay } from './relief.js'
 import { SPRINT_GATE } from '../../action.js'
 import { sightOrigin, sightPitch } from '../fieldEffects.js'
 import { clearLine, distance } from '../geometry.js'
@@ -138,7 +139,7 @@ export function createRaiderCombat(solids, random, inside = () => true, skill = 
         const returning = enemy.id === lastId && tick - lastSight < TICK_HZ * 0.78 &&
           distance(point, lastPoint) < 3 && Math.abs(point.y - lastPoint.y) < 1
         ready = returning ? Math.max(ready, tick + TICK_HZ * Math.min(0.16, reaction * 0.6))
-          : tick + TICK_HZ * (reaction + score * 0.004)
+          : tick + TICK_HZ * (reaction + score * 0.004 + reliefDelay(enemy))
         burst = 0
         aimHead = headAimChance > 0 && random() < headAimChance
         if (!returning) dodge = 0

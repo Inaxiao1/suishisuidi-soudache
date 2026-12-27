@@ -69,7 +69,7 @@ export function bindOnlineInput({ canvas, state, controls, play, show, search, m
     )
       return
     const raw = event.code
-    const k = raw === 'Escape' ? raw : resolveCode(raw)
+    const k = raw === 'Escape' || (raw === 'Enter' && state.page === 'pause') ? raw : resolveCode(raw)
     if (event.target.closest?.('input,textarea,select')) {
       if (raw === 'Escape') event.target.blur()
       return

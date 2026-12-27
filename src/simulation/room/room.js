@@ -1,3 +1,4 @@
+import { issueRelief, reclaimRelief } from './relief.js'
 import { usingRifle } from '../weaponSlots.js'
 import { gameStats } from '../gameStats.js'
 import { contentVersion } from '../../content/manifest.js'
@@ -151,6 +152,7 @@ export function createRoom({
     const before = !arenaCtrl && !member?.raider ? structuredClone(profile) : null
     if (arenaCtrl) p.runId = JSON.stringify([id, actor]) + '/arena'
     else beginRun(profile, p, JSON.stringify([id, actor]), map)
+    if (!practice && !arenaCtrl && !member?.raider) issueRelief(profile, p)
     const seat = {
       before,
       deployed: deployedCopies(p),
@@ -291,6 +293,7 @@ export function createRoom({
     }
     if (seat.report) return
     const prior = persist && !seat.driver ? { ...seat.profile } : null
+    reclaimRelief(seat.p)
     seat.report = practice
       ? { practice: true, runId: seat.p.runId, win: reason === 'extracted', found: [], value: 0 }
       : finishRun(seat.profile, seat.p, reason === 'extracted')

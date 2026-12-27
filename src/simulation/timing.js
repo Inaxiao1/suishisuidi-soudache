@@ -1,4 +1,5 @@
 export const RAID_SECONDS = 30 * 60
+export const reconnectSeconds = mode => mode === 'duel' ? 45 : 300
 export const EXIT_SECONDS = 5
 export const TICK_HZ = 60
 export const STEP = 1 / TICK_HZ
