@@ -1,9 +1,9 @@
 import { base } from '../rules.js'
-import { LOW_QUALITY, HIGH_QUALITY } from '../graphics.js'
+import { LOW_QUALITY, HIGH_QUALITY, MINIMAL_QUALITY, displayKey } from '../graphics.js'
 import { graphicsProfile } from '../device.js'
 import { mobile } from './controls.js'
 
-const key = () => 'spillway17.display.v1' + (mobile() ? '.touch' : '')
+const key = () => displayKey(mobile())
 export const controls = {
   volume: ['音量', 0, 100],
   sens: ['鼠标灵敏度', 5, 100],
@@ -20,7 +20,7 @@ export function preferences() {
   if (mobile() || graphicsProfile.tier === 'low' || graphicsProfile.tier === 'medium') values.quality = LOW_QUALITY
   try {
     const saved = JSON.parse(localStorage.getItem(key()))
-    if (saved?.quality === LOW_QUALITY || saved?.quality === HIGH_QUALITY) values.quality = saved.quality
+    if ([MINIMAL_QUALITY, LOW_QUALITY, HIGH_QUALITY].includes(saved?.quality)) values.quality = saved.quality
     for (const [k, [, min, max]] of Object.entries(controls))
       if (Number.isInteger(saved?.[k]) && saved[k] >= min && saved[k] <= max) values[k] = saved[k]
   } catch {}

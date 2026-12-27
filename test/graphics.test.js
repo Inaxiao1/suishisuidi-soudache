@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { BoxGeometry, Group, InstancedMesh, Matrix4, MeshBasicMaterial, PerspectiveCamera } from 'three'
-import { deviceProfile, memoryPressure } from '../src/device.js'
-import { HIGH_QUALITY, LOW_QUALITY, adaptiveResolution, renderBudget } from '../src/graphics.js'
+import { deviceProfile, memoryPressure, minimalAssets } from '../src/device.js'
+import { HIGH_QUALITY, LOW_QUALITY, MINIMAL_QUALITY, adaptiveResolution, recoveryQuality, renderBudget } from '../src/graphics.js'
 import { batchCells } from '../src/staticScene.js'
 import { cameraPreferences, preferences, saveCamera, savePreference } from '../src/online/preferences.js'
 
@@ -19,6 +19,31 @@ test('画质预算保持原高画质参数，低画质最多渲染 720p，手机
   assert.equal(budget(844, 390, 3).ratio, 1)
   assert.equal(budget(844, 390, 3, 0).ratio, 1.65)
   assert.equal(renderBudget(HIGH_QUALITY, 844, 390, 1, 2, 2048).shadowSize, 2048)
+})
+
+test('极简档只缩小三维缓冲，不开多重采样或阴影，横竖屏预算一致', () => {
+  for (const [w, h, dpr, compact] of [[844, 390, 3, true], [1280, 720, 2, true], [1440, 810, 1, false], [3840, 2160, 2, false]]) {
+    const budget = (q, width = w, height = h) => renderBudget(q, width, height, dpr, 8, 8192, { compact })
+    const min = budget(MINIMAL_QUALITY)
+    assert.deepEqual(min, budget(MINIMAL_QUALITY, h, w))
+    assert.ok(min.low && min.ratio > 0 && min.ratio < budget(LOW_QUALITY).ratio)
+    assert.ok(Math.floor(w * min.ratio) * Math.floor(h * min.ratio) <= (compact ? 720 * 405 : 960 * 540))
+    assert.equal(min.samples, 0)
+    assert.equal(min.shadowSize, 0)
+  }
+  assert.equal(recoveryQuality(MINIMAL_QUALITY), MINIMAL_QUALITY)
+  assert.equal(recoveryQuality(LOW_QUALITY), LOW_QUALITY)
+  assert.equal(recoveryQuality(HIGH_QUALITY), LOW_QUALITY)
+})
+
+test('启动加载贴图前读取对应的画质，切换操作方式与异常存储不会误选精简资源', () => {
+  const storage = { getItem: (key) => JSON.stringify({ quality: key.endsWith('.touch') ? 50 : 25 }) }
+  assert.equal(minimalAssets('desktop', 'auto', storage), true)
+  assert.equal(minimalAssets('desktop', 'mobile', storage), false)
+  assert.equal(minimalAssets('mobile', 'desktop', storage), true)
+  assert.equal(minimalAssets('desktop', 'auto', { getItem: () => '{' }), false)
+  assert.equal(minimalAssets('desktop', 'auto', { getItem: () => '{"quality":"25"}' }), false)
+  assert.equal(minimalAssets('desktop', 'auto', null), false)
 })
 
 test('graphics profile covers Android, iPad, low-memory desktop, and high-memory desktop', () => {
@@ -74,6 +99,9 @@ test('旧设置和非法画质回退到高画质，单枪精校和灵敏度修�
   savePreference('volume', 40)
   saveCamera(1, 'fov', 85)
   assert.equal(cameraPreferences(1).quality, LOW_QUALITY)
+  savePreference('quality', MINIMAL_QUALITY)
+  assert.equal(savePreference('volume', 45).quality, MINIMAL_QUALITY)
+  assert.equal(cameraPreferences(1).quality, MINIMAL_QUALITY)
   assert.equal(savePreference().quality, HIGH_QUALITY)
   assert.equal(cameraPreferences(1).fov, 85)
 })
@@ -113,6 +141,15 @@ test('城市合批保留图层和视锥裁剪，更新离屏投影，静止时�
   c.visible = false
   submit(camera)
   assert.equal(mesh.visible, false)
+  const slow = new Group()
+  const submitSlow = batchCells([b, c], slow, 3)
+  c.visible = true
+  submitSlow(camera)
+  assert.equal(slow.children[0].instanceMatrix.array[14], 10)
+  camera.rotation.y = 0
+  camera.updateMatrixWorld()
+  submitSlow(camera)
+  assert.equal(slow.children[0].instanceMatrix.array[14], -10)
   assert.equal(mesh.count, 0)
 })
 

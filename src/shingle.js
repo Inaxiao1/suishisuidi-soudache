@@ -87,13 +87,14 @@ export function looseStone(root,fragments=[]){
     stones.layers.set(1)
     root.add(stones)
     const {center,radius}=stones.boundingSphere
-    groups.push({stones,x:center.x,z:center.z,r2:(radius+39)**2})
+    groups.push({stones,x:center.x,z:center.z,r2:(radius+39)**2,near2:(radius+13)**2})
   }
   sitesByCell.clear()
-  let prevX=NaN,prevZ=NaN
-  return p=>{
-    if(Number.isFinite(prevX)&&(p.x-prevX)**2+(p.z-prevZ)**2<9)return
+  let prevX=NaN,prevZ=NaN,prevMinimal
+  return (p,minimal)=>{
+    if(minimal===prevMinimal&&Number.isFinite(prevX)&&(p.x-prevX)**2+(p.z-prevZ)**2<9)return
+    prevMinimal=minimal
     prevX=p.x;prevZ=p.z
-    for(const {stones,x,z,r2} of groups)stones.visible=(x-p.x)**2+(z-p.z)**2<r2
+    for(const {stones,x,z,r2,near2} of groups)stones.visible=(x-p.x)**2+(z-p.z)**2<(minimal?near2:r2)
   }
 }

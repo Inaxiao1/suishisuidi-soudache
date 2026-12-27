@@ -140,12 +140,13 @@ export function horizonTrees(root,row,positions,distances,weather,noise){
     root.add(cluster)
   }
   root.userData.distantTrees=total
-  let prevX=NaN,prevZ=NaN,prevCompact
-  return (p,compact)=>{
-    if(compact===prevCompact&&Number.isFinite(prevX)&&(p.x-prevX)**2+(p.z-prevZ)**2<9)return
-    prevCompact=compact
+  let prevX=NaN,prevZ=NaN,prevPad
+  return (p,compact,minimal)=>{
+    // These distant crowns are outside the playable perimeter.
+    const visPad=minimal?250:compact?430:600
+    if(visPad===prevPad&&Number.isFinite(prevX)&&(p.x-prevX)**2+(p.z-prevZ)**2<9)return
+    prevPad=visPad
     prevX=p.x;prevZ=p.z
-    const visPad=compact?430:600
     for(const [cluster,close,distant,{center,radius}] of forest){
       const delta=(p.x-center.x)**2+(p.z-center.z)**2
       cluster.visible=delta<(visPad+radius)**2

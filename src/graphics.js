@@ -1,6 +1,12 @@
 // Only the 3D buffer is scaled. HUD, sights and pointer coordinates remain in CSS pixels.
 export const HIGH_QUALITY = 100
 export const LOW_QUALITY = 50
+export const MINIMAL_QUALITY = 25
+export const displayKey = (touch) => 'spillway17.display.v1' + (touch ? '.touch' : '')
+
+export function recoveryQuality(quality) {
+  return quality === MINIMAL_QUALITY ? MINIMAL_QUALITY : LOW_QUALITY
+}
 
 export function renderBudget(quality, width, height, dpr, maxSamples, maxTextureSize, profile = null) {
   const low = quality === LOW_QUALITY
@@ -10,6 +16,13 @@ export function renderBudget(quality, width, height, dpr, maxSamples, maxTexture
   const constrained = profile?.lowMemory === true || profile?.tier === 'medium'
   const compact = profile?.compact === true
   const high = profile?.tier === 'high'
+  if (quality === MINIMAL_QUALITY) {
+    // Keep the reticle and controls at CSS resolution. On a short phone
+    // screen reserve more pixels per CSS pixel than on a large display.
+    const pixels = compact ? 720 * 405 : 960 * 540
+    const ratio = Math.min(dpr, Math.min(width, height) < 440 ? 0.78 : 0.7, Math.sqrt(pixels / (width * height)))
+    return { low: true, ratio, samples: 0, shadowSize: 0 }
+  }
   const pixels = low
     ? compact
       ? 960 * 540
@@ -44,7 +57,7 @@ export function adaptiveResolution() {
     index = elapsed = missed = stable = delay = 0
   }
   function sample(dt, pressure = 0) {
-    if (!(dt > 0 && dt < 0.15)) {
+    if (!(dt > 0 && dt < 0.32)) {
       elapsed = missed = stable = 0
       return
     }
@@ -53,11 +66,12 @@ export function adaptiveResolution() {
       return
     }
     elapsed += dt
-    if (dt > 0.021) missed += Math.min(dt - 1 / 60, 0.04)
+    if (dt > 0.021) missed += Math.min(dt - 1 / 60, 0.08)
     // A high live heap is a second pressure signal on browsers that expose it.
     // It contributes gradually, so a short allocation spike cannot change the
     // render scale by itself.
-    if (pressure > 0.88) missed += Math.min((pressure - 0.88) * dt * 0.55, 0.025)
+    // At sustained 94% heap use, shed one level even at 60 fps.
+    if (pressure > 0.88) missed += Math.min((pressure - 0.88) * 2.1, 0.25) * dt
     if (elapsed < 1.25) return
     const load = missed / elapsed
     stable = load < 0.016 ? stable + elapsed : 0

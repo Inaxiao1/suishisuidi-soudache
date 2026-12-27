@@ -446,6 +446,15 @@ export function expand(scene, arch, props, add, solids, palette) {
     [cone, new T.CylinderGeometry(0.5, 0.119, 1, 10)],
     [rounded, unit],
   ])
+  const basic = new Map([
+    [rod, new T.CylinderGeometry(0.5, 0.5, 1, 5)],
+    [drum, new T.CylinderGeometry(0.5, 0.5, 1, 7)],
+    [coping, new T.CylinderGeometry(0.5, 0.5, 1, 12)],
+    [tube, new T.TorusGeometry(1, 0.218, 3, 9)],
+    [cone, new T.CylinderGeometry(0.5, 0.119, 1, 6)],
+    [tireGeo, new T.LatheGeometry([0, 1, 3, 5, 7, 8, 9].map(i => new T.Vector2(...profile[i])), 8)],
+    [rounded, unit],
+  ])
   const profiles = []
   const city = group(sky)
   const packed = group(sky)
@@ -460,7 +469,9 @@ export function expand(scene, arch, props, add, solids, palette) {
     obj.castShadow = !small && !underground && !m.transparent && !m.isMeshBasicMaterial
     obj.receiveShadow = true
     obj.computeBoundingSphere()
-    if (simpler.has(obj.geometry)) profiles.push([obj, obj.geometry, simpler.get(obj.geometry)])
+    if (basic.has(obj.geometry)) {
+      profiles.push({ obj, full: obj.geometry, light: simpler.get(obj.geometry) ?? obj.geometry, basic: basic.get(obj.geometry) })
+    }
     ;(cap ? ceiling : underground ? below : obj.material.transparent ? sky : city).add(obj)
     fixTransform(obj)
     if (small) obj.layers.set(1)
@@ -544,7 +555,9 @@ export function expand(scene, arch, props, add, solids, palette) {
     // The nested water pass draws layer zero of the same visible batches.
     // Never replace the main camera's pending instance buffers mid-draw.
     if (!sky.visible || scene.userData.reflecting) return
-    const shadow = sun?.shadow.needsUpdate ? sun.shadow : null
+    // A disabled atlas never consumes needsUpdate. Do not submit off-camera
+    // casters or rebuild all city batches every frame while it is disabled.
+    const shadow = sun?.castShadow && sun.shadow.needsUpdate ? sun.shadow : null
     shadow?.updateMatrices(sun)
     submitCells(camera, shadow?.getFrustum())
   }
@@ -554,26 +567,27 @@ export function expand(scene, arch, props, add, solids, palette) {
   let propCullZ = NaN
   let previousTunnel = false
   function update(p, time = 0) {
-    const compact = scene.userData.lowQuality
-    if (compact !== previousQuality) {
-      for (const [obj, full, light] of profiles) obj.geometry = compact ? light : full
-      previousQuality = compact
+    const { lowQuality: compact, minimalQuality: minimal } = scene.userData
+    const quality = minimal ? 'basic' : compact ? 'light' : 'full'
+    if (quality !== previousQuality) {
+      for (const profile of profiles) profile.obj.geometry = profile[quality]
+      previousQuality = quality
     }
     furniture.update(p)
     flow.value = time
     scene.userData.skyClock.value = time
-    range.updateForest(p, compact)
+    range.updateForest(p, compact, minimal)
     footprints.update()
-    banks(p, compact)
+    banks(p, compact, minimal)
     nearSectors.update(p)
     farSectors.update(p)
     updateFerry(p, time)
     machines.update(p, time)
     for (const { hand, period } of hands)
       hand.rotation.z = (-Math.PI * 2 * (9 * 3600 - (p.clock ?? RAID_SECONDS))) / period
-    updateGarden(p, compact)
+    updateGarden(p, compact, minimal)
     updateSails(p)
-    updateFirs(p, compact)
+    updateFirs(p, compact, minimal)
     updateFountains(p)
     updateCourt(p)
     updateBath?.(p)

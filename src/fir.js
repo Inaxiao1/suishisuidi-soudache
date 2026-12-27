@@ -6,7 +6,7 @@ import { V, randomSequence, texture } from './render.js'
 // photographed needles occupy individual forked twigs, not a tree billboard.
 const tau=Math.PI*2
 const twigUV=[[309,405,656,804],[654,28,970,389],[174,30,444,324]]
-function makeTree(variant,lod){
+function makeTree(variant,lod,minimal=false){
   const wood={vertices:[],uv:[],shade:[],index:[]}
   const leaves={vertices:[],uv:[],shade:[],index:[]}
   function ring(t,point,u,v,r,n,col) {
@@ -48,7 +48,7 @@ function makeTree(variant,lod){
   const rand=randomSequence(9022+variant*79)
   const lean=(variant?.48:.17)*(rand()>.5?-1:1)
   const spine=t=>new V(.092*Math.sin(t*7)+t*t*lean,10*t,-.13*Math.sin(t*5)+.09*t)
-  const n=lod?7:13,m=lod?10:24
+  const n=minimal?5:lod?7:13,m=minimal?6:lod?10:24
   const u=new V(1,0,0),v=new V(0,0,1)
   for(let i=0;i<=m;i++){
     const t=-.077+i/m*1.083
@@ -77,12 +77,14 @@ function makeTree(variant,lod){
       if(!lod){
         branch(origin,joint,radius,radius*.55)
         branch(joint,end,radius*.57,.012)
-      }else branch(origin,end,radius,.021)
+      }else if (!minimal || i%2===0) branch(origin,end,radius,.021)
       const l=length*.49+.21
       const tip=end.clone().addScaledVector(dir,l*.53)
       tip.y+=l*(.25+.27*f)
-      sprig(joint,tip,side,l*1.066,.93+.48*r())
-      const forks=lod?3:6
+      // Retain all crown tiers and their outer tips. Two broader twig cards
+      // replace six small ones per branch at the lowest detail level.
+      sprig(joint,tip,side,l*(minimal?1.42:1.066),.93+.48*r())
+      const forks=minimal?1:lod?3:6
       for(let k=1;k<=forks;k++){
         const q=k/(forks+1)
         const p=q<.5?origin.clone().lerp(joint,q*2):joint.clone().lerp(end,q*2-1)
@@ -93,7 +95,7 @@ function makeTree(variant,lod){
           const span=dir.clone().addScaledVector(side,-.31*s).normalize()
           span.y=(r()-.46)*1.45
           const shade=(.78+r()*.68)*(.67+.53*f+.13*q)
-          sprig(p,b,span,w*(lod?1.52:1.23),shade,(k+j)%3)
+          sprig(p,b,span,w*(minimal?2.1:lod?1.52:1.23),shade,(k+j)%3)
           if(!lod&&k%2===1){
             const t=p.clone().lerp(b,.47)
             const extra=t.clone().addScaledVector(dir,l*.43)
@@ -151,7 +153,7 @@ export function firForest(root,flow) {
         normal*=faceDirection;
       `)
   }
-  const shapes=[0,1].map(v=>[makeTree(v,false),makeTree(v,true)])
+  const shapes=[0,1].map(v=>[makeTree(v,false),makeTree(v,true),makeTree(v,true,true)])
   const rand=randomSequence(17161),obj=new T.Object3D(),clusters=new Map()
   function tree(x,y,z,h){
     const variant=rand()>.59?1:0
@@ -185,17 +187,17 @@ export function firForest(root,flow) {
       list.push({meshes,shape,center,radius})
     }
     clusters.clear()
-    let prevX=NaN,prevZ=NaN,prevCompact
-    return (p,compact)=>{
-      if(compact===prevCompact&&Number.isFinite(prevX)&&(p.x-prevX)**2+(p.z-prevZ)**2<9)return
-      prevCompact=compact
+    let prevX=NaN,prevZ=NaN,prevLod
+    return (p,compact,minimal)=>{
+      const lodPad=minimal?0:compact?12:42
+      if(lodPad===prevLod&&Number.isFinite(prevX)&&(p.x-prevX)**2+(p.z-prevZ)**2<9)return
+      prevLod=lodPad
       prevX=p.x;prevZ=p.z
       const farPad=compact?220:300
-      const lodPad=compact?12:42
       for(const {meshes,shape,center,radius} of list) {
         const d=(center.x-p.x)**2+(center.z-p.z)**2
         const vis=d<(farPad+radius)**2
-        const level=d<(radius+lodPad)**2?0:1
+        const level=minimal?2:d<(radius+lodPad)**2?0:1
         for(let i=0;i<2;i++){
           const tree=meshes[i]
           tree.visible=vis

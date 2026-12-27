@@ -1,16 +1,8 @@
-import { detectDevice } from '../device.js'
-export { detectDevice }
+import { detectDevice, inputMode, inputModeKey as modeKey } from '../device.js'
+export { detectDevice, inputMode }
 // Input mode is a local preference. No hardware identifier or input layout
 // is sent to the account service, the matchmaking queue or other players.
-const modeKey = 'spillway17.input.mode.v1'
 const keysKey = 'spillway17.input.keys.v1'
-export function inputMode() {
-  try {
-    const mode = localStorage.getItem(modeKey)
-    if (mode === 'mobile' || mode === 'desktop') return mode
-  } catch {}
-  return 'auto'
-}
 export const modes = { desktop: '电脑', mobile: '手机' }
 export const device = () => globalThis.document?.documentElement?.dataset?.device
 export const mobile = () => globalThis.document?.documentElement?.dataset?.device === 'mobile'

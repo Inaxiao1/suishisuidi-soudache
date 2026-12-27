@@ -6,7 +6,7 @@ import { atmosphere, cloudField } from './atmosphere.js'
 import { daylight } from './daylight.js'
 import { gestureShutter } from './gestureShutter.js'
 import { readLevels } from './lod.js'
-import { HIGH_QUALITY, LOW_QUALITY, adaptiveResolution, renderBudget } from './graphics.js'
+import { HIGH_QUALITY, LOW_QUALITY, MINIMAL_QUALITY, adaptiveResolution, renderBudget } from './graphics.js'
 import { characterSource } from './content/characters.js'
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -313,8 +313,11 @@ export function batch(root, instance = false, cell = 0) {
   for (const set of byMat.values()) {
     const first = set[0],
       parts = []
+    // Preserve shared vertices when all parts use indices. Mixed batches
+    // still need a common representation for Three's geometry merger.
+    const indexed = set.every(o => o.geometry.index)
     for (const o of set) {
-      let geo = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()
+      const geo = !indexed && o.geometry.index ? o.geometry.toNonIndexed() : new T.BufferGeometry().copy(o.geometry)
       geo.applyMatrix4(new T.Matrix4().multiplyMatrices(inverse, o.matrixWorld))
       parts.push(geo)
     }
@@ -589,7 +592,9 @@ export function engine(canvas, initialQuality = HIGH_QUALITY) {
         if(ao>.5)mist=texture2D(halo,t).rgb*.082+texture2D(haze,t).rgb*.063;
         #endif
         float k=clamp(outdoor,0.,1.);
+        #ifndef MINIMAL_QUALITY
         if(d<min(351.,planes.y*.99)&&k>.01)c*=airLight(d,k);
+        #endif
         if(d<min(118.,planes.y*.99))c=roomResponse(c,eyeToWorld*(vec3((2.*t-1.)*projectionScale,-1.)*d));
         c*=exposure*(1.+.128*k)*(1.-.055*shade);
         c+=mist*(.62+.38*k);
@@ -613,7 +618,7 @@ export function engine(canvas, initialQuality = HIGH_QUALITY) {
   const size = new T.Vector2()
   const composite = post.children[0].material
   const stageLights = new WeakMap()
-  let low, scale = 1
+  let currentQuality, low, minimal, scale = 1
   const resolution = adaptiveResolution()
   function trackFrame(dt) {
     const next = resolution.sample(dt, memoryPressure())
@@ -633,7 +638,7 @@ export function engine(canvas, initialQuality = HIGH_QUALITY) {
       h = Math.max(1, innerHeight)
     const { maxSamples, maxTextureSize } = renderer.capabilities
     const budget = renderBudget(
-      low ? LOW_QUALITY : HIGH_QUALITY,
+      currentQuality,
       w,
       h,
       devicePixelRatio,
@@ -641,7 +646,8 @@ export function engine(canvas, initialQuality = HIGH_QUALITY) {
       maxTextureSize,
       graphicsProfile,
     )
-    renderer.setDrawingBufferSize(w, h, Math.max(1 / Math.min(w, h), budget.ratio * scale))
+    const floor = minimal ? Math.min(budget.ratio, 270 / Math.min(w, h)) : 0
+    renderer.setDrawingBufferSize(w, h, Math.max(1 / Math.min(w, h), floor, budget.ratio * scale))
     renderer.getDrawingBufferSize(size)
     // Sample count can change even at identical pixel dimensions, e.g. on
     // a small phone. Three only reallocates on setSize if dimensions differ.
@@ -653,7 +659,7 @@ export function engine(canvas, initialQuality = HIGH_QUALITY) {
     rt.setSize(size.x, size.y)
     const fxOff = low || level <= 0.82
     lightSpill.resize(fxOff ? 1 : size.x, fxOff ? 1 : size.y)
-    if (sun.shadow.mapSize.x !== budget.shadowSize) {
+    if (budget.shadowSize && sun.shadow.mapSize.x !== budget.shadowSize) {
       sun.shadow.mapSize.setScalar(budget.shadowSize)
       sun.shadow.map?.setSize(budget.shadowSize, budget.shadowSize)
       sun.shadow.needsUpdate = true
@@ -667,16 +673,19 @@ export function engine(canvas, initialQuality = HIGH_QUALITY) {
     eye.updateProjectionMatrix()
   }
   function setQuality(quality) {
-    if (low === (quality === LOW_QUALITY)) return
-    low = scene.userData.lowQuality = quality === LOW_QUALITY
+    if (currentQuality === quality) return
+    currentQuality = quality
+    minimal = scene.userData.minimalQuality = quality === MINIMAL_QUALITY
+    low = scene.userData.lowQuality = minimal || quality === LOW_QUALITY
     composite.defines = low ? { LOW_QUALITY: 1 } : {}
+    if (minimal) composite.defines.MINIMAL_QUALITY = 1
     composite.needsUpdate = true
     // Preserve cached building and terrain shadows on capable devices. Low and
     // medium tiers use baked contact shading and skip the expensive sun atlas.
     sun.shadow.radius = low ? 0.6 : 1.6
     const constrainedLighting = graphicsProfile.tier === 'low' || graphicsProfile.tier === 'medium'
     dynamicShadow(sun, !low && !constrainedLighting)
-    renderer.shadowMap.enabled = !low || !constrainedLighting
+    renderer.shadowMap.enabled = !minimal && (!low || !constrainedLighting)
     sun.shadow.needsUpdate = true
     dynamicShadow(fill, !low)
     handMotion.reset()
@@ -687,7 +696,7 @@ export function engine(canvas, initialQuality = HIGH_QUALITY) {
   window.addEventListener('resize', () => resize())
   async function warmLandscape() {
     // Let the first visible draw upload its own textures on memory-limited devices.
-    if (compactGraphics) return
+    if (compactGraphics || minimal) return
     // Compile for the linear target actually used in a raid.
     // The default spawn cannot see the waterfall, pier or valley vegetation.
     const previous = renderer.getRenderTarget()

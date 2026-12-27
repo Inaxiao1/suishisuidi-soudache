@@ -16,7 +16,13 @@ import {
 import { preferences, controls, savePreference, controlName } from './preferences.js'
 import { icon } from '../icons.js'
 import { editLayout } from './touchEditor.js'
-import { HIGH_QUALITY, LOW_QUALITY } from '../graphics.js'
+import { HIGH_QUALITY, LOW_QUALITY, MINIMAL_QUALITY } from '../graphics.js'
+
+const presets = [
+  [HIGH_QUALITY, '高画质', '保留精细阴影、水面倒影和抗锯齿'],
+  [LOW_QUALITY, '低画质', '降低渲染分辨率，精简光影效果'],
+  [MINIMAL_QUALITY, '极简', '帧率优先，减少植被细节和特效。下局加载精简贴图'],
+]
 
 function keyTable() {
   return (
@@ -85,10 +91,9 @@ export function settingsView(inGame = false) {
           .join('')}</div>
       </section>
       <section class="cs-selector cs-quality">
-        <div><h3>画质</h3><small>${s.quality === LOW_QUALITY ? '流畅优先，降低渲染分辨率并精简光影' : '保留精细阴影、水面倒影和抗锯齿'}</small></div>
+        <div><h3>画质</h3><small>${presets.find(([value]) => value === s.quality)[2]}</small></div>
         <div role="group" aria-label="画质">
-          <button type="button" data-quality="${HIGH_QUALITY}" aria-pressed="${s.quality === HIGH_QUALITY}">高画质</button>
-          <button type="button" data-quality="${LOW_QUALITY}" aria-pressed="${s.quality === LOW_QUALITY}">低画质</button>
+          ${presets.map(([value, label]) => `<button type="button" data-quality="${value}" aria-pressed="${s.quality === value}">${label}</button>`).join('')}
         </div>
       </section>
       <div class="cs-columns">

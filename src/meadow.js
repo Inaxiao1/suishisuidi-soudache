@@ -20,8 +20,9 @@ function clump(rand, kind) {
     indices.push(i, i + 1, i + 2)
   }
   const stems = bloom ? 44 : grass ? 68 : 39
-  let compactCount
+  let compactCount, minimalCount
   for (let i = 0; i < stems; i++) {
+    if (i === Math.ceil(stems / 8)) minimalCount = indices.length
     if (i === Math.ceil(stems / 3)) compactCount = indices.length
     const a = rand() * Math.PI * 2,
       s = Math.sin(a),
@@ -79,6 +80,7 @@ function clump(rand, kind) {
   g.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
   g.setIndex(indices)
   g.userData.compactCount = compactCount
+  g.userData.minimalCount = minimalCount
   g.computeVertexNormals()
   return g
 }
@@ -201,14 +203,14 @@ export function meadow(root, flow, tufts = []) {
   let previousQuality,
     prevX = Infinity,
     prevZ = Infinity
-  return (p, compact) => {
-    if (compact !== previousQuality) {
-      for (const g of patches) g.setDrawRange(0, compact ? g.userData.compactCount : Infinity)
-      previousQuality = compact
-    }
-    if (Math.abs(prevX - p.x) + Math.abs(prevZ - p.z) < 4) return
+  return (p, compact, minimal) => {
+    const quality = minimal ? 'minimalCount' : compact ? 'compactCount' : 'full'
+    if (quality !== previousQuality) {
+      for (const g of patches) g.setDrawRange(0, g.userData[quality] ?? Infinity)
+      previousQuality = quality
+    } else if (Math.abs(prevX - p.x) + Math.abs(prevZ - p.z) < 4) return
     prevX = p.x
     prevZ = p.z
-    for (const { x, z, patch } of list) patch.visible = (x - p.x) ** 2 + (z - p.z) ** 2 < 69 ** 2
+    for (const { x, z, patch } of list) patch.visible = (x - p.x) ** 2 + (z - p.z) ** 2 < (minimal ? 38 : 69) ** 2
   }
 }

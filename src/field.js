@@ -8,7 +8,7 @@ import { randomSequence } from './render.js'
 // A patch is one shared indexed tuft. Its height, tilt, exposure and seed
 // are packed into two attributes per placement, without a per-grass Object3D.
 function tuft(rand) {
-  let compactCount, middleCount
+  let compactCount, middleCount, minimalCount
   const verts=[],hue=[],normals=[],indices=[]
   function pt(x,y,z,color){
     verts.push(x,y,z)
@@ -17,6 +17,7 @@ function tuft(rand) {
     return verts.length/3-1
   }
   for(let j=0;j<31;j++) {
+    if(j===4)minimalCount=indices.length
     if(j===10)compactCount=indices.length
     if(j===20)middleCount=indices.length
     const a=rand()*Math.PI*2,u=Math.cos(a),v=Math.sin(a)
@@ -46,6 +47,7 @@ function tuft(rand) {
   g.setAttribute('normal',new T.Float32BufferAttribute(normals,3))
   g.setIndex(indices)
   g.userData.compactCount=compactCount
+  g.userData.minimalCount=minimalCount
   g.userData.middleCount=middleCount
   return g
 }
@@ -133,17 +135,18 @@ export function groundcover(root,time,greens=[]){
   }
   plots.clear()
   let lastX=Infinity,lastZ=Infinity,previousQuality
-  return (p,compact)=>{
-    if(compact===previousQuality && Math.abs(lastX-p.x)+Math.abs(lastZ-p.z)<3)return
-    previousQuality=compact
+  return (p,compact,minimal)=>{
+    const quality = minimal ? 2 : compact ? 1 : 0
+    if(quality===previousQuality && Math.abs(lastX-p.x)+Math.abs(lastZ-p.z)<3)return
+    previousQuality=quality
     lastX=p.x;lastZ=p.z
     // Only the outer, already fading cells need fewer blades per tuft.
     // The nearest edge of a 37 m cell is up to 26.2 m closer than its centre.
     for(const {x,z,mesh} of cells){
       const d=(x-p.x)**2+(z-p.z)**2
-      mesh.visible=d<92**2
+      mesh.visible=d<(minimal ? 55 : 92)**2
       if (!mesh.visible) continue
-      mesh.geometry.setDrawRange(0,compact||d>72**2?blade.userData.compactCount:d>56**2?blade.userData.middleCount:Infinity)
+      mesh.geometry.setDrawRange(0,minimal?blade.userData.minimalCount:compact||d>72**2?blade.userData.compactCount:d>56**2?blade.userData.middleCount:Infinity)
     }
   }
 }

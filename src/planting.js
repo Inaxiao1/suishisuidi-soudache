@@ -55,15 +55,18 @@ export function sprout(){
     g.setAttribute('color',new T.Float32BufferAttribute(colors,3))
     g.setAttribute('wind',new T.Float32BufferAttribute(bend,1))
     g.setAttribute('blade',new T.Float32BufferAttribute(veins,2))
-    const detailed=[], distant=[]
+    const detailed=[], distant=[], simple=[]
+    let bladeNumber=0
     for(let i=0;i<faces.length;){
       const arc=blades.get(i)
-      if(!arc){distant.push(faces[i]);detailed.push(faces[i++]);continue}
+      if(!arc){simple.push(faces[i]);distant.push(faces[i]);detailed.push(faces[i++]);continue}
       const [a,b,c]=arc[0],[d,e,f]=arc[2],start=faces[i],tip=faces[i+8]
       // At distance keep every leaf and its wind animation, only removing
       // the centre fold once it projects to a sliver.
       const [left,,right]=arc[1]
       distant.push(start,left,right,right,left,tip)
+      // Keep every stem, trunk and branch, thinning only the individual leaflets.
+      if (bladeNumber++ % 3 === 0) simple.push(start,left,right,right,left,tip)
       detailed.push(start,a,b,start,b,c,e,d,tip,f,e,tip)
       for(let k=0;k<2;k++){
         const [l,m,r]=arc[k],[u,v,w]=arc[k+1]
@@ -75,7 +78,7 @@ export function sprout(){
     g.computeVertexNormals()
     if(blades.size){
       // Share all vertex attributes. Only the triangle list changes with distance.
-      for (const [name,index] of [['coarse',faces],['distant',distant]]) {
+      for (const [name,index] of [['coarse',faces],['distant',distant],['simple',simple]]) {
         const geo=new T.BufferGeometry()
         for(const [key,attr] of Object.entries(g.attributes))geo.setAttribute(key,attr)
         geo.setIndex(index)
@@ -224,6 +227,7 @@ export function planting(root, time) {
   const fruitTree=citrus(sprout,crops)
   const vegetable=vegetables(sprout,crops)
   const material=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,emissive:0x1a1c12})
+  const still=material.clone()
   material.onBeforeCompile=shader=>{
     shader.uniforms.windTime=time
     shader.vertexShader='uniform float windTime; attribute float wind; attribute vec2 blade; varying vec2 pinna;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
@@ -297,16 +301,19 @@ export function planting(root, time) {
     }
     cells.clear()
     let prevX=NaN,prevZ=NaN,prevQuality
-    return (p,compact)=>{
-      if(compact===prevQuality&&Number.isFinite(prevX)&&(p.x-prevX)**2+(p.z-prevZ)**2<9)return
-      prevQuality=compact
+    return (p,compact,minimal)=>{
+      const quality=minimal?2:compact?1:0
+      if(quality===prevQuality&&Number.isFinite(prevX)&&(p.x-prevX)**2+(p.z-prevZ)**2<9)return
+      prevQuality=quality
       prevX=p.x;prevZ=p.z
       for(const {tree,g,x,z,r,rc,near,mid} of groups){
         const d=(x-p.x)**2+(z-p.z)**2
         const limit=compact?rc:r
         tree.visible=d<limit*limit
         if (!tree.visible) continue
-        tree.geometry=d>mid?(g.userData.distant||g):compact||d>near?(g.userData.coarse||g):g
+        tree.material=minimal?still:material
+        if (minimal) tree.geometry=(d>near?g.userData.simple:g.userData.distant)||g
+        else tree.geometry=d>mid?(g.userData.distant||g):compact||d>near?(g.userData.coarse||g):g
       }
     }
   }

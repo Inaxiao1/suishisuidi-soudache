@@ -198,7 +198,11 @@ function waterSheet(root, noise, time, reaches, tide = 0.059, footprints) {
       lastRotation.copy(cam.quaternion)
     }
   }
-  return (p) => {
+  // Keep the shoreline mesh and fog. The simple water material needs no
+  // reflection capture, depth lookup, wake simulation or ripple sampling.
+  const still = new T.MeshBasicMaterial({ color: tide > 0 ? 0x397675 : 0x427986 })
+  return (p, minimal) => {
+    river.material = minimal ? still : mat
     if (tide > 0) {
       river.visible = p.z < 566 && p.x < 547
       return
@@ -468,18 +472,19 @@ export function riverbank(root, noise, time, additions = [], tufts = [], footpri
       level: 0,
     })
   }
-  let prevX = NaN, prevZ = NaN, prevCompact
-  return (p, compact) => {
-    fresh(p)
-    ocean(p)
+  let prevX = NaN, prevZ = NaN, prevCompact, prevMinimal
+  return (p, compact, minimal) => {
+    fresh(p, minimal)
+    ocean(p, minimal)
     updateReeds(p)
-    updateGrass(p, compact)
-    updateField(p, compact)
-    updateStone(p)
+    updateGrass(p, compact, minimal)
+    updateField(p, compact, minimal)
+    updateStone(p, minimal)
     updateRock(p)
     updateFoam(p)
-    if (compact === prevCompact && Number.isFinite(prevX) && (p.x - prevX) ** 2 + (p.z - prevZ) ** 2 < 9) return
+    if (compact === prevCompact && minimal === prevMinimal && Number.isFinite(prevX) && (p.x - prevX) ** 2 + (p.z - prevZ) ** 2 < 9) return
     prevCompact = compact
+    prevMinimal = minimal
     prevX = p.x
     prevZ = p.z
     for (const row of groups) {
@@ -487,7 +492,8 @@ export function riverbank(root, noise, time, additions = [], tufts = [], footpri
       const d = (pt.x - p.x) ** 2 + (pt.z - p.z) ** 2
       unit.visible = d < far
       if (!unit.visible) continue
-      const k = d < (compact ? row.reducedNear : row.r1) ? 0 : d < (compact ? row.reducedMid : row.r2) ? 1 : 2
+      const k = minimal ? (d < row.reducedNear ? 1 : 2)
+        : d < (compact ? row.reducedNear : row.r1) ? 0 : d < (compact ? row.reducedMid : row.r2) ? 1 : 2
       if (k === row.level) continue
       for (let j = 0; j < data.length; j++) unit.children[j].geometry = data[j].levels[k]
       row.level = k

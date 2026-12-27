@@ -1,3 +1,14 @@
+import { displayKey, MINIMAL_QUALITY } from './graphics.js'
+
+export const inputModeKey = 'spillway17.input.mode.v1'
+export function inputMode() {
+  try {
+    const mode = localStorage.getItem(inputModeKey)
+    if (mode === 'mobile' || mode === 'desktop') return mode
+  } catch {}
+  return 'auto'
+}
+
 export function detectDevice(
   nav = globalThis.navigator,
   coarse = globalThis.matchMedia?.('(pointer: coarse)').matches,
@@ -32,13 +43,14 @@ export function deviceProfile(
   nav = globalThis.navigator,
   coarse = globalThis.matchMedia?.('(pointer: coarse)').matches,
   perf = globalThis.performance,
+  recovering = false,
 ) {
   const kind = detectDevice(nav, coarse)
   const memory = numeric(Number(nav?.deviceMemory))
   const cores = numeric(Number(nav?.hardwareConcurrency))
   const heap = heapLimit(perf)
   const saveData = nav?.connection?.saveData === true
-  const lowMemory = kind === 'mobile' ||
+  const lowMemory = recovering || kind === 'mobile' ||
     (memory !== null && memory <= 2) ||
     (heap !== null && heap <= 0.512) ||
     (cores !== null && cores <= 2)
@@ -72,6 +84,27 @@ export function deviceProfile(
 
 // These values are fixed for the lifetime of a page. A Bluetooth keyboard or
 // an in-game input preference must not change the graphics resource tier.
-export const graphicsProfile = deviceProfile()
+// One compact retry after a lost WebGL context. Never persist a quality change.
+function retryGraphics() {
+  try {
+    const stamp = Number(sessionStorage.getItem('zhou.graphics.retry'))
+    sessionStorage.removeItem('zhou.graphics.retry')
+    return Date.now() - stamp >= 0 && Date.now() - stamp < 300000
+  } catch { return false }
+}
+export const graphicsRetry = retryGraphics()
+export const graphicsProfile = deviceProfile(undefined, undefined, undefined, graphicsRetry)
 export const phoneGraphics = graphicsProfile.kind === 'mobile'
-export const compactGraphics = graphicsProfile.compact
+// Choose the texture set before the asset table is expanded. Only an explicit
+// minimal preset can opt a desktop into smaller assets. Keep hardware defaults
+// independent so resetting settings still restores the original preset.
+export function minimalAssets(kind, mode, storage) {
+  try {
+    const touch = (mode === 'auto' ? kind : mode) === 'mobile'
+    return JSON.parse(storage.getItem(displayKey(touch)))?.quality === MINIMAL_QUALITY
+  } catch { return false }
+}
+function savedMinimal() {
+  try { return minimalAssets(graphicsProfile.kind, inputMode(), localStorage) } catch { return false }
+}
+export const compactGraphics = graphicsProfile.compact || savedMinimal()

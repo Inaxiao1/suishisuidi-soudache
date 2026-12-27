@@ -332,7 +332,7 @@ function dressingBay(scene, glow) {
     embers.instanceMatrix.needsUpdate = true
   }
 }
-export function hangar(scene) {
+export function hangar(scene, lightsOnly = false) {
   const fill = new T.HemisphereLight(0xe4f7ff, 0xf8d9cb, 1.18)
   scene.add(fill)
   const sun = new T.DirectionalLight(0xffe4ce, 2.6)
@@ -350,6 +350,10 @@ export function hangar(scene) {
   const rim = new T.DirectionalLight(0x97e6ff, 4.25)
   rim.position.set(2, 2.2, -2.9)
   scene.add(rim)
+  if (lightsOnly) {
+    sun.castShadow = false
+    return () => {}
+  }
   const side = new T.DirectionalLight(0xffad73, 1.91)
   side.position.set(-3, 1.7, -2)
   scene.add(side)

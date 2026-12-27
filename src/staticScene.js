@@ -1,4 +1,4 @@
-import { DynamicDrawUsage, Frustum, Group, InstancedMesh, Matrix4 } from 'three'
+import { DynamicDrawUsage, Frustum, Group, InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three'
 
 function noop() {}
 
@@ -140,10 +140,22 @@ export function batchCells(cells, target, cadence = 1) {
   }
   const view = new Frustum()
   const matrix = new Matrix4()
-  let updates = 0
+  const lastRotation = new Quaternion()
+  const lastPosition = new Vector3()
+  let lastZoom, skipped = 0
   return (camera, shadow) => {
-    updates++
-    if (cadence > 1 && updates % cadence !== 0 && !shadow) return
+    // The first frame, a fast turn, zooming out and a teleport cannot reuse
+    // the previous view. In particular, never skip the first non-shadow pass.
+    const zoom = camera.projectionMatrix.elements[5]
+    if (cadence > 1 && !shadow && skipped < cadence - 1 && zoom === lastZoom &&
+        Math.abs(lastRotation.dot(camera.quaternion)) > 0.9998 && lastPosition.distanceToSquared(camera.position) < 1) {
+      skipped++
+      return
+    }
+    skipped = 0
+    lastRotation.copy(camera.quaternion)
+    lastPosition.copy(camera.position)
+    lastZoom = zoom
     view.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
     for (const { parts, active, mesh } of groups) {
       // Low and high share transforms, but use different profiles for rounded

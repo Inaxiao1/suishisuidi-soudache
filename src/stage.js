@@ -31,8 +31,11 @@ export function createStage(render, state, { root = document.getElementById('ops
   scene.environmentRotation.set(0, 0.83, 0)
   scene.background = new T.Color(0x0c202b)
   scene.fog = new T.FogExp2(0x183446, 0.089)
-  const room = hangar(scene)
-  const backdrop = fittingBay(scene),
+  // The raid keeps its entire landscape resident. A second hangar, mirror
+  // and fitting bay are unnecessary behind the live inventory character.
+  const inventory = state.page === 'bag'
+  const room = hangar(scene, inventory)
+  const backdrop = inventory ? () => {} : fittingBay(scene),
     compose = fittingCamera()
   const materials = textiles()
   const owner = state.page === 'bag' ? state.raid.p : state.raid.profile

@@ -20,7 +20,6 @@
 .cs-selector{border-bottom:1px solid var(--ui-line);padding:1.05em 0}
 .cs-selector>div+div{display:flex;flex-shrink:0}
 .cs-selector button{min-width:6.5em}
-.cs-quality button{min-width:9.75em}
 :is(#ops,#online-panel) .cs-selector button[aria-pressed=true]{background:var(--ui-selected);color:var(--accent);border-color:var(--ui-selected-edge);box-shadow:inset 0 -2px var(--accent)}
 .cs-columns{display:grid;grid-template-columns: minmax(0, .9fr) minmax(0,1.25fr);gap:2em;padding-top:1.3em}
 .cs-columns>div:first-child{border-right:1px solid var(--ui-line);padding-right:2em}
