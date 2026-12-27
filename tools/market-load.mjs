@@ -10,6 +10,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import { WebSocket } from 'ws'
 import { openProfiles } from '../server/profiles.js'
+import { openIdentity } from '../server/identity.js'
+import { bindDatabases } from '../server/assets/pair.js'
 import { auditMarket } from '../server/market/admin.js'
 import { connectRoom } from '../src/adapters/roomClient.js'
 import { deposit } from '../src/cargo.js'
@@ -162,6 +164,8 @@ async function scenario(call, origin) {
   )
 }
 try {
+  bindDatabases(folder)
+  openIdentity(join(folder, 'accounts.sqlite')).close()
   openProfiles(path, { trading: true }).close()
   const db = new DatabaseSync(path)
   try {

@@ -54,7 +54,8 @@ test('本地服务默认剥离 toy-runtime 与 toy-sdk 标签，避免误入线�
   writeFileSync(
     join(dir, 'index.html'),
     '<!doctype html><html><head><meta id="toy-runtime" name="application-name" content="test">' +
-      '<script src="https://s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js" async id="toy-sdk"></script></head><body>ok</body></html>',
+      '<script src="https://s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js" async id="toy-sdk"></script>' +
+      '<script>window.__bootGuard=1</script></head><body>ok</body></html>',
   )
   const serve = createStatic(dir)
   let body = ''
@@ -64,7 +65,8 @@ test('本地服务默认剥离 toy-runtime 与 toy-sdk 标签，避免误入线�
     writeHead() {},
     end: (chunk) => { if (chunk) body += chunk.toString() },
   }
-  assert.equal(serve({ url: '/', method: 'GET', headers: {} }, res), true)
+  assert.equal(serve({ url: '/', method: 'GET', headers: { host: '127.0.0.1:8080' } }, res), true)
   assert.doesNotMatch(body, /toy-runtime/)
   assert.doesNotMatch(body, /toy-sdk/)
+  assert.match(headers['Content-Security-Policy'], /script-src 'self' 'wasm-unsafe-eval' 'sha256-[A-Za-z0-9+/=]+'/)
 })

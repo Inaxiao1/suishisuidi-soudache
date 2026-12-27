@@ -15,7 +15,15 @@ const output = 'output/online-test/squads'
 await mkdir(output, { recursive: true })
 const dataDir = await mkdtemp(join(tmpdir(), 'spillway-squad-test-'))
 const registrationKey = randomUUID()
-const service = await openWeb({ fixtureAccounts: true, dataDir, registrationKey, publicDir: 'output/online/public' })
+const service = await openWeb({
+  fixtureAccounts: true,
+  dataDir,
+  registrationKey,
+  publicDir: 'output/online/public',
+  queueMs: 1000,
+  botWaitMs: 60000,
+  maxPlayers: 6,
+})
 const { origin } = service
 const deadline = 110000
 const start = performance.now()

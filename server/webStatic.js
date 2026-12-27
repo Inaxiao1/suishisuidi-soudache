@@ -71,6 +71,11 @@ export function createStatic(folder, assetKiB = 0, fixtureAccounts = false) {
   const page = readFileSync(join(folder, 'index.html'), 'utf8')
     .replace(/<script src="[^"]+" async id="toy-sdk"><\/script>/, '')
     .replace(/<meta id="toy-runtime"[^>]*>/, '')
+  const inlineScriptHashes = [...page.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)]
+    .map((m) => m[1])
+    .filter((body) => body.length > 0)
+    .map((body) => "'sha256-" + createHash('sha256').update(body).digest('base64') + "'")
+  const scriptSrc = ["'self'", "'wasm-unsafe-eval'", ...inlineScriptHashes].join(' ')
   const index = Buffer.from(page)
   put('/', 'index.html')
   Object.assign(files.get('/'), { size: index.length, alternate: null,
@@ -111,7 +116,9 @@ export function createStatic(folder, assetKiB = 0, fixtureAccounts = false) {
     if (url === '/')
       res.setHeader(
         'Content-Security-Policy',
-        "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob: ws://" +
+        "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; script-src " +
+          scriptSrc +
+          "; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob: ws://" +
           req.headers.host +
           ' wss://' +
           req.headers.host +
