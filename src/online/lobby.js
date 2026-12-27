@@ -1,3 +1,4 @@
+import { record } from './behavior.js'
 import { compactGraphics } from '../device.js'
 import { changeScreen, clearDestination } from './navigation.js'
 import { createCommunity } from './community.js'
@@ -151,6 +152,7 @@ export async function startLobby({ canvas, info, sound, initial }) {
     revision: () => model.data.revision,
     preparing: () => model.data.room?.phase === 'lobby',
     approved: () => {
+      record('confirmed', '', {mode:'raid'})
       view('home')
       if (model.data.room?.phase === 'lobby' && !self(model.data)?.ready)
         return update('ready', { ready: true, revision: model.data.revision })
@@ -288,6 +290,7 @@ export async function startLobby({ canvas, info, sound, initial }) {
   function launch(id = model.data.room?.matchId, fromQueue = false) {
     if (!id || redirect) return
     redirect = true
+    record('matched', '', {mode:model.data.room?.mode === 'duel' ? 'duel' : 'raid',game:id})
     clearTimeout(timer)
     syncQueue(null)
     if (range?.active()) {
@@ -486,6 +489,9 @@ export async function startLobby({ canvas, info, sound, initial }) {
     root.setAttribute('aria-busy', 'true')
     clearTimeout(timer)
     const expected = model.data
+    const launchKind = action === 'create' ? fields.launch : action
+    const starting = launchKind === 'queue' || launchKind === 'start'
+    const duel = (expected.room?.mode || fields.mode) === 'duel'
     let failed = false
     try {
       if (polling) await polling
@@ -502,7 +508,10 @@ export async function startLobby({ canvas, info, sound, initial }) {
         ['trade', 'inventory', 'workshop', 'template'].includes(action)
       if (queuedWrite || ['ready', 'leave', 'start', 'queue', 'dequeue', 'entry', 'arenaZone'].includes(action))
         fields = { ...fields, stamp: expected.room?.stamp }
+      if (starting) record(launchKind === 'queue' ? 'queue' : 'quick', '', {mode:duel ? 'duel' : 'raid'})
       const next = await request(action, fields)
+      if (action === 'dequeue' || (action === 'leave' && expected.room?.phase === 'queued'))
+        record('cancel', '', {mode:duel ? 'duel' : 'raid'})
       if (action === 'trade') {
         message = tradeMessage(next.receipt)
         model.confirm = ''
@@ -541,6 +550,7 @@ export async function startLobby({ canvas, info, sound, initial }) {
       if (message) info(message)
       return true
     } catch (error) {
+      if (starting) record('matchError', error.status ? 'server' : 'network')
       failed = true
       crew.error(error.message)
       if (action === 'kit' || action === 'workshop') {
@@ -594,6 +604,7 @@ export async function startLobby({ canvas, info, sound, initial }) {
     if (route === 'tab') model.trail.length = 0
     if (old === 'home' && name !== 'home') model.partyOpen = model.customOpen = false
     if (old !== name) {
+      if (['kit','stash','market','bench','workshop'].includes(name)) record(name, '', {mode:name === 'kit' ? 'raid' : ''})
       info('')
       model.drawer = ''
       model.bulk = null
@@ -1045,6 +1056,7 @@ export async function startLobby({ canvas, info, sound, initial }) {
   } else await poll()
   if (redirect) return
   loading.hidden = true
+  record('lobby')
   if (location.search === '?cancelled' || location.hash === '#cancelled') info('候场结束，尚未开始行动，带入装备已保留')
   const statusLine = document.createElement('span')
   statusLine.className = 'sw-loading'
@@ -1089,8 +1101,10 @@ export async function startLobby({ canvas, info, sound, initial }) {
     }
     requestAnimationFrame(frame)
     window.ready = true
+    record('modelReady')
   } catch (error) {
     console.error(error)
+    record('lobbyError', 'other')
     statusLine.textContent = '干员模型载入失败，请检查网络和 WebGL 2 后刷新'
   }
 }

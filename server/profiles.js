@@ -115,11 +115,11 @@ export function openProfiles(path, { trading = false, now = Date.now } = {}) {
     const existing = assets.read(user.id)
     if (cloud === undefined) {
       if (!existing) db.prepare('INSERT OR IGNORE INTO cloud_pending VALUES(?)').run(user.id)
-      return { cloudPending: cloudPending(user.id) }
+      return { cloudPending: cloudPending(user.id), newProfile: !existing }
     }
     if (cloud === null) {
       if (cloudPending(user.id)) db.prepare('DELETE FROM cloud_pending WHERE account=?').run(user.id)
-      return {}
+      return existing ? {} : { newProfile: true }
     }
     // Check the owner even if the authoritative profile already exists.
     const snapshot = unpack(user, cloud)

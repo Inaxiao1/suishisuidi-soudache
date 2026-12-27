@@ -1,3 +1,4 @@
+import { record } from './behavior.js'
 import { openBrowserGuest } from '../adapters/guest.js'
 import { useLocalAdapter } from './api.js'
 import { cachedPreview, isPreviewHost, loginPreview, loginToy, report } from './toy.js'
@@ -54,9 +55,18 @@ export function enterToy(loading, request, matchId) {
       try {
         const state = preview ? await loginPreview(request, resumeOnly || !!matchId) : await loginToy(request, progress)
         try { sessionStorage.removeItem('zhou.ai.mode') } catch {}
+        if (!preview) {
+          record('login')
+          if (state.newProfile) record('newProfile')
+        }
         finish(state)
       } catch (error) {
         busy = false
+        if (!preview) {
+          const cause = { '加载登录组件':'sdk', '用户授权':'profile', '联机凭证':'identity',
+            '服务器连接':'network', '服务器校验':'server' }[error.stage]
+          record('loginError', cause || (error.message?.includes('云') ? 'cloud' : 'other'))
+        }
         const stage = preview ? '预览联机' : error.stage || 'B站登录'
         if (!preview && isPreviewHost && (!matchId || cachedPreview())) {
           progress(stage + ' · ' + error.message)

@@ -1,3 +1,4 @@
+import { openBehavior } from './behavior.js'
 import { bindDatabases } from './assets/pair.js'
 import { createToy } from './toy.js'
 import { programs } from './career.js'
@@ -14,6 +15,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 const message = (status, text) => Object.assign(new Error(text), { status })
 const paths = new Set([
   'toy',
+  'behavior',
   'preview',
   'cloud',
   'reward',
@@ -71,7 +73,7 @@ async function body(req, limit = 4096) {
   } catch {}
   throw message(400, '请求内容无效')
 }
-function limiter() {
+function limiter(limit = 500) {
   const entries = new Map()
   return (ip) => {
     const time = Date.now()
@@ -84,7 +86,7 @@ function limiter() {
       entry = { until: time + 10000, n: 0 }
       entries.set(ip, entry)
     }
-    return ++entry.n <= 500
+    return ++entry.n <= limit
   }
 }
 
@@ -150,6 +152,8 @@ export async function openWeb({
     identity.close()
     throw error
   }
+  const behavior = bridge && openBehavior(join(dataDir, 'behavior.sqlite'))
+  const allowBehavior = limiter(60)
   const allow = limiter()
   // Preview Toy hosts sometimes do not expose a Toy ID even though they load
   // the game correctly.  This isolated session store lets that preview use
@@ -206,6 +210,13 @@ export async function openWeb({
   async function api(req, res, op, data, fromToy) {
     const extra = { registrationRequired: !!registrationKey }
     const guest = { ...extra, user: null, room: null, profile: null, revision: 0 }
+    if (op === 'behavior') {
+      if (!fromToy) throw message(403, '来源无效')
+      const user = req.headers.authorization ? identity.readToy(req.headers.authorization) : null
+      if (req.headers.authorization && (!user || user.id !== req.headers['x-player'])) return { ok: false }
+      behavior?.record(data, user)
+      return { ok: true }
+    }
     if (op === 'toy') {
       if (!fromToy) throw message(403, '请从已授权的 Toy 进入')
       const verified =
@@ -316,7 +327,7 @@ export async function openWeb({
       }
       if (req.method !== 'POST' || !paths.has(op)) throw message(404, '请求不存在')
       if (!fromToy && !sameSite(req)) throw message(403, '请从游戏页面发起请求')
-      if (!allow(source(req))) throw message(429, '操作过于频繁，请稍后重试')
+      if (!(op === 'behavior' ? allowBehavior : allow)(source(req))) throw message(429, '操作过于频繁，请稍后重试')
       // A full packing change may include both the old and new contents of all four grids.
       const input = await body(req, op === 'toy' ? 128000 : op === 'kit' || op === 'reward' ? 16384 : 4096)
       if (closing) throw message(503, '服务正在关闭')
@@ -355,6 +366,7 @@ export async function openWeb({
     server.listen(port, bind)
     await once(server, 'listening')
   } catch (error) {
+    behavior?.close()
     identity.close()
     await lobby.close()
     throw error
@@ -375,6 +387,7 @@ export async function openWeb({
       closing = true
       clearInterval(timer)
       const stopped = new Promise((resolve) => server.close(resolve))
+      behavior?.close()
       identity.close()
       await lobby.close()
       server.closeAllConnections()

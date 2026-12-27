@@ -57,7 +57,7 @@ const css = (await Promise.all(styles.map((path) => readFile(path, 'utf8'))))
 const relative = (s) => s.replaceAll('/assets/', './assets/')
 const js = await fileOf(relative(browser.outputFiles[0].text), 'js')
 const sheet = await fileOf(relative(css), 'css')
-const bootGuard = await readFile('tools/boot-guard.js', 'utf8')
+const bootGuard = (await readFile('tools/boot-guard.js', 'utf8')).replace('__BEHAVIOR_API__', endpoint + '/api/behavior')
 const html = template
   .replace('<head>', '<head><style>html,body{background:#10171a;color:#eee}</style>')
   .replace('<script type="module"', '<script>' + bootGuard + '</script><script type="module"')
