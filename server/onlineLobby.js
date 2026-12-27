@@ -154,6 +154,89 @@ export function openLobby({
     if (!entry) return true
     return match.remote ? match.remote.settled.has(id) : match.room.settled(entry.seat)
   }
+  function pruneParties(match, notice = '', { leaveRoom = null } = {}) {
+    const remainingParties = []
+    for (const party of match.parties) {
+      const active = [...party.members.keys()].some((mId) => match.seats.has(mId))
+      if (active) {
+        if (!leaveRoom && [...party.members.keys()].some((mId) => match.dropped.has(mId))) {
+          party.stamp = randomUUID()
+        }
+        remainingParties.push(party)
+      } else if (party.members.size) {
+        release(party, match, notice)
+      } else {
+        party.match = null
+      }
+    }
+    match.parties = remainingParties
+  }
+  function applyConfirmedDrop(match, actors, { notice = '', forLeave = false } = {}) {
+    const droppedSet = new Set(actors)
+    const removed = []
+    for (const [userId, entry] of match.seats) {
+      if (!droppedSet.has(entry.seat)) continue
+      if (match.remote?.deployedAccounts.has(userId)) continue
+      removed.push([userId, entry])
+    }
+    if (!removed.length) return
+    if (!forLeave && match.arena && match.seats.size > 1) {
+      finish(match, notice || '对手退出候场，对局已取消，不计积分')
+      return
+    }
+    if (!forLeave && removed.length === match.seats.size) {
+      finish(match, notice)
+      return
+    }
+    for (const [userId] of removed) {
+      match.store.release(userId)
+      match.remote?.leased.delete(userId)
+      match.seats.delete(userId)
+      match.dropped.add(userId)
+      match.players = Math.max(0, match.players - 1)
+    }
+    if (!forLeave) pruneParties(match, notice)
+  }
+  function requestRemoteDrop(match, userIds, { notice = '', onlyDisconnected = false, cancelAll = false } = {}) {
+    const remote = match.remote
+    if (!remote || remote.aborted || remote.status !== 'active' || remote.dropInFlight) return
+    const actors = cancelAll
+      ? [...match.seats.values()].map((s) => s.seat)
+      : userIds.map((id) => match.seats.get(id)?.seat).filter(Boolean)
+    if (!actors.length) return
+    remote.dropInFlight = true
+    pool
+      .dropSeats(remote.worker, match.id, actors, { onlyDisconnected, cancelAll })
+      .then((res) => {
+        if (remote.aborted || !matches.has(match)) return
+        if (Array.isArray(res?.connected)) {
+          remote.connected = new Set(res.connected.filter((a) => typeof a === 'string'))
+        }
+        if (res?.started) {
+          match.phase = 'playing'
+          return
+        }
+        const dropped = Array.isArray(res?.dropped) ? res.dropped : actors
+        if (dropped.length) {
+          applyConfirmedDrop(match, dropped, { notice })
+        }
+        if (res?.postStarted && matches.has(match)) {
+          match.phase = 'playing'
+        } else if (
+          !dropped.length &&
+          matches.has(match) &&
+          match.phase === 'loading' &&
+          match.seats.size > 0 &&
+          [...match.seats.values()].every((s) => remote.connected.has(s.seat))
+        ) {
+          match.gateway.start()
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        remote.dropInFlight = false
+      })
+  }
   function withdrawLoading(match, userIds, { leaveRoom = null, notice = '' } = {}) {
     if (match.phase !== 'loading') return
     const removed = []
@@ -175,6 +258,7 @@ export function openLobby({
     for (const [userId, entry] of removed) {
       if (match.room) match.room.withdraw(entry.seat)
       match.store.release(userId)
+      match.remote?.leased.delete(userId)
       match.seats.delete(userId)
       match.dropped.add(userId)
       match.players--
@@ -183,21 +267,7 @@ export function openLobby({
     if (leaveRoom) {
       for (const [userId] of removed) if (byUser.get(userId) === leaveRoom) remove(leaveRoom, userId)
     }
-    const remainingParties = []
-    for (const party of match.parties) {
-      const active = [...party.members.keys()].some((mId) => match.seats.has(mId))
-      if (active) {
-        if (!leaveRoom && [...party.members.keys()].some((mId) => match.dropped.has(mId))) {
-          party.stamp = randomUUID()
-        }
-        remainingParties.push(party)
-      } else if (party.members.size) {
-        release(party, match, notice)
-      } else {
-        party.match = null
-      }
-    }
-    match.parties = remainingParties
+    pruneParties(match, notice, { leaveRoom })
     // Drop from gateway LAST so all room/store/lobby state is consistent if
     // dropping triggers an immediate auto-start (step + start).
     match.gateway.drop(seats)
@@ -220,19 +290,7 @@ export function openLobby({
       }
     }
     for (const match of [...matches]) {
-      if (match.phase === 'loading' && time >= match.deadline) {
-        const absent = [...match.seats.entries()]
-          .filter(([, { seat }]) => !match.gateway.isConnected(seat))
-          .map(([id]) => id)
-        if (!absent.length) {
-          match.gateway.step()
-          match.gateway.start()
-        } else if (absent.length === match.seats.size) {
-          finish(match, '载入超时，装备已保留')
-        } else {
-          withdrawLoading(match, absent, { notice: '载入超时，装备已保留' })
-        }
-      } else if (match.remote?.status === 'active') {
+      if (match.remote?.status === 'active') {
         const w = match.remote.worker
         if (
           (w.healthy && !w.matchIds.has(match.id) && time - match.remote.startedAt > 10000) ||
@@ -240,6 +298,36 @@ export function openLobby({
         ) {
           finish(match, match.phase === 'loading' ? '战场节点离线，装备已保留' : '')
           continue
+        }
+        if (match.phase === 'loading' && w.healthy) {
+          if (w.startedMatchIds.has(match.id)) {
+            match.phase = 'playing'
+          } else if (w.loadingConnected.has(match.id)) {
+            match.remote.connected = new Set(w.loadingConnected.get(match.id))
+            if (!match.waitStarted && match.remote.connected.size > 0 && match.seats.size > 1) {
+              match.waitStarted = true
+              match.deadline = Math.min(match.deadline, time + readyWaitMs)
+            }
+          }
+        }
+      }
+      if (match.phase === 'loading' && time >= match.deadline) {
+        const absent = [...match.seats.entries()]
+          .filter(([, { seat }]) => !match.gateway.isConnected(seat))
+          .map(([id]) => id)
+        if (!absent.length) {
+          match.gateway.step()
+          match.gateway.start()
+        } else if (match.remote?.status === 'active') {
+          requestRemoteDrop(match, absent, {
+            notice: '载入超时，装备已保留',
+            onlyDisconnected: true,
+            cancelAll: !!match.arena && match.seats.size > 1,
+          })
+        } else if (absent.length === match.seats.size) {
+          finish(match, '载入超时，装备已保留')
+        } else {
+          withdrawLoading(match, absent, { notice: '载入超时，装备已保留' })
         }
       }
       if (match.phase === 'playing' && match.parties.length > 1) {
@@ -267,7 +355,13 @@ export function openLobby({
       }
     }
     while (!draining) {
-      const parties = queue.next((sample) => pool.maxFree(localUsage(), remoteUsage, allMultiNode(sample)))
+      const local = localUsage()
+      const localFree = local.matches < local.maxMatches ? Math.max(0, local.maxPlayers - local.players) : 0
+      const parties = queue.next({
+        local: localFree,
+        remote: pool.remoteMaxFree(remoteUsage),
+        canRemote: (party) => allMultiNode([party]),
+      })
       if (!parties) break
       try {
         // Fill remaining teams up to 6 squads (or 2 teams for 1v1 duel) once
@@ -536,9 +630,12 @@ export function openLobby({
           startedAt: now(),
           leased,
           deployed: false,
+          deployedAccounts: new Set(),
           connected: new Set(),
           settled: new Set(),
           pendingDrops: [],
+          dropInFlight: false,
+          preCancelled: false,
           aborted: false,
           ready: null,
         }
@@ -563,6 +660,7 @@ export function openLobby({
           },
           close() {
             remote.aborted = true
+            if (remote.preCancelled) return Promise.resolve()
             return pool.deleteMatch(targetWorker, match.id).catch(() => {})
           },
         }
@@ -730,7 +828,11 @@ export function openLobby({
       if (data.matchId && data.matchId !== r.match?.id) fail('该行动已结束')
       if (r.match?.phase === 'playing' && !settled(r.match, id)) fail('请先完成行动或在局内放弃')
       if (r.match?.phase === 'loading') withdrawLoading(r.match, [id], { leaveRoom: r })
-      if (byUser.get(id) === r) remove(r, id)
+      if (byUser.get(id) === r) {
+        const activeMatch = r.match
+        remove(r, id)
+        if (activeMatch && matches.has(activeMatch)) pruneParties(activeMatch, '', { leaveRoom: r })
+      }
       return view(user, null)
     }
     // A persisted individual result releases that account's profile lease.
@@ -787,7 +889,7 @@ export function openLobby({
       if (invitation(data.target)) fail('对方有待处理的邀请')
       profiles.social.allowInvite(id, data.target)
       if (!r) {
-        action(user, 'create', { mode: 'squad', capacity: 2 })
+        action(user, 'create', { mode: 'squad', capacity: 2, multiNode: data.multiNode })
         r = byUser.get(id)
       }
       invites.set(data.target, { id: randomUUID(), r, from: id, name: user.name, until: now() + 60000 })
@@ -796,7 +898,7 @@ export function openLobby({
     if (op === 'respond') {
       const item = invitation(id)
       if (!item || item.id !== data.id || typeof data.accept !== 'boolean') fail('邀请已失效')
-      const result = data.accept ? action(user, 'join', { code: item.r.code }) : view(user, r)
+      const result = data.accept ? action(user, 'join', { code: item.r.code, multiNode: data.multiNode }) : view(user, r)
       invites.delete(id)
       return result
     }
@@ -929,6 +1031,40 @@ export function openLobby({
     const match = r?.match
     if (match && match.id === matchId && match.remote?.ready) await match.remote.ready
   }
+  async function prepareLeave(user, data = {}) {
+    const id = user?.id
+    const r = id ? byUser.get(id) : null
+    if (!r || !r.match) return
+    if (data.stamp !== undefined && r.stamp !== data.stamp) return
+    if (data.matchId && data.matchId !== r.match.id) return
+    const match = r.match
+    const remote = match.remote
+    if (!remote || remote.aborted || remote.status !== 'active' || match.phase !== 'loading') return
+    const entry = match.seats.get(id)
+    if (!entry) return
+    const cancelAll = (!!match.arena && match.seats.size > 1) || match.seats.size === 1
+    const actors = cancelAll ? [...match.seats.values()].map((s) => s.seat) : [entry.seat]
+    let res
+    try {
+      res = await pool.dropSeats(remote.worker, match.id, actors, { cancelAll })
+    } catch {
+      fail('战场节点响应超时，请稍后重试', 503)
+    }
+    if (remote.aborted || !matches.has(match)) return
+    if (res?.started) {
+      match.phase = 'playing'
+      return
+    }
+    if (cancelAll) {
+      remote.preCancelled = true
+      return
+    }
+    const dropped = Array.isArray(res?.dropped) ? res.dropped : actors
+    if (dropped.length) {
+      applyConfirmedDrop(match, dropped, { forLeave: true })
+    }
+    if (res?.postStarted) match.phase = 'playing'
+  }
   function handleWorkerEvent(event) {
     if (!event || typeof event !== 'object' || typeof event.matchId !== 'string') return { ok: true }
     let match = null
@@ -964,12 +1100,14 @@ export function openLobby({
         for (const pair of event.entries) {
           if (!Array.isArray(pair) || pair.length !== 2) continue
           const [account, profile] = pair
+          if (!match.seats.has(account)) continue
           const leased = remote.leased.get(account)
           if (!leased || !profile || typeof profile !== 'object') continue
           rollbacks.push(replaceProfile(leased, profile))
           batch.push([account, leased])
         }
         if (batch.length && match.store.commitAll(batch)) {
+          for (const [account] of batch) remote.deployedAccounts.add(account)
           remote.deployed = true
           match.phase = 'playing'
         } else if (batch.length) {
@@ -983,6 +1121,7 @@ export function openLobby({
     }
     if (event.type === 'checkpoint') {
       if (
+        !remote.deployed ||
         typeof event.account !== 'string' ||
         remote.settled.has(event.account) ||
         !event.profile ||
@@ -1049,6 +1188,7 @@ export function openLobby({
   return {
     action,
     prepareSeat,
+    prepareLeave,
     handleWorkerEvent,
     describe,
     restore: profiles.restore,

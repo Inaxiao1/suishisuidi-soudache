@@ -327,3 +327,36 @@ test('三人匹配最多补满 6 队共 15 名 AI，撤销排队后重新计时�
   assert.throws(() => act(4, 'queue'), { status: 503 })
   assert.throws(() => act(4, 'start'), { status: 503 })
 })
+
+test('本地节点满载时，队列里的旧客户端不会阻塞支持多节点的新客户端分流到远端', () => {
+  let time = 0
+  const q = createMatchmaker({ now: () => time, botWaitMs: 60000, duelBotWaitMs: 16000, draw: () => 0 })
+  const legacy = { capacity: 1, mode: 'squad', multiNode: false }
+  const modernA = { capacity: 1, mode: 'squad', multiNode: true }
+  const modernB = { capacity: 1, mode: 'squad', multiNode: true }
+  q.enqueue(legacy)
+  q.enqueue(modernA)
+  q.enqueue(modernB)
+
+  // Local is full (0), remote has 24 free; after waitMs modern parties must launch instead of starving
+  time = 60000
+  const picked = q.next({ local: 0, remote: 24, canRemote: (p) => p.multiNode })
+  assert.deepEqual(picked?.sort((a, b) => (a === modernA ? -1 : 1)), [modernA, modernB])
+  assert.ok(!picked.includes(legacy))
+  for (const p of picked) q.remove(p, { launched: true })
+
+  // Legacy still waits while local is 0, then launches once local frees up
+  assert.equal(q.next({ local: 0, remote: 24, canRemote: (p) => p.multiNode }), null)
+  assert.deepEqual(q.next({ local: 12, remote: 24, canRemote: (p) => p.multiNode }), [legacy])
+
+  // Duel pool: 1 legacy + 2 modern players with local=0 must pair the 2 modern players immediately
+  const dLegacy = { capacity: 1, mode: 'duel', rating: 1000, multiNode: false }
+  const dMod1 = { capacity: 1, mode: 'duel', rating: 1010, multiNode: true }
+  const dMod2 = { capacity: 1, mode: 'duel', rating: 1020, multiNode: true }
+  q.enqueue(dLegacy)
+  q.enqueue(dMod1)
+  q.enqueue(dMod2)
+  const duelPair = q.next({ local: 0, remote: 24, canRemote: (p) => p.multiNode })
+  assert.equal(duelPair?.length, 2)
+  assert.ok(duelPair.includes(dMod1) && duelPair.includes(dMod2))
+})

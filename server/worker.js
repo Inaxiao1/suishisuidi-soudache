@@ -156,12 +156,27 @@ export async function openWorker({
     const pendingCheckpoints = new Map()
     let checkpointTimer = null
     let flushing = false
+    let deployed = false
     let stopped = false
     let reliableChain = Promise.resolve()
+    const presenceTimers = new Set()
+    let gateway = null
 
-    const sendBestEffort = (type, actor) => {
+    const sendPresence = (type, actor, attempt = 0) => {
       if (stopped) return
-      postEvent({ type, matchId, actor }, 2000).catch(() => {})
+      const wantConnected = type === 'connected'
+      if (gateway && gateway.isConnected(actor) !== wantConnected) return
+      postEvent({ type, matchId, actor }, 2000).catch(() => {
+        if (stopped || attempt >= 3) return
+        if (gateway && gateway.isConnected(actor) !== wantConnected) return
+        const wait = [250, 600, 1200][attempt] ?? 1200
+        const t = setTimeout(() => {
+          presenceTimers.delete(t)
+          sendPresence(type, actor, attempt + 1)
+        }, wait)
+        t.unref?.()
+        presenceTimers.add(t)
+      })
     }
     const enqueueReliable = (payload) => {
       const task = reliableChain.then(async () => {
@@ -181,7 +196,7 @@ export async function openWorker({
       return task
     }
     function scheduleCheckpoint() {
-      if (stopped || checkpointTimer || flushing || !pendingCheckpoints.size) return
+      if (stopped || !deployed || checkpointTimer || flushing || !pendingCheckpoints.size) return
       checkpointTimer = setTimeout(() => {
         checkpointTimer = null
         void flushCheckpoints()
@@ -189,10 +204,10 @@ export async function openWorker({
       checkpointTimer.unref?.()
     }
     async function flushCheckpoints() {
-      if (stopped || flushing || !pendingCheckpoints.size) return
+      if (stopped || !deployed || flushing || !pendingCheckpoints.size) return
       flushing = true
       try {
-        while (!stopped && pendingCheckpoints.size) {
+        while (!stopped && deployed && pendingCheckpoints.size) {
           const [account, profile] = pendingCheckpoints.entries().next().value
           pendingCheckpoints.delete(account)
           if (settledAccounts.has(account)) continue
@@ -204,7 +219,7 @@ export async function openWorker({
         }
       } finally {
         flushing = false
-        if (!stopped && pendingCheckpoints.size) scheduleCheckpoint()
+        if (!stopped && deployed && pendingCheckpoints.size) scheduleCheckpoint()
       }
     }
 
@@ -220,6 +235,11 @@ export async function openWorker({
           type: 'deploy',
           matchId,
           entries: entries.map(([account, profile]) => [account, structuredClone(profile)]),
+        }).then((ok) => {
+          if (ok && !stopped) {
+            deployed = true
+            if (pendingCheckpoints.size) scheduleCheckpoint()
+          }
         })
         return true
       },
@@ -278,12 +298,13 @@ export async function openWorker({
             })
         : null,
     })
-    const gateway = attachGateway(room, tickets, {
+    gateway = attachGateway(room, tickets, {
       persistent: !practice,
-      onConnected: (actor) => sendBestEffort('connected', actor),
-      onDisconnected: (actor) => sendBestEffort('disconnected', actor),
+      onConnected: (actor) => sendPresence('connected', actor),
+      onDisconnected: (actor) => sendPresence('disconnected', actor),
       onStarted: () => {
         if (practice) void enqueueReliable({ type: 'started', matchId })
+        else postEvent({ type: 'started', matchId }, 2000).catch(() => {})
       },
       onComplete: () => {
         void enqueueReliable({ type: 'complete', matchId }).finally(() => cleanupMatch(matchId))
@@ -301,6 +322,8 @@ export async function openWorker({
         stopped = true
         clearTimeout(checkpointTimer)
         checkpointTimer = null
+        for (const t of presenceTimers) clearTimeout(t)
+        presenceTimers.clear()
         pendingCheckpoints.clear()
       },
     })
@@ -322,6 +345,14 @@ export async function openWorker({
       if (!req.url.startsWith('/internal/')) throw message(404, '请求不存在')
       if (!tokenMatches(req, nodeToken)) throw message(403, '未授权访问')
       if (req.method === 'GET' && req.url === '/internal/health') {
+        const startedMatchIds = []
+        const loadingConnected = {}
+        for (const [id, rec] of matches) {
+          if (rec.room.tick !== 0) startedMatchIds.push(id)
+          else {
+            loadingConnected[id] = [...rec.actorToToken.keys()].filter((a) => rec.gateway.isConnected(a))
+          }
+        }
         return json(res, 200, {
           ok: true,
           id: nodeId,
@@ -330,6 +361,8 @@ export async function openWorker({
           maxMatches,
           maxPlayers,
           matchIds: [...matches.keys()],
+          startedMatchIds,
+          loadingConnected,
         })
       }
       if (req.method === 'POST' && req.url === '/internal/matches') {
@@ -340,21 +373,43 @@ export async function openWorker({
       if (dropMatch) {
         const input = await readJson(req, 65536)
         const record = matches.get(dropMatch[1])
-        if (!record) return json(res, 200, { ok: true })
+        if (!record) return json(res, 200, { ok: true, started: false, dropped: [] })
+        const connected = [...record.actorToToken.keys()].filter((a) => record.gateway.isConnected(a))
+        if (record.room.tick !== 0) {
+          return json(res, 200, { ok: true, started: true, dropped: [], connected })
+        }
         const actors = Array.isArray(input.actors) ? input.actors.filter((a) => typeof a === 'string') : []
+        const onlyDisconnected = input.onlyDisconnected === true
+        const cancelAll = input.cancelAll === true
+        if (cancelAll && onlyDisconnected && actors.length && actors.every((a) => record.gateway.isConnected(a))) {
+          return json(res, 200, { ok: true, started: false, dropped: [], connected })
+        }
+        const targets = cancelAll ? [...record.actorToToken.keys()] : actors
         const removed = []
-        for (const actor of actors) {
+        for (const actor of targets) {
           const token = record.actorToToken.get(actor)
           if (!token) continue
+          if (!cancelAll && onlyDisconnected && record.gateway.isConnected(actor)) continue
+          if (!record.room.withdraw(actor)) continue
           record.actorToToken.delete(actor)
           record.upgradeTokens.delete(token)
-          record.room.withdraw(actor)
           record.players = Math.max(0, record.players - 1)
           removed.push(actor)
         }
-        if (removed.length) record.gateway.drop(removed)
-        if (!record.upgradeTokens.size) cleanupMatch(dropMatch[1])
-        return json(res, 200, { ok: true })
+        if (cancelAll || !record.upgradeTokens.size) {
+          cleanupMatch(dropMatch[1])
+        } else if (removed.length) {
+          record.gateway.drop(removed)
+        }
+        const postStarted = record.room.tick !== 0
+        const remainingConnected = [...record.actorToToken.keys()].filter((a) => record.gateway.isConnected(a))
+        return json(res, 200, {
+          ok: true,
+          started: false,
+          postStarted,
+          dropped: removed,
+          connected: remainingConnected,
+        })
       }
       const startMatch = req.method === 'POST' && req.url.match(/^\/internal\/matches\/([a-f0-9-]{36})\/start$/)
       if (startMatch) {

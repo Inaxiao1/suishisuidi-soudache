@@ -119,56 +119,71 @@ export function createMatchmaker({ now, waitMs, botWaitMs, duelBotWaitMs = 16000
     return null
   }
 
+  function evaluatePool(key, entries, capacity, time, usePoolOpened) {
+    if (capacity < 2 || !entries.size) return null
+    if (key === 'duel') return pickDuelGroup(entries, capacity, time)
+    const capLimit = poolLimit(key)
+    const openedAt = usePoolOpened ? (opened.get(key) ?? entries.values().next().value) : entries.values().next().value
+    let full = false,
+      slots = 0
+    if (entries.size >= capLimit && capacity >= capLimit) {
+      full = true
+      slots = capLimit
+    } else if (entries.size >= 2 && time - openedAt >= poolWait(key)) {
+      slots = Math.min(capacity, entries.size)
+    } else if (entries.size === 1 && time - openedAt >= poolBotWait(key)) {
+      slots = 1
+    } else {
+      return null
+    }
+    const [first, ...rest] = entries.keys()
+    const group = [first]
+    while (group.length < slots) group.push(rest.splice(draw(rest.length), 1)[0])
+    // Rotate the first deployment as well. A team cannot choose its location
+    // by being the first or last to join the queue.
+    for (let i = group.length - 1; i > 0; i--) {
+      const j = draw(i + 1)
+      ;[group[i], group[j]] = [group[j], group[i]]
+    }
+    return { group, full, openedAt }
+  }
+
   function next(free) {
     const time = now()
     let oldest = Infinity,
       chosenGroup = null,
       chosenFull = false
+    const consider = (picked) => {
+      if (!picked) return
+      if (!chosenGroup || (picked.full && !chosenFull) || (picked.full === chosenFull && picked.openedAt < oldest)) {
+        chosenGroup = picked.group
+        chosenFull = picked.full
+        oldest = picked.openedAt
+      }
+    }
+    const split = free && typeof free === 'object'
     for (const [key, entries] of pools) {
       if (!entries.size) continue
       const n = key === 'duel' ? 1 : key
       const capLimit = poolLimit(key)
-      const upper = typeof free === 'function' ? free([...entries.keys()]) : free
-      const capacity = Math.min(capLimit, Math.floor(upper / n))
-      if (capacity < 2) continue
-
-      if (key === 'duel') {
-        const picked = pickDuelGroup(entries, capacity, time)
-        if (!picked) continue
-        if (!chosenGroup || (picked.full && !chosenFull) || (picked.full === chosenFull && picked.openedAt < oldest)) {
-          chosenGroup = picked.group
-          chosenFull = picked.full
-          oldest = picked.openedAt
-        }
+      if (!split) {
+        const upper = typeof free === 'function' ? free([...entries.keys()]) : free
+        const capacity = Math.min(capLimit, Math.floor(upper / n))
+        consider(evaluatePool(key, entries, capacity, time, true))
         continue
       }
-
-      const openedAt = opened.get(key) ?? entries.values().next().value
-      let full = false,
-        slots = 0
-      if (entries.size >= capLimit && capacity >= capLimit) {
-        full = true
-        slots = capLimit
-      } else if (entries.size >= 2 && time - openedAt >= poolWait(key)) {
-        slots = Math.min(capacity, entries.size)
-      } else if (entries.size === 1 && time - openedAt >= poolBotWait(key)) {
-        slots = 1
-      } else {
-        continue
-      }
-      if (!chosenGroup || (full && !chosenFull) || (full === chosenFull && openedAt < oldest)) {
-        const [first, ...rest] = entries.keys()
-        const group = [first]
-        while (group.length < slots) group.push(rest.splice(draw(rest.length), 1)[0])
-        // Rotate the first deployment as well. A team cannot choose its location
-        // by being the first or last to join the queue.
-        for (let i = group.length - 1; i > 0; i--) {
-          const j = draw(i + 1)
-          ;[group[i], group[j]] = [group[j], group[i]]
+      const localCap = Math.min(capLimit, Math.floor((free.local ?? 0) / n))
+      const remoteCap = Math.min(capLimit, Math.floor((free.remote ?? 0) / n))
+      const canRemote = free.canRemote ?? (() => true)
+      const allRemote = [...entries.keys()].every(canRemote)
+      const fullPoolCap = Math.max(localCap, allRemote ? remoteCap : 0)
+      consider(evaluatePool(key, entries, fullPoolCap, time, true))
+      if (!allRemote && remoteCap > localCap && remoteCap >= 2) {
+        const remoteEntries = new Map()
+        for (const [party, joinedAt] of entries) {
+          if (canRemote(party)) remoteEntries.set(party, joinedAt)
         }
-        chosenGroup = group
-        chosenFull = full
-        oldest = openedAt
+        if (remoteEntries.size) consider(evaluatePool(key, remoteEntries, remoteCap, time, false))
       }
     }
     return chosenGroup

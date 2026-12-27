@@ -284,6 +284,7 @@ export async function openWeb({
       return { stamp: revision + ':' + hub.rev, blob: bridge.pack(user, { profile, revision, contacts }) }
     }
     if (op === 'seat') await lobby.prepareSeat(user, data.matchId)
+    if (op === 'leave') await lobby.prepareLeave(user, data)
     return { ...extra, ...lobby.action(user, op, data) }
   }
   function tokenMatches(req) {

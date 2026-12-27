@@ -31,10 +31,12 @@ import { preferences, cameraPreferences } from './preferences.js'
 
 // A seat belongs to the server account selected during boot.
 export async function startOnline({ canvas, sound, info, seat, guest = null }) {
-  const { ticket, matchId } = seat
+  const { matchId } = seat
   const observe = observeMatch()
   record('loading', '', {mode:seat.arena ? 'duel' : 'raid', game:matchId})
-  const url = seat.wsUrl || (server || location.origin).replace(/^http/, 'ws') + '/play/' + matchId
+  let currentTicket = seat.ticket,
+    currentToken = seat.wsToken,
+    currentUrl = seat.wsUrl || (server || location.origin).replace(/^http/, 'ws') + '/play/' + matchId
   const context = {
     seat: seat.seat,
     practice: seat.practice,
@@ -356,6 +358,25 @@ export async function startOnline({ canvas, sound, info, seat, guest = null }) {
     requested = null
     if (!sound.ctx || navigator.userActivation?.isActive) sound.start(profile.settings.volume)
     show('waiting', reconnecting ? '重新接入中，正在恢复服务器状态…' : '正在接入行动房间…')
+    if (reconnecting && !guest && retry >= 2) {
+      try {
+        const refreshed = await request('seat', { matchId })
+        if (generation !== seq) return
+        currentTicket = refreshed.ticket
+        currentToken = refreshed.wsToken
+        currentUrl = refreshed.wsUrl || (server || location.origin).replace(/^http/, 'ws') + '/play/' + matchId
+      } catch (error) {
+        if (generation !== seq) return
+        if ([403, 404, 409].includes(error.status)) {
+          if (!snapshot?.tick) {
+            changeScreen('cancelled')
+            return
+          }
+          disconnected(4002, seq)
+          return
+        }
+      }
+    }
     let closed = false,
       first = true
     function onState(s) {
@@ -368,8 +389,8 @@ export async function startOnline({ canvas, sound, info, seat, guest = null }) {
     try {
       const next = guest
         ? connectGuest(guest, seat, world.solids, onState)
-        : await connectRoom(url, ticket, {
-            protocols: seat.wsToken ? ['spillway', 'seat.' + seat.wsToken] : toyProtocols(),
+        : await connectRoom(currentUrl, currentTicket, {
+            protocols: currentToken ? ['spillway', 'seat.' + currentToken] : toyProtocols(),
             onState,
             onVotes: ({ ready, count }) => {
               if (generation !== seq) return

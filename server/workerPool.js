@@ -24,6 +24,8 @@ export function createWorkerPool({ workers = [], nodeToken = '', pollMs = 5000, 
       activeMatches: 0,
       activePlayers: 0,
       matchIds: new Set(),
+      startedMatchIds: new Set(),
+      loadingConnected: new Map(),
       lastSeen: 0,
     }
   })
@@ -56,6 +58,14 @@ export function createWorkerPool({ workers = [], nodeToken = '', pollMs = 5000, 
             worker.activeMatches = Number.isInteger(data.activeMatches) ? data.activeMatches : 0
             worker.activePlayers = Number.isInteger(data.activePlayers) ? data.activePlayers : 0
             worker.matchIds = new Set(Array.isArray(data.matchIds) ? data.matchIds : [])
+            worker.startedMatchIds = new Set(Array.isArray(data.startedMatchIds) ? data.startedMatchIds : [])
+            worker.loadingConnected = new Map(
+              data.loadingConnected && typeof data.loadingConnected === 'object' && !Array.isArray(data.loadingConnected)
+                ? Object.entries(data.loadingConnected)
+                    .filter(([, list]) => Array.isArray(list))
+                    .map(([id, list]) => [id, list.filter((a) => typeof a === 'string')])
+                : [],
+            )
             worker.lastSeen = now()
             return
           }
@@ -119,17 +129,19 @@ export function createWorkerPool({ workers = [], nodeToken = '', pollMs = 5000, 
     )
     return candidates[0].worker
   }
-  function maxFree(local, remoteUsage, canRemote) {
-    let best = local.matches < local.maxMatches ? Math.max(0, local.maxPlayers - local.players) : 0
-    if (canRemote) {
-      for (const worker of entries) {
-        if (!worker.healthy) continue
-        const used = usageFor(worker, remoteUsage)
-        if (used.matches >= worker.maxMatches) continue
-        best = Math.max(best, Math.max(0, worker.maxPlayers - used.players))
-      }
+  function remoteMaxFree(remoteUsage) {
+    let best = 0
+    for (const worker of entries) {
+      if (!worker.healthy) continue
+      const used = usageFor(worker, remoteUsage)
+      if (used.matches >= worker.maxMatches) continue
+      best = Math.max(best, Math.max(0, worker.maxPlayers - used.players))
     }
     return best
+  }
+  function maxFree(local, remoteUsage, canRemote) {
+    const localFree = local.matches < local.maxMatches ? Math.max(0, local.maxPlayers - local.players) : 0
+    return canRemote ? Math.max(localFree, remoteMaxFree(remoteUsage)) : localFree
   }
   function clusterMaxPlayers() {
     let best = 0
@@ -141,9 +153,11 @@ export function createWorkerPool({ workers = [], nodeToken = '', pollMs = 5000, 
     refresh,
     choose,
     maxFree,
+    remoteMaxFree,
     clusterMaxPlayers,
     createMatch: (worker, payload) => rpc(worker, 'POST', '/matches', payload, 3000),
-    dropSeats: (worker, matchId, actors) => rpc(worker, 'POST', `/matches/${matchId}/drop`, { actors }, 3000),
+    dropSeats: (worker, matchId, actors, opts = {}) =>
+      rpc(worker, 'POST', `/matches/${matchId}/drop`, { actors, ...opts }, 3000),
     startMatch: (worker, matchId) => rpc(worker, 'POST', `/matches/${matchId}/start`, {}, 3000),
     deleteMatch: (worker, matchId) => rpc(worker, 'DELETE', `/matches/${matchId}`, undefined, 2500),
     close() {

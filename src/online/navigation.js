@@ -8,6 +8,7 @@ export function screenRoute({ pathname, search }, screen, hash = '') {
 
 export function changeScreen(screen, hash) {
   const route = screenRoute(location, screen, hash)
+  try { sessionStorage.setItem('zhou.nav.internal', '1') } catch {}
   if (!route.reload) return location.replace(route.url)
   // A hash change alone would leave the old renderer and input handlers alive.
   history.replaceState(null, '', route.url)

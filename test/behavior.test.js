@@ -84,16 +84,33 @@ test('打开、内部跳转和预览页区分统计，入口不上报链接或�
   const {runInNewContext}=await import('node:vm')
   const guard=readFileSync(new URL('../tools/boot-guard.js',import.meta.url),'utf8')
   const sent=[]
-  for (const route of ['/toy/anytime-zhou/index.html','/toy/anytime-zhou/index.html?play#match=private',
-    '/toy/anytime-zhou/index.html?lobby','/toy/preview/test/index.html']) {
+  const store = new Map()
+  const sessionStorage = {
+    getItem: k => store.get(k) ?? null,
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: k => store.delete(k),
+  }
+  const run = (route) => {
     const location=new URL(route,'https://example.invalid')
     runInNewContext(guard,{
-      window:{location,addEventListener(){}},location,URL,crypto:{randomUUID},
+      window:{location,addEventListener(){}},location,URL,crypto:{randomUUID},sessionStorage,
       document:{getElementById:()=>({addEventListener(){}})},performance,matchMedia:()=>({matches:true}),
       fetch:async (_,opts)=>sent.push(JSON.parse(opts.body)),
     })
   }
-  assert.deepEqual(sent.map(p=>p.events[0].stage),['open','resume','resume'])
+  for (const route of [
+    '/toy/anytime-zhou/index.html',
+    '/toy/anytime-zhou/index.html?play#match=private',
+    '/toy/anytime-zhou/index.html?lobby',
+    '/toy/anytime-zhou/index.html?sig=1#stash',
+    '/toy/anytime-zhou/index.html?sig=1#kit',
+    '/toy/preview/test/index.html',
+  ]) run(route)
+  sessionStorage.setItem('zhou.nav.internal', '1')
+  run('/toy/anytime-zhou/index.html?sig=1')
+  // One-shot flag is consumed; subsequent cold load counts as open again
+  run('/toy/anytime-zhou/index.html?sig=1')
+  assert.deepEqual(sent.map(p=>p.events[0].stage),['open','resume','resume','resume','resume','resume','open'])
   assert.doesNotMatch(JSON.stringify(sent),/private|example/)
 })
 

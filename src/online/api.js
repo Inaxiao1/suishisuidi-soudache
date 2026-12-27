@@ -14,7 +14,7 @@ export async function request(action, data = {}) {
   // same command once if a lost response might hide a committed purchase.
   const cart = (action === 'kit' || action === 'workshop') && data.orders?.length
   if (cart) data = { ...data, requestId: data.requestId ?? newRequestId() }
-  if (['state', 'create', 'join', 'ready', 'queue', 'start'].includes(action))
+  if (['state', 'create', 'join', 'ready', 'queue', 'start', 'invite', 'respond'].includes(action))
     data = { ...data, multiNode: true }
   const body = JSON.stringify(data)
   const auth = login ? {} : authHeaders()

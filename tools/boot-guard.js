@@ -17,7 +17,14 @@
     try {
       window.spillwayVisit = crypto.randomUUID()
       var route = new URL(window.location.href)
-      var internal = /^#(match=|duel$|cancelled$)/.test(route.hash) || /^\?(play|lobby|cancelled)$/.test(route.search)
+      var navFlag = false
+      try {
+        if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('zhou.nav.internal') === '1') {
+          navFlag = true
+          sessionStorage.removeItem('zhou.nav.internal')
+        }
+      } catch (_) {}
+      var internal = navFlag || /^#(match=|duel$|cancelled$|stash$|kit(?:=[1-5])?$)/.test(route.hash) || /^\?(play|lobby|cancelled)$/.test(route.search)
       mark(internal ? 'resume' : 'open')
     } catch (_) {}
   }
